@@ -96,7 +96,21 @@ const mockFraudScore = {
   findOrCreateFraudRecord: vi.fn(),
   computeFraudScore: vi.fn(),
   recomputeNetworkSignals: vi.fn().mockResolvedValue(undefined),
+  // Sans retour expliqué (discount 0), le score ajusté est le score brut : on
+  // délègue au `computeFraudScore` simulé pour que les tests existants gardent
+  // leur sens. Les cas d'ajustement sont couverts plus bas.
+  computeAdjustedFraudScore: vi.fn((record: { totalClaims: number }, discount: number) => {
+    const raw = mockFraudScore.computeFraudScore(record) as number
+    return {
+      rawScore:            raw,
+      adjustedScore:       discount > 0 ? Math.max(raw - discount * 5, 0) : raw,
+      pastReturns:         record.totalClaims,
+      adjustedPastReturns: Math.max(record.totalClaims - discount, 0),
+    }
+  }),
 }
+
+const mockExplain = vi.fn()
 
 const mockML = {
   callMLPredict: vi.fn(),
@@ -108,6 +122,10 @@ const mockReturnPolicy = {
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/fraud-score', () => mockFraudScore)
+vi.mock('@/lib/services/product-issues', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/product-issues')>()),
+  explainCustomerPastReturns: (...args: unknown[]) => mockExplain(...args),
+}))
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/services/return-policy', () => mockReturnPolicy)
 const mockNotification = {
@@ -121,7 +139,8 @@ vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
   after: (task: () => unknown) => { void task() },
 }))
-vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+const mockLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+vi.mock('@/lib/logger', () => ({ log: mockLog }))
 // Interrupteur ML modifiable par test : activé par défaut pour les scénarios ML.
 const mockEnv = { ML_ENABLED: 'true' }
 vi.mock('@/lib/env', () => ({ env: mockEnv }))
@@ -133,6 +152,7 @@ describe('ingestClaim', () => {
     // Par défaut, la transition de statut aboutit : la réclamation était bien
     // encore PENDING. Les tests d'idempotence renvoient explicitement count: 0.
     mockPrisma.claim.updateMany.mockResolvedValue({ count: 1 })
+    mockExplain.mockResolvedValue({ discount: 0, explained: [] })
   })
 
   it('crée un claim basique sans payload ML', async () => {
@@ -436,4 +456,91 @@ describe('ingestClaim', () => {
       }
     })
   })
+
+  describe('ajustement du score par problème produit', () => {
+    let created: Record<string, any>
+
+    beforeEach(() => {
+      created = {}
+      mockPrisma.returnPolicy.findUnique.mockResolvedValue(null)
+      mockML.callMLPredict.mockResolvedValue({ ok: false, error: 'off', timedOut: false, attempts: 1 })
+      mockPrisma.$transaction.mockImplementation(async (cb: any) => cb({
+        claim: {
+          updateMany: mockPrisma.claim.updateMany,
+          findFirst:  vi.fn().mockResolvedValue(null),
+          create: vi.fn(async ({ data }: { data: Record<string, any> }) => {
+            created = data
+            return { ...mockClaim, ...data }
+          }),
+        },
+        customerFraudRecord: { update: vi.fn() },
+        claimDecisionEvent:  { create: vi.fn() },
+      }))
+    })
+
+    it('sans retour expliqué : score brut, aucune trace d’ajustement', async () => {
+      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({
+        record: { ...mockFraudRecord, totalClaims: 4 }, matchedBy: 'email',
+      })
+      mockFraudScore.computeFraudScore.mockReturnValue(20)
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({ ...baseInput, mlPayload: { Return_Reason: 'Mauvaise taille' } })
+
+      expect(mockExplain).toHaveBeenCalledWith('client@example.com', null)
+      expect(created.fraudScore).toBe(20)
+      expect(created.mlInput.Fraud_Score).toBe(20)
+      expect(created.mlInput.Customer_Past_Returns).toBe(4)
+      expect(created.mlInput.Is_Suspicious).toBe(1)   // 4 >= seuil 4
+      expect(mockLog.info).not.toHaveBeenCalledWith('claim_ingestion.fraud_adjusted', expect.anything())
+    })
+
+    it('ajuste Fraud_Score et Is_Suspicious, garde Customer_Past_Returns réel, et trace', async () => {
+      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({
+        record: { ...mockFraudRecord, totalClaims: 4 }, matchedBy: 'email',
+      })
+      mockFraudScore.computeFraudScore.mockReturnValue(20)
+      mockExplain.mockResolvedValue({
+        discount: 2,
+        explained: [
+          { claimId: 'c-own',   vendorId: 'vendor-1', productKey: 'nike air', reason: 'Mauvaise taille',    confidence: 'high', discount: 1 },
+          { claimId: 'c-other', vendorId: 'vendor-2', productKey: 'x',        reason: 'Produit défectueux', confidence: 'high', discount: 1 },
+        ],
+      })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim({ ...baseInput, mlPayload: { Return_Reason: 'Mauvaise taille' } })
+
+      // Le payload ML garde son contrat : mêmes clés, Return_Reason intact.
+      expect(created.mlInput.Return_Reason).toBe('Mauvaise taille')
+      expect(created.mlInput.Customer_Past_Returns).toBe(4)   // fait réel
+      expect(created.mlInput.Is_Suspicious).toBe(0)           // 4 - 2 = 2 < 4
+      expect(created.mlInput.Fraud_Score).toBe(10)
+      expect(created.fraudScore).toBe(10)
+      expect(result.ok && result.claim.fraudScore).toBe(10)
+
+      // Trace dans les logs : montants complets ; les retours d'une autre
+      // boutique comptés, jamais identifiés.
+      const call = mockLog.info.mock.calls.find(([msg]) => msg === 'claim_ingestion.fraud_adjusted')!
+      expect(call[1]).toMatchObject({
+        vendorId: 'vendor-1', rawScore: 20, adjustedScore: 10, pastReturns: 4, adjustedPastReturns: 2,
+        discount: 2, explainedOwnVendor: 1, explainedOtherVendors: 1,
+      })
+      expect(JSON.stringify(call[1])).not.toContain('c-other')
+    })
+
+    it("retombe sur le score brut si l'explication échoue", async () => {
+      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.computeFraudScore.mockReturnValue(15)
+      mockExplain.mockRejectedValue(new Error('db down'))
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim(baseInput)
+
+      expect(result.ok).toBe(true)
+      expect(created.fraudScore).toBe(15)
+      expect(mockLog.error).toHaveBeenCalledWith('claim_ingestion.product_issue_explain_error', expect.anything())
+    })
+  })
+
 })
