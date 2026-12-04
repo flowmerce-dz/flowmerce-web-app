@@ -60,6 +60,19 @@ export async function GET(
       { status: 403 }
     )
   }
+  // Demande déjà déposée : ni formulaire ni données de commande. Le dépôt
+  // reste refusé de son côté (409, lib/services/return-credentials.ts).
+  if (session.usedAt) {
+    return NextResponse.json(
+      {
+        valid:            false,
+        alreadySubmitted: true,
+        companyName:      '',
+        error:            'Votre demande de retour a déjà été envoyée. Elle est en cours de traitement par la boutique.',
+      },
+      { status: 409 }
+    )
+  }
   if (session.expiresAt < new Date()) {
     return NextResponse.json(
       { valid: false, companyName: '', error: 'Ce lien de retour a expiré.' },

@@ -99,6 +99,8 @@ type VendorInfo = {
   valid:         boolean
   companyName:   string
   error?:        string
+  /** Session déjà utilisée : la demande a été déposée (vendor-info, 409). */
+  alreadySubmitted?: boolean
   form?:         ReturnForm
   prefill?:      Record<string, string>
   customerEmail: string
@@ -442,11 +444,15 @@ export default function ReturnPage() {
     <Standalone>
       <span
         aria-hidden
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-error-soft"
+        className={`mx-auto mb-4 flex size-12 items-center justify-center rounded-full ${vendor?.alreadySubmitted ? 'bg-success-soft' : 'bg-error-soft'}`}
       >
-        <XCircle size={22} className="text-error" />
+        {vendor?.alreadySubmitted
+          ? <CheckCircle2 size={22} className="text-success" />
+          : <XCircle size={22} className="text-error" />}
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Lien invalide</h1>
+      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">
+        {vendor?.alreadySubmitted ? 'Demande déjà envoyée' : 'Lien invalide'}
+      </h1>
       <p className="mt-1.5 text-[14px] text-body">
         {vendor?.error ?? "Ce lien de retour n'est pas valide ou a expiré."}
       </p>
