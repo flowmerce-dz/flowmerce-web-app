@@ -18,6 +18,7 @@ model User {
   sessions        Session[]
   vendor          Vendor?
   waitlistEntries WaitlistEntry[]
+  telegramLinks   TelegramLink[]
 
   @@index([role])
 }
@@ -92,6 +93,7 @@ model Vendor {
   claims             Claim[]
   documents          Document[]
   returnPolicy       ReturnPolicy?
+  telegramLinks      TelegramLink[]
   user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
@@ -235,8 +237,10 @@ model Claim {
   // n'aurait pas dû passer.
   dataConsentAt DateTime?
 
-  vendor         Vendor               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  vendor         Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   decisionEvents ClaimDecisionEvent[]
+  telegramLinks  TelegramLink[]
+  notifications  ClaimNotificationLog[]
 
   @@unique([vendorId, orderId])
   @@index([vendorId, createdAt(sort: Desc)])
@@ -391,4 +395,122 @@ enum DecisionSource {
   MODEL
   POLICY_RULE
   HUMAN
+}
+
+// ─────────────────────────────────────────────────────────────
+// Telegram (bot marchand + bot client) et journal des notifications
+// ─────────────────────────────────────────────────────────────
+// Un bot Telegram ne peut écrire qu'à une conversation qui l'a démarré : la
+// liaison passe par un lien t.me/<bot>?start=<jeton>, jeton créé ici pour une
+// personne déjà authentifiée (session vendeur, ou soumission du formulaire de
+// retour). Voir lib/telegram.
+
+enum TelegramLinkRole {
+  VENDOR
+  CUSTOMER
+}
+
+/// Périmètre d'une liaison : exactement une des deux formes.
+///   VENDOR    userId + vendorId
+///   CUSTOMER  claimId seul — depuis le formulaire de retour : avoir le lien
+///             du formulaire ne prouve pas la possession d'un contact, la
+///             liaison ne couvre donc que cette réclamation.
+model TelegramLink {
+  id           String           @id @default(cuid())
+  /// Identifiant de conversation Telegram (entier 64 bits, en texte).
+  chatId       String
+  role         TelegramLinkRole
+  userId       String?
+  vendorId     String?
+  claimId      String?
+  /// Nom affiché du compte Telegram (@pseudo ou prénom), pour le reconnaître.
+  telegramName String?
+  /// Dernier envoi réussi ou dernière interaction : une liaison client sans
+  /// activité pendant 180 jours n'est plus utilisée.
+  lastActiveAt DateTime         @default(now())
+  revokedAt    DateTime?
+  createdAt    DateTime         @default(now())
+
+  // ── Menu du bot ──
+  /// Langue des réponses du menu ('ar' | 'en' | 'fr') choisie avec 🌐 ;
+  /// null : langue de l'application Telegram. Les notifications restent
+  /// toujours en trois langues.
+  language      String?
+  /// Vendeur : notifications « nouvelle réclamation » suspendues jusqu'à cette date.
+  pausedUntil   DateTime?
+  /// Vendeur : résumé du matin (9 h, heure d'Alger).
+  dailySummary  Boolean   @default(true)
+  /// Jour (AAAA-MM-JJ, Alger) du dernier résumé envoyé : un seul par jour.
+  lastSummaryOn String?
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  claim  Claim?  @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([chatId])
+  @@index([vendorId, revokedAt])
+  @@index([claimId])
+}
+
+/// Jeton du lien « Démarrer » : haché, usage unique, 30 minutes.
+model TelegramLinkToken {
+  id        String           @id @default(cuid())
+  tokenHash String           @unique
+  role      TelegramLinkRole
+  userId    String?
+  vendorId  String?
+  claimId   String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([expiresAt])
+}
+
+enum ClaimNotificationChannel {
+  EMAIL
+  WHATSAPP
+  TELEGRAM
+}
+
+enum ClaimNotificationKind {
+  NEW_CLAIM
+  CLAIM_RECEIVED
+  DECISION
+}
+
+enum ClaimNotificationRecipient {
+  VENDOR
+  CUSTOMER
+}
+
+enum ClaimNotificationStatus {
+  SENT
+  FAILED
+}
+
+/// Une ligne par envoi tenté. Aucune donnée personnelle : ni adresse, ni
+/// numéro, ni contenu — seulement le canal, le destinataire et l'issue.
+model ClaimNotificationLog {
+  id                String                     @id @default(cuid())
+  claimId           String
+  channel           ClaimNotificationChannel
+  kind              ClaimNotificationKind
+  recipient         ClaimNotificationRecipient
+  status            ClaimNotificationStatus
+  /// Identifiant du message chez le fournisseur (Meta, Telegram).
+  providerMessageId String?
+  /// Code d'erreur court du fournisseur, jamais de donnée personnelle.
+  error             String?
+  createdAt         DateTime                   @default(now())
+  /// Telegram : empreinte de la conversation destinataire (jamais l'identifiant
+  /// en clair), pour rattacher l'appui sur « Menu » au bon message.
+  telegramChatHash  String?
+  /// Telegram : premier appui sur un bouton du message (« 👆 Ouverte »).
+  openedAt          DateTime?
+
+  claim Claim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId, createdAt])
+  @@index([telegramChatHash, providerMessageId])
 }

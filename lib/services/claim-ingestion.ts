@@ -22,6 +22,7 @@ import {
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
 import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
+import { telegramNotifyVendorNewClaim } from '@/lib/telegram/notify'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
@@ -315,6 +316,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       // Payload construit hors de la closure : `claim` est un `let`, son type
       // ne serait pas conservé à l'intérieur.
       const notification: NotificationPayload = {
+        claimId:       claim.id,
         customerName:  claim.customerName,
         customerEmail: claim.customerEmail,
         customerPhone: claim.customerPhone,
@@ -382,7 +384,8 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   // ML désactivé (ML_ENABLED !== "true") : aucun appel, la réclamation reste
   // PENDING avec aiDecision/aiScore nuls, mlFailed=false et mlAttempts=0. Le
   // marchand la tranche à partir de la résolution demandée par le client, et
-  // le client n'est notifié qu'à ce moment-là. `mlInput` reste persisté.
+  // le client reçoit « en cours de traitement » (6 bis), puis la décision à ce
+  // moment-là. `mlInput` reste persisté.
   const mlEnabled = env.ML_ENABLED === 'true'
 
   if (enrichedMlPayload && mlEnabled) {
@@ -427,6 +430,39 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       })
     }
   }
+
+  // 6 bis. Client : une décision immédiate (refus ou approbation automatique)
+  //    lui a déjà été envoyée par applyMLDecision. Sinon — modèle désactivé ou
+  //    en échec, décision laissée au vendeur —, il est prévenu que sa demande
+  //    est en cours de traitement ; la décision finale suivra quand elle sera
+  //    prise. Payload construit hors de la closure (`claim` est un `let`).
+  if (!autoApproved && !autoRejected) {
+    const received: NotificationPayload = {
+      claimId:       claim.id,
+      customerName:  claim.customerName,
+      customerEmail: claim.customerEmail,
+      customerPhone: claim.customerPhone,
+      orderId:       claim.orderId,
+      status:        'PENDING',
+      aiDecision:    null,
+      claimType:     claim.type,
+      note:          null,
+    }
+    after(() =>
+      notifyCustomer(received)
+        .catch((err) => log.error('claim_ingestion.in_progress_notification_error', { err: String(err) })),
+    )
+  }
+
+  // 7. Telegram (vendeur) : après l'analyse, pour inclure la recommandation
+  //    du modèle. Au mieux, comme WhatsApp : la création n'en dépend pas.
+  //    after() : l'envoi survit à la fin de la réponse (Vercel).
+  const claimId     = claim.id
+  const autoApplied = autoApproved || autoRejected
+  after(() =>
+    telegramNotifyVendorNewClaim(claimId, { autoApplied })
+      .catch((err) => log.error('claim_ingestion.vendor_telegram_error', { err: String(err) })),
+  )
 
   log.info('claim_ingestion.created', {
     claimId:  claim.id,

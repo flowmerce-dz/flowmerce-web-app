@@ -432,6 +432,7 @@ export async function applyMLDecision(
   // after() : l'envoi survit à la fin de la réponse (Vercel).
   after(() =>
     notifyCustomer({
+      claimId:       claim.id,
       customerName:  claim.customerName,
       customerEmail: claim.customerEmail,
       customerPhone: claim.customerPhone,

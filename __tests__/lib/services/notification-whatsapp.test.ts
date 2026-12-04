@@ -10,6 +10,14 @@ const { mockLog, sendMail, mockPrisma, sendWhatsAppTemplate, isWhatsAppConfigure
 
 vi.mock('@/lib/env', () => ({ env: { GMAIL_USER: 'flowmerce@gmail.com', GMAIL_APP_PASSWORD: 'x'.repeat(16) } }))
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
+const { telegramDecision, telegramStatus, logNotification } = vi.hoisted(() => ({
+  telegramDecision: vi.fn(), telegramStatus: vi.fn(), logNotification: vi.fn(),
+}))
+vi.mock('@/lib/telegram/notify', () => ({
+  telegramNotifyCustomerDecision: (...a: unknown[]) => telegramDecision(...a),
+  telegramNotifyCustomerStatus:   (...a: unknown[]) => telegramStatus(...a),
+}))
+vi.mock('@/lib/services/notification-log', () => ({ logNotification: (...a: unknown[]) => logNotification(...a) }))
 // Sur main, l'e-mail passe directement par nodemailer (pas de lib/mailer).
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail }) } }))
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
@@ -155,5 +163,85 @@ describe('notifyVendorNewClaim', () => {
     await notifyVendorNewClaim(claim)
     expect(mockPrisma.vendor.findUnique).not.toHaveBeenCalled()
     expect(sendWhatsAppTemplate).not.toHaveBeenCalled()
+  })
+})
+
+describe('notifyCustomer — Telegram et journal des notifications', () => {
+  it('décision rendue : Telegram reçoit la décision et la note de la réclamation', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', note: 'Gardez l’emballage' })
+    expect(telegramDecision).toHaveBeenCalledWith({
+      claimId:      'claim-1',
+      customerName: 'Karim Benali',
+      orderId:      'CMD-10234',
+      status:       'APPROVED',
+      decision:     'Exchange',
+      note:         'Gardez l’emballage',
+    })
+  })
+
+  it('passage « en cours » par le marchand : statut sur Telegram, jamais de décision', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'IN_PROGRESS', aiDecision: null })
+    expect(telegramStatus).toHaveBeenCalledWith({
+      claimId: 'claim-1', customerName: 'Karim Benali', orderId: 'CMD-10234', status: 'IN_PROGRESS',
+    })
+    expect(telegramDecision).not.toHaveBeenCalled()
+  })
+
+  it('soumission (PENDING) ou réclamation inconnue : pas de message Telegram', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'PENDING', aiDecision: null })
+    await notifyCustomer(decisionPayload)
+    expect(telegramDecision).not.toHaveBeenCalled()
+    expect(telegramStatus).not.toHaveBeenCalled()
+  })
+
+  it('e-mails de statut : « en cours de traitement » à la soumission, « en cours d’examen » ensuite, journalisés hors décision', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'PENDING', aiDecision: null })
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'IN_PROGRESS', aiDecision: null })
+    expect(sendMail.mock.calls[0][0].subject).toBe('Votre demande de retour est en cours de traitement — Commande #CMD-10234')
+    expect(sendMail.mock.calls[1][0].subject).toBe('Votre demande de retour est en cours d’examen — Commande #CMD-10234'.replace('’', "'"))
+    expect(sendMail.mock.calls[1][0].html).toContain('Statut')
+    expect(sendMail.mock.calls[1][0].html).not.toContain('Échange accordé')
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({ channel: 'EMAIL', kind: 'CLAIM_RECEIVED' }))
+    expect(sendWhatsAppTemplate).not.toHaveBeenCalled()
+  })
+
+  it('un échec Telegram ne bloque ni l’e-mail ni WhatsApp', async () => {
+    telegramDecision.mockRejectedValueOnce(new Error('boom'))
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(sendMail).toHaveBeenCalledTimes(1)
+    expect(sendWhatsAppTemplate).toHaveBeenCalledTimes(1)
+    expect(mockLog.error).toHaveBeenCalledWith('notification.telegram_error', expect.anything())
+  })
+
+  it('journal : e-mail et WhatsApp consignés avec leur issue', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({ channel: 'EMAIL', ok: true, claimId: 'claim-1' }))
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({
+      channel: 'WHATSAPP', kind: 'DECISION', ok: true, providerMessageId: 'wamid.X',
+    }))
+  })
+
+  it('journal : e-mail en échec consigné « send_failed »', async () => {
+    sendMail.mockRejectedValueOnce(new Error('smtp down'))
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({
+      channel: 'EMAIL', ok: false, error: 'send_failed', claimId: 'claim-1',
+    }))
+  })
+
+  it('journal : WhatsApp refusé consigné avec son code d’erreur', async () => {
+    sendWhatsAppTemplate.mockResolvedValueOnce({ ok: false, error: 'whatsapp_131026' })
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({
+      channel: 'WHATSAPP', kind: 'DECISION', ok: false, error: 'whatsapp_131026',
+    }))
+  })
+
+  it('journal : nouvelle réclamation WhatsApp du vendeur consignée', async () => {
+    mockPrisma.vendor.findUnique.mockResolvedValue({ phone: '0661000000' })
+    await notifyVendorNewClaim({ claimId: 'claim-1', vendorId: 'v1', orderId: 'CMD-1', customerName: 'Karim' })
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({
+      claimId: 'claim-1', channel: 'WHATSAPP', kind: 'NEW_CLAIM', recipient: 'VENDOR', ok: true,
+    }))
   })
 })

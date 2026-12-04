@@ -23,6 +23,8 @@
 //
 // Ce module n'importe volontairement PAS `@/lib/prisma` : toute lecture en
 // base (clé API, session de retour) appartient à la résolution du contexte.
+// Seule écriture déléguée après coup : le jeton du lien Telegram de l'écran
+// de confirmation (lib/telegram/links.ts).
 
 import { NextResponse, type NextRequest } from 'next/server'
 import { checkRateLimit }            from '@/lib/rate-limit'
@@ -36,6 +38,7 @@ import { checkReturnPolicy, isPermanentPolicyViolation } from '@/lib/services/re
 import { ingestClaim }               from '@/lib/services/claim-ingestion'
 import { computeAgeFromBirthDate, parseOrderDate, daysSinceOrder } from '@/lib/utils'
 import { log }                       from '@/lib/logger'
+import { createClaimLinkUrl }        from '@/lib/telegram/links'
 import type { ReturnPolicy, Vendor } from '@prisma/client'
 
 const HTML_RE  = /<[^>]*>/
@@ -466,6 +469,18 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   // reste le 422 documenté, inchangé pour l'intégrateur.
   if (isMerchant && policyFailure) return policy422(policyFailure)
 
+  // Bouton « Suivre sur Telegram » de l'écran de confirmation (formulaire
+  // hébergé, ou formulaire de la boutique pour l'API) : lien à usage unique,
+  // limité à CETTE réclamation (voir lib/telegram/links.ts). Toujours proposé,
+  // même quand la décision est déjà prise (refus d'office, décision
+  // automatique du modèle) : le client la reçoit en rejoignant le bot client.
+  // Absent seulement si le bot client n'est pas configuré ou si la création
+  // du lien échoue.
+  const telegramUrl = await createClaimLinkUrl(result.claim.id).catch((e) => {
+    log.error('return_submission.telegram_link_error', { err: e instanceof Error ? e.name : 'unknown' })
+    return null
+  })
+
   if (isMerchant) {
     return NextResponse.json(
       {
@@ -474,6 +489,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
         status:                result.claim.status,
         customer_past_returns: result.customerPastReturns,
         message:               resultMessage(result.claim),
+        ...(telegramUrl ? { telegramUrl } : {}),
       },
       { status: 201 },
     )
@@ -496,7 +512,12 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   }
 
   return NextResponse.json(
-    { success: true, claimId: result.claim.id, message: 'Réclamation créée avec succès' },
+    {
+      success: true,
+      claimId: result.claim.id,
+      message: 'Réclamation créée avec succès',
+      ...(telegramUrl ? { telegramUrl } : {}),
+    },
     { status: 201 },
   )
 }

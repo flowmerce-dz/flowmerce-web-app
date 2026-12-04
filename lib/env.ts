@@ -5,6 +5,19 @@ const optionalNonEmpty = z.preprocess(
   z.string().min(1).optional(),
 )
 
+// Identifiant d'un bot Telegram, sans « @ » (liens t.me/<identifiant>?start=…).
+const telegramBotUsername = (name: string) => z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim().replace(/^@/, '') : undefined),
+  z.string().regex(/^[A-Za-z0-9_]{5,32}$/, `${name}: identifiant de bot invalide`).optional(),
+)
+
+// Secret envoyé par Telegram à chaque appel du webhook (en-tête
+// X-Telegram-Bot-Api-Secret-Token) : 32 à 256 caractères A-Z a-z 0-9 _ -.
+const telegramWebhookSecret = (name: string) => z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined),
+  z.string().regex(/^[A-Za-z0-9_-]{32,256}$/, `${name}: 32 à 256 caractères A-Z a-z 0-9 _ -`).optional(),
+)
+
 const ServerSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -40,6 +53,19 @@ const ServerSchema = z.object({
   WHATSAPP_ACCESS_TOKEN:        optionalNonEmpty,
   // Compte WhatsApp Business : lecture des modèles, inutile pour l'envoi.
   WHATSAPP_BUSINESS_ACCOUNT_ID: optionalNonEmpty,
+
+  // Telegram (lib/telegram) : deux bots distincts, chacun facultatif et activé
+  // seulement avec ses trois variables.
+  //   · bot marchand : nouvelles réclamations, menu, résumé du matin
+  //     (sans lui : pas de connexion Telegram dans le tableau de bord) ;
+  //   · bot client   : décision de la réclamation
+  //     (sans lui : pas de bouton « Suivre sur Telegram » après la soumission).
+  TELEGRAM_VENDOR_BOT_TOKEN:        optionalNonEmpty,
+  TELEGRAM_VENDOR_BOT_USERNAME:     telegramBotUsername('TELEGRAM_VENDOR_BOT_USERNAME'),
+  TELEGRAM_VENDOR_WEBHOOK_SECRET:   telegramWebhookSecret('TELEGRAM_VENDOR_WEBHOOK_SECRET'),
+  TELEGRAM_CUSTOMER_BOT_TOKEN:      optionalNonEmpty,
+  TELEGRAM_CUSTOMER_BOT_USERNAME:   telegramBotUsername('TELEGRAM_CUSTOMER_BOT_USERNAME'),
+  TELEGRAM_CUSTOMER_WEBHOOK_SECRET: telegramWebhookSecret('TELEGRAM_CUSTOMER_WEBHOOK_SECRET'),
 });
 
 const ClientSchema = z.object({

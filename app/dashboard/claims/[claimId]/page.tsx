@@ -25,7 +25,7 @@ import {
 } from '@/lib/constants'
 import { grantableResolutions } from '@/lib/claim-transitions'
 import {
-  AlertTriangle, ArrowLeft, Brain, FileText, History, Package, ShieldAlert, Sparkles, User,
+  AlertTriangle, ArrowLeft, Bell, Brain, FileText, History, Package, ShieldAlert, Sparkles, User,
 } from 'lucide-react'
 
 // Mêmes pastilles que le tableau des réclamations. 'Refund' n'apparaît que si
@@ -48,6 +48,16 @@ const formatAmount = (n: number) =>
 
 const formatDateTime = (d: Date) =>
   d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+
+const NOTIFICATION_CHANNEL = { EMAIL: 'E-mail', WHATSAPP: 'WhatsApp', TELEGRAM: 'Telegram' } as const
+const NOTIFICATION_KIND = {
+  NEW_CLAIM:      'Nouvelle réclamation',
+  // Statut sans décision : « en cours de traitement » (soumission, bienvenue
+  // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
+  CLAIM_RECEIVED: 'Suivi du statut',
+  DECISION:       'Décision',
+} as const
+const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const
 
 export default async function ClaimDetailPage({
   params,
@@ -74,6 +84,11 @@ export default async function ClaimDetailPage({
     include: {
       vendor:         { select: { companyName: true } },
       decisionEvents: { orderBy: { createdAt: 'asc' } },
+      notifications:  {
+        orderBy: { createdAt: 'desc' },
+        take:    50,
+        select:  { id: true, channel: true, kind: true, recipient: true, status: true, error: true, openedAt: true, createdAt: true },
+      },
     },
   })
 
@@ -363,6 +378,46 @@ export default async function ClaimDetailPage({
                 />
               ))}
             </ol>
+          </Card>
+
+          {/* ── Notifications envoyées (e-mail, WhatsApp, Telegram) ── */}
+          <Card>
+            <CardTitle><TitleIcon icon={Bell} />Notifications</CardTitle>
+            {claim.notifications.length === 0 ? (
+              <p className="text-[13px] text-faint">Aucune notification envoyée pour cette réclamation.</p>
+            ) : (
+              <ul className="m-0 list-none divide-y divide-line p-0">
+                {claim.notifications.map((n) => (
+                  <li key={n.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-[13px]">
+                    <span className="min-w-0 text-ink">
+                      <span className="font-semibold">{NOTIFICATION_CHANNEL[n.channel]}</span>
+                      <span className="text-body"> · {NOTIFICATION_KIND[n.kind]} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          n.status === 'SENT' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+                        }`}
+                        title={n.status === 'FAILED' && n.error ? n.error : undefined}
+                      >
+                        {n.status === 'SENT' ? 'Envoyé' : 'Échec'}
+                      </span>
+                      {n.openedAt && (
+                        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-ink">
+                          👆 Ouverte
+                        </span>
+                      )}
+                      <span className="tabular-nums text-faint">{formatDateTime(n.createdAt)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-[12px] text-faint">
+              « Envoyé » signifie que le service a accepté le message. « Ouverte » : le bouton Menu de la
+              notification Telegram a été utilisé. L&apos;e-mail ne signale pas la lecture ; la lecture
+              WhatsApp n&apos;est pas encore suivie.
+            </p>
           </Card>
         </div>
 

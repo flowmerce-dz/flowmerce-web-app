@@ -213,17 +213,21 @@ export async function PATCH(
   // Décision notifiée : priorité au choix du vendeur, sinon celle déjà sur le claim
   const finalDecision = (decision ?? claim.aiDecision) as VendorDecision | null
 
+  // Client notifié de chaque changement : « en cours d'examen » (IN_PROGRESS,
+  // sans décision : la reco du modèle n'est pas annoncée), puis la décision.
   // after() : l'envoi survit à la fin de la réponse (Vercel).
+  const inProgress = newStatus === 'IN_PROGRESS'
   after(() =>
     notifyCustomer({
+      claimId,
       customerName:  claim.customerName,
       customerEmail: claim.customerEmail,
       customerPhone: claim.customerPhone,
       orderId:       claim.orderId,
       status:        newStatus as AllowedStatus,
-      aiDecision:    finalDecision,
+      aiDecision:    inProgress ? null : finalDecision,
       claimType:     claim.type,
-      note,
+      note:          inProgress ? null : note,
     }).catch(err => log.error('claims.notification_error', { err: String(err) })),
   )
 

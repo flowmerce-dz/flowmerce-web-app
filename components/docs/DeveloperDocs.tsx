@@ -816,9 +816,23 @@ if (![1].includes(form.version)) {
   "claim_id":              "clxxxxxxxxxxxxxx",
   "status":                "APPROVED",   // ou PENDING / REJECTED
   "customer_past_returns": 2,
-  "message":               "Votre demande de retour a été enregistrée et approuvée automatiquement."
+  "message":               "Votre demande de retour a été enregistrée et approuvée automatiquement.",
+  "telegramUrl":           "https://t.me/FlowmerceRetoursBot?start=fmg_…"   // facultatif
 }`}
                   />
+                  <div className="bg-brand-soft border border-line rounded-card p-4 text-sm text-ink">
+                    <p className="font-semibold mb-1">Suivi sur Telegram — <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">telegramUrl</code></p>
+                    <p>
+                      Quand ce champ est présent, affichez au client un bouton « Suivre sur Telegram » vers ce lien, ouvert dans un nouvel onglet
+                      (<code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">target=&quot;_blank&quot; rel=&quot;noopener noreferrer&quot;</code>).
+                      Le client suit alors sa demande sur Telegram (en plus de l&apos;e-mail), en arabe, anglais et français :
+                      en rejoignant le bot, il reçoit la décision si elle est déjà prise, sinon un message de bienvenue avec le statut ;
+                      puis le passage « en cours d&apos;examen » et la décision quand ils arrivent.
+                      Le lien ne sert qu&apos;une fois, expire au bout de 30 minutes et ne concerne que cette réclamation :
+                      montrez-le tout de suite, ne le stockez pas et n&apos;affichez que les adresses commençant par{' '}
+                      <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">https://t.me/</code>.
+                    </p>
+                  </div>
                   <div className="bg-brand-soft border border-line rounded-card p-4 text-sm text-ink">
                     <p className="font-semibold mb-1">Recommandation IA — contrat 3 classes</p>
                     <p>
