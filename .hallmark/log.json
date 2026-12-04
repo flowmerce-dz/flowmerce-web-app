@@ -6,6 +6,17 @@
   "shape": "app screen",
   "theme": "brand",
   "genre": "modern-minimal",
+  "prompt": "Flowmerce vendor space and sign-in: align dashboard tokens and auth with the public site",
+  "waived": [],
+  "date": "2026-12-04"
+ },
+ {
+  "mode": "redesign",
+  "depth": "polish",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "genre": "modern-minimal",
   "prompt": "Flowmerce merchant dashboard: claims, customers, product returns, return policy, API keys",
   "waived": [],
   "date": "2026-12-04"

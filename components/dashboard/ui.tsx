@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
  * mise en page) ne s'appliquent pas ici. Ce qui s'applique, et que ce fichier
  * fait respecter mécaniquement :
  *
- *   · Verrou de couleur   — un seul accent, l'indigo de marque. Les autres
+ *   · Verrou de couleur   — un seul accent, le bleu du logo. Les autres
  *                           couleurs ne sortent que d'une échelle sémantique
  *                           fermée : statut de réclamation et niveau de risque.
  *   · Verrou de forme     — contrôles 10px, cartes 16px, pastilles pleines.

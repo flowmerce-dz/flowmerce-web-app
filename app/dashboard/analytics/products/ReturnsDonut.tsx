@@ -5,8 +5,8 @@
 // Part de chaque produit dans les retours : les produits les plus retournés,
 // puis « Autres produits ».
 //
-// Couleurs : le tableau de bord n'a qu'un accent (l'indigo de marque, cf.
-// components/dashboard/ui.tsx). Les parts sont donc des nuances d'indigo, du
+// Couleurs : le tableau de bord n'a qu'un accent (le bleu du logo, cf.
+// components/dashboard/ui.tsx). Les parts sont donc des nuances de ce bleu, du
 // plus foncé (le plus retourné) au plus clair, validées comme rampe ordinale
 // (luminosité monotone, écarts visibles, extrémité claire ≥ 2:1 sur le blanc).
 // « Autres » est un gris neutre. Une nuance seule ne suffit pas à identifier

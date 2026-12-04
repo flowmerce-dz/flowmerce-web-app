@@ -7,10 +7,14 @@ import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-r
 import { loginAction } from "./actions";
 import {
   AuthShell,
+  AUTH_ASIDE_TEXT,
+  AUTH_ASIDE_TITLE,
   AUTH_BTN_PRIMARY,
   AUTH_INPUT,
   AUTH_LABEL,
   AUTH_LINK,
+  AUTH_NOTICE_ERROR,
+  AUTH_NOTICE_OK,
 } from "@/components/auth/AuthShell";
 
 const BENEFITS = [
@@ -23,8 +27,8 @@ function LoginAside() {
   return (
     <>
       <div>
-        <p className="text-lg font-bold leading-tight text-white">Espace vendeur</p>
-        <p className="mt-2 text-[14px] leading-relaxed text-white/70">
+        <p className={AUTH_ASIDE_TITLE}>Espace vendeur</p>
+        <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>
           Vos réclamations, votre politique de retour et vos décisions, au même endroit.
         </p>
       </div>
@@ -34,20 +38,23 @@ function LoginAside() {
           <li key={b} className="flex items-start gap-2.5">
             <span
               aria-hidden
-              className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-white/20"
+              className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-rule-on-ink"
             >
-              <Check size={10} strokeWidth={3} className="text-white" />
+              <Check size={10} strokeWidth={3} className="text-paper" />
             </span>
-            <span className="text-[13px] leading-snug text-white/80">{b}</span>
+            <span className="text-[13px] leading-snug text-on-ink">{b}</span>
           </li>
         ))}
       </ul>
 
       <div className="mt-auto pt-8">
-        <div className="mb-4 h-px bg-white/15" />
-        <p className="text-[13px] text-white/70">
+        <div className="mb-4 h-px bg-rule-on-ink" />
+        <p className="text-[13px] text-on-ink">
           Pas encore vendeur ?{" "}
-          <Link href="/liste-attente" className="font-semibold text-white hover:underline">
+          <Link
+            href="/liste-attente"
+            className="rounded-control font-semibold text-paper hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+          >
             Rejoindre la liste d’attente
           </Link>
         </p>
@@ -88,8 +95,7 @@ function LoginForm() {
 
   return (
     <AuthShell
-      eyebrow="Connexion"
-      title="Bienvenue"
+      title="Connexion"
       subtitle="Accédez à votre espace vendeur."
       aside={<LoginAside />}
       footer={
@@ -102,20 +108,14 @@ function LoginForm() {
       }
     >
       {registered && (
-        <p
-          role="status"
-          className="mb-6 flex items-start gap-2.5 rounded-control bg-green-50 px-3.5 py-3 text-[13px] text-green-800"
-        >
+        <p role="status" className={`mb-6 ${AUTH_NOTICE_OK}`}>
           <CheckCircle2 size={16} className="mt-px shrink-0" aria-hidden />
           Compte créé. Votre inscription est en cours de vérification.
         </p>
       )}
 
       {error && (
-        <p
-          role="alert"
-          className="mb-6 flex items-start gap-2.5 rounded-control bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
-        >
+        <p role="alert" className={`mb-6 ${AUTH_NOTICE_ERROR}`}>
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           {error}
         </p>
@@ -168,7 +168,7 @@ function LoginForm() {
         </div>
 
         <button type="submit" disabled={loading} className={`${AUTH_BTN_PRIMARY} mt-1 w-full`}>
-          {loading && <Loader2 size={16} className="animate-spin" aria-hidden />}
+          {loading && <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />}
           {loading ? "Connexion en cours" : "Se connecter"}
         </button>
       </form>

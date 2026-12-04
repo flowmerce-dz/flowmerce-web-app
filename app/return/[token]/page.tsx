@@ -31,7 +31,11 @@ const CARD = 'rounded-card border border-line bg-surface'
 
 const CARD_HEAD = 'border-b border-line bg-page px-5 py-3'
 
-const EYEBROW = 'text-[11px] font-bold uppercase tracking-[0.18em] text-faint'
+// Titres de carte et petits libellés : la police du texte, en casse normale,
+// sans interlettrage, comme dans le tableau de bord.
+const CARD_TITLE = 'text-[14px] font-semibold text-ink'
+
+const META_LABEL = 'text-[12px] text-faint'
 
 const INPUT =
   `w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-faint focus-visible:border-brand ${FOCUS}`
@@ -428,7 +432,7 @@ export default function ReturnPage() {
   // ── Chargement ───────────────────────────────────────────────
   if (loadingVendor) return (
     <Standalone>
-      <Loader2 size={28} className="mx-auto mb-3 animate-spin text-brand" aria-hidden />
+      <Loader2 size={28} className="mx-auto mb-3 text-brand motion-safe:animate-spin" aria-hidden />
       <p role="status" className="text-[14px] text-body">Vérification du lien…</p>
     </Standalone>
   )
@@ -438,9 +442,9 @@ export default function ReturnPage() {
     <Standalone>
       <span
         aria-hidden
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-red-50"
+        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-error-soft"
       >
-        <XCircle size={22} className="text-red-600" />
+        <XCircle size={22} className="text-error" />
       </span>
       <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Lien invalide</h1>
       <p className="mt-1.5 text-[14px] text-body">
@@ -454,16 +458,16 @@ export default function ReturnPage() {
     <Standalone>
       <span
         aria-hidden
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-green-50"
+        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft"
       >
-        <CheckCircle2 size={22} className="text-green-700" />
+        <CheckCircle2 size={22} className="text-success" />
       </span>
       <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande envoyée</h1>
       <p className="mt-1.5 text-[14px] text-body">{result.message}</p>
 
       {result.claimId && (
         <div className="mt-5 rounded-control border border-line bg-page px-4 py-3">
-          <p className={EYEBROW}>Numéro de dossier</p>
+          <p className={META_LABEL}>Numéro de dossier</p>
           <p className="mt-1 font-mono text-[15px] font-bold text-ink">
             #{result.claimId.slice(-10).toUpperCase()}
           </p>
@@ -495,7 +499,7 @@ export default function ReturnPage() {
             priority
           />
           <div className="text-right">
-            <p className={EYEBROW}>Boutique partenaire</p>
+            <p className={META_LABEL}>Boutique partenaire</p>
             <p className="mt-0.5 text-[14px] font-semibold text-ink">{vendor.companyName}</p>
           </div>
         </div>
@@ -511,7 +515,7 @@ export default function ReturnPage() {
         {/* Récapitulatif commande — champs déjà connus de la boutique */}
         <section className={CARD}>
           <div className={`${CARD_HEAD} rounded-t-card`}>
-            <h2 className={EYEBROW}>Récapitulatif de la commande</h2>
+            <h2 className={CARD_TITLE}>Récapitulatif de la commande</h2>
           </div>
           <dl className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
             <div className="flex items-start gap-2.5">
@@ -545,14 +549,14 @@ export default function ReturnPage() {
         {inputSections.map(section => (
           <section key={section.id} className={CARD}>
             <div className={`${CARD_HEAD} rounded-t-card`}>
-              <h2 className={EYEBROW}>
+              <h2 className={CARD_TITLE}>
                 {section.title}{' '}
                 {section.fields.some(f => f.required)
-                  ? <span className="font-bold text-brand-ink">requis</span>
-                  : <span className="font-semibold normal-case tracking-normal">— optionnel</span>}
+                  ? <span className="font-normal text-brand-ink">(requis)</span>
+                  : <span className="font-normal text-faint">(optionnel)</span>}
               </h2>
               {section.description && (
-                <p className="mt-1 text-[12px] normal-case text-body">{section.description}</p>
+                <p className="mt-1 text-[12px] text-body">{section.description}</p>
               )}
             </div>
             <div className="space-y-4 p-5">
@@ -589,7 +593,7 @@ export default function ReturnPage() {
             inactif, et le serveur redemande le consentement de son côté. */}
         <section className={`${CARD} border-brand/30`}>
           <div className={`${CARD_HEAD} rounded-t-card`}>
-            <h2 className={EYEBROW}>Utilisation de vos données</h2>
+            <h2 className={CARD_TITLE}>Utilisation de vos données</h2>
           </div>
 
           <div className="p-5">
@@ -652,9 +656,9 @@ export default function ReturnPage() {
         </section>
 
         {/* Avertissement */}
-        <div className="flex items-start gap-3 rounded-control border border-amber-200 bg-amber-50 px-4 py-3">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />
-          <p className="text-[13px] leading-relaxed text-amber-800">
+        <div className="flex items-start gap-3 rounded-control border border-warning-line bg-warning-soft px-4 py-3">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+          <p className="text-[13px] leading-relaxed text-warning">
             Conservez le produit en bon état jusqu&apos;à la confirmation de votre retour.
             Le dossier sera traité sous <strong className="font-semibold">{form.meta.policy.processing_days} jours ouvrés</strong> par {vendor.companyName}.
           </p>
@@ -664,7 +668,7 @@ export default function ReturnPage() {
         {result && !result.success && (
           <p
             role="alert"
-            className="flex items-start gap-3 rounded-control border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700"
+            className="flex items-start gap-3 rounded-control border border-error-line bg-error-soft px-4 py-3 text-[13px] text-error"
           >
             <XCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
             {result.message}
@@ -681,7 +685,7 @@ export default function ReturnPage() {
           >
             {submitting ? (
               <>
-                <Loader2 size={16} className="animate-spin" aria-hidden />
+                <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
                 Envoi en cours…
               </>
             ) : (

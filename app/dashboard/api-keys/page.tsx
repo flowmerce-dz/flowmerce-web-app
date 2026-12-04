@@ -310,7 +310,7 @@ export default function ApiKeysPage() {
             Votre serveur ajoute la clé dans l’en-tête de chaque requête. Elle ne doit jamais
             apparaître côté navigateur.
           </p>
-          <code className="block overflow-x-auto rounded-control bg-deep px-4 py-3 font-mono text-[12px] text-code">
+          <code className="block overflow-x-auto rounded-control bg-ink px-4 py-3 font-mono text-[12px] text-code">
             Authorization: Bearer flk_votre_cle_api
           </code>
           <Link

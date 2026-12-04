@@ -1,5 +1,5 @@
 /* Hallmark · shape: Workbench (kept job, recomposed) · genre: modern-minimal · theme: brand · redesign: full (/), polish (/contact, /liste-attente) · job: subscribe (waitlist)
- * paper: oklch(98.6% 0.004 265) · accent: oklch(53% 0.2 266), the logo blue · display: Plus Jakarta Sans 800 · body: Plus Jakarta Sans 400 · hero: Stage · nav: edge-aligned bar, wordmark and four links left of two account actions · footer: index columns (navigation, entreprise, newsletter), kept · signature: the dashboard preview, kept from the original hero
+ * paper: oklch(98.6% 0.004 265) · accent: oklch(53% 0.2 266), the logo blue · display: Plus Jakarta Sans 800 · body: Plus Jakarta Sans 400 · hero: Stage · nav: edge-aligned bar, wordmark and four links left of two account actions · footer: index columns (navigation, entreprise), newsletter and Carrières removed until they exist · signature: the dashboard preview, kept from the original hero
  * axes: light/grotesk-sans/chromatic-blue · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: P, the argument (the AI proposes, the merchant decides) was only stated; the hero now shows it as one instructed claim with the last button left to the merchant */
 /* Hallmark · waive 84 · l’aperçu du tableau de bord est construit, pas capturé · capturer le tableau de bord demande une connexion vendeur et montrerait des réclamations de vrais clients */
@@ -7,6 +7,7 @@
 /* Hallmark · motion: one ambient loop, the logo's three waves drifting behind the hero (48 to 80s, transform only), stopped off-screen and under reduced motion · requested by the owner, who asked for the pause button to go; 18 stays open */
 /* Hallmark · checked: 2026-12-04 · /admin (app scope) · floor: 0 FAIL · fixed: 19 FAIL, 4 REFLEX (10a, 19, 27, 67, 26b, 74 and the decorative stat icons, nav icon tiles and status dots) · built: the project · redesign: polish */
 /* Hallmark · checked: 2026-12-04 · /dashboard (app scope, merchant side) · floor: 0 FAIL · fixed: 50 FAIL, 14 REFLEX, 11 WARN (67, 10a, 27, 26a, 26b, 19, 63, 48, 74; the stock indigo #4f46e5 now the logo blue; decorative stat icons, nav icon tiles, badge and status dots, emoji in toasts) · built: the project · redesign: polish */
+/* Hallmark · checked: 2026-12-04 · /auth/login, /invite, /return, /dashboard tokens (app scope) · floor: 0 FAIL · fixed: 54 (AuthShell eyebrow), 67 (return page card heads, docs step time), 27 (three spinners), 48 (green, red, amber and white literals in auth and return); page, body, faint, line now alias paper, ink-2, muted, rule; deep (#16265c) retired for ink · built: the project · redesign: polish */
 /* Hallmark · dismissed 19 · ui.tsx pagination « 1–3 sur 3 » : un intervalle numérique, le demi-cadratin est la bonne typographie */
 /* Hallmark · dismissed 49 · admin/claims « Exporter vers le dataset ML » : le bouton porte déjà whitespace-nowrap, le libellé est sur la ligne suivante */
 /* Hallmark · waive 44c · /a-propos ouvre sur le titre, la phrase et les deux fondateurs en petit · page intérieure sans visuel à agrandir : remplir l'écran demanderait du texte inventé */
@@ -29,25 +30,27 @@
 @import "./site.css" layer(base);
 
 /* ─────────────────────────────────────────────────────────────
-   Tokens de la landing. Thème clair verrouillé.
+   Tokens de l'app (espace vendeur, admin, connexion, page de retour).
+   Thème clair verrouillé. Les noms restent ceux de l'app, mais les
+   valeurs sont celles des pages publiques (tokens.css) : en passant de
+   l'accueil à la connexion puis au tableau de bord, on reste sur le
+   même papier, les mêmes gris et les mêmes traits. Les anciens hex
+   bleutés (#f7f8fc, #545f7a, #6b7593, #e5e8f3, #16265c) sont retirés.
    ───────────────────────────────────────────────────────────── */
 @theme {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   /* Surfaces */
-  --color-page:    #f7f8fc;
-  --color-haze:    #ebeefb;
+  --color-page:    var(--color-paper);
   --color-surface: #ffffff;
-  --color-warm:    #faf6f0;
-  --color-deep:    #16265c;
 
   /* Texte (tous ≥ 4.5:1 sur leur surface) */
   --color-ink:   #0f1a3d;
-  --color-body:  #545f7a;
-  --color-faint: #6b7593;
+  --color-body:  var(--color-ink-2);
+  --color-faint: var(--color-muted);
 
   /* Traits */
-  --color-line: #e5e8f3;
+  --color-line: var(--color-rule);
 
   /* Accent unique : le bleu du logo (#3B66EC), le même que --color-accent
      des pages publiques. Remplace l'indigo par défaut de Tailwind (#4f46e5). */
