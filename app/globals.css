@@ -9,6 +9,8 @@
 /* Hallmark · checked: 2026-12-04 · /dashboard (app scope, merchant side) · floor: 0 FAIL · fixed: 50 FAIL, 14 REFLEX, 11 WARN (67, 10a, 27, 26a, 26b, 19, 63, 48, 74; the stock indigo #4f46e5 now the logo blue; decorative stat icons, nav icon tiles, badge and status dots, emoji in toasts) · built: the project · redesign: polish */
 /* Hallmark · dismissed 19 · ui.tsx pagination « 1–3 sur 3 » : un intervalle numérique, le demi-cadratin est la bonne typographie */
 /* Hallmark · dismissed 49 · admin/claims « Exporter vers le dataset ML » : le bouton porte déjà whitespace-nowrap, le libellé est sur la ligne suivante */
+/* Hallmark · waive 44c · /a-propos ouvre sur le titre, la phrase et les deux fondateurs en petit · page intérieure sans visuel à agrandir : remplir l'écran demanderait du texte inventé */
+/* Hallmark · waive 79 · le vide sous l'ouverture de /a-propos est la marge de section · page intérieure : la section suivante commence plus bas, sans texte de remplissage */
 /* Hallmark · copy: verbatim · the hero headline and paragraph are the owner's own words, restored on request; 19 and 58 report as notes there */
 /* Hallmark · dismissed 19 · "Tous droits réservés" is the footer's legal line, never reworded in a redesign */
 /* Hallmark · dropped "Ce que vous gardez sous contrôle" · 58 and 3: the tile grid repeated the flow; its facts moved into the flow rows and the statement */

@@ -21,7 +21,7 @@ const NAV_LINKS = [
 // coûte plus cher en confiance qu'une promesse assumée.
 const COMPANY_LINKS: { label: string; href: string | null }[] = [
   { label: "Ce que nous proposons", href: "/#plateforme" },
-  { label: "À propos de nous", href: null },
+  { label: "À propos de nous", href: "/a-propos" },
   { label: "Carrières", href: null },
 ];
 
