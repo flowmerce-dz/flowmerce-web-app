@@ -21,7 +21,7 @@ export function AuthShell({
   footer,
   children,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   subtitle: string;
   aside: React.ReactNode;
@@ -62,9 +62,11 @@ export function AuthShell({
 
             <div className="flex-1 p-6 sm:p-10">
               <div className="mb-7">
-                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-ink">
-                  {eyebrow}
-                </p>
+                {eyebrow && (
+                  <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-ink">
+                    {eyebrow}
+                  </p>
+                )}
                 <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-ink">{title}</h1>
                 <p className="mt-1 text-[14px] text-body">{subtitle}</p>
               </div>
@@ -84,7 +86,7 @@ export function AuthShell({
 export const AUTH_LABEL = "mb-2 block text-[13px] font-semibold text-ink";
 
 export const AUTH_INPUT =
-  `w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-faint focus-visible:border-brand ${FOCUS}`;
+  `w-full rounded-control border border-edge bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-faint focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS}`;
 
 export const AUTH_BTN_PRIMARY =
   `inline-flex items-center justify-center gap-2 rounded-control bg-brand px-5 py-3 text-sm font-semibold text-on-brand transition-[background-color,transform] hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;

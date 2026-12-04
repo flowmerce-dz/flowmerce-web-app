@@ -4,9 +4,9 @@ import { ArrowRight, Facebook, Instagram } from "lucide-react";
 import { SOCIALS } from "@/lib/contact";
 
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-const FOOTER_LINK = `text-[13px] text-body hover:text-ink transition-colors rounded-control ${FOCUS}`;
+const FOOTER_LINK = `text-sm text-ink-2 hover:text-ink transition-colors duration-(--dur-short) rounded-control ${FOCUS}`;
 
 // Les liens de la barre de navigation, repris à l'identique.
 const NAV_LINKS = [
@@ -68,7 +68,7 @@ function FooterColumn({
 }) {
   return (
     <div className={span}>
-      <h2 className="text-[13px] font-bold text-ink mb-4">{title}</h2>
+      <h2 className="mb-4 text-sm font-semibold tracking-normal text-ink">{title}</h2>
       {children}
     </div>
   );
@@ -76,8 +76,9 @@ function FooterColumn({
 
 export function SiteFooter() {
   return (
-    <footer className="px-4 sm:px-6 pb-10">
-      <div className="max-w-6xl mx-auto border-t border-line pt-12">
+    <footer className="pb-10">
+      <div className="frame">
+        <div className="border-t border-rule pt-16">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">
 
           <div className="lg:col-span-4">
@@ -87,7 +88,7 @@ export function SiteFooter() {
             >
               <Image src="/logos/logo-lockup.svg" alt="Flowmerce" width={175} height={35} />
             </Link>
-            <p className="mt-4 text-[13px] text-body leading-relaxed max-w-xs">
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-2">
               Décisions de retour automatisées, et un réseau anti-fraude partagé
               entre boutiques algériennes.
             </p>
@@ -104,7 +105,7 @@ export function SiteFooter() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={s.name}
-                      className={`flex size-9 items-center justify-center rounded-control border border-line bg-surface text-body transition-colors hover:border-brand/40 hover:text-brand-ink ${FOCUS}`}
+                      className={`flex size-11 items-center justify-center rounded-control border border-rule bg-paper text-ink-2 transition-colors hover:border-edge hover:text-ink ${FOCUS}`}
                     >
                       {SOCIAL_ICONS[s.name]}
                     </a>
@@ -114,7 +115,7 @@ export function SiteFooter() {
                     <span
                       aria-label={`${s.name} (bientôt)`}
                       title={`${s.name} : compte à venir`}
-                      className="flex size-9 items-center justify-center rounded-control border border-dashed border-line bg-surface/50 text-faint"
+                      className="flex size-11 items-center justify-center rounded-control border border-dashed border-edge text-muted"
                     >
                       {SOCIAL_ICONS[s.name]}
                     </span>
@@ -145,11 +146,8 @@ export function SiteFooter() {
                       {l.label}
                     </Link>
                   ) : (
-                    <span className="inline-flex items-center gap-2 text-[13px] text-faint">
-                      {l.label}
-                      <span className="rounded-full border border-line px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide">
-                        Bientôt
-                      </span>
+                    <span className="text-sm text-muted">
+                      {l.label} (bientôt)
                     </span>
                   )}
                 </li>
@@ -158,8 +156,8 @@ export function SiteFooter() {
           </FooterColumn>
 
           <div className="sm:col-span-2 lg:col-span-3">
-            <h2 className="text-[13px] font-bold text-ink mb-4">Newsletter</h2>
-            <p className="mb-4 text-[13px] text-body leading-relaxed">
+            <h2 className="mb-4 text-sm font-semibold tracking-normal text-ink">Newsletter</h2>
+            <p className="mb-4 text-sm leading-relaxed text-ink-2">
               Les nouveautés produit et les évolutions du réseau anti-fraude.
               Pas plus d’un email par mois.
             </p>
@@ -177,24 +175,25 @@ export function SiteFooter() {
                 type="email"
                 autoComplete="email"
                 placeholder="vous@boutique.dz"
-                className={`min-w-0 flex-1 rounded-control border border-line bg-surface px-3 py-2.5 text-[14px] text-ink placeholder:text-faint focus-visible:border-brand ${FOCUS}`}
+                className={`h-11 min-w-0 flex-1 rounded-control border border-edge bg-paper px-3 text-md text-ink placeholder:text-muted focus-visible:outline-offset-0 ${FOCUS}`}
               />
               <button
                 type="button"
                 aria-label="S’inscrire à la newsletter"
-                className={`inline-flex shrink-0 items-center justify-center rounded-control bg-brand px-3.5 py-2.5 text-on-brand transition-[background-color,transform] hover:bg-brand-dark active:translate-y-px ${FOCUS}`}
+                className={`inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-ink bg-ink text-paper transition-[background-color,transform] duration-(--dur-short) hover:bg-ink-2 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS}`}
               >
                 <ArrowRight size={16} strokeWidth={2} aria-hidden />
               </button>
             </div>
-            <p className="mt-2 text-xs text-faint">Inscription bientôt ouverte.</p>
+            <p className="mt-2 text-sm text-muted">Inscription bientôt ouverte.</p>
           </div>
 
         </div>
 
-        <div className="mt-12 border-t border-line pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-faint">
+        <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-rule pt-6 text-sm text-muted sm:flex-row sm:items-center">
           <p>© 2026 Flowmerce. Tous droits réservés.</p>
           <p>Conçu pour le commerce algérien</p>
+        </div>
         </div>
       </div>
     </footer>

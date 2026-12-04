@@ -1,0 +1,114 @@
+/* Base des pages publiques, portée par la classe `.site` sur leur racine :
+   rien ici ne touche le tableau de bord. Importé dans la couche `base`,
+   donc toute classe utilitaire Tailwind l’emporte. */
+.site {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.6;
+  font-synthesis: none;
+  caret-color: var(--color-accent);
+  -webkit-font-smoothing: antialiased;
+}
+
+.site ::selection {
+  background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  color: var(--color-ink);
+}
+
+.site :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.site :where(h1, h2, h3) {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: var(--tracking-display);
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.site h1 { font-size: var(--text-display-s); line-height: 1.04; max-width: 20ch; }
+.site h2 { font-size: var(--text-section); line-height: 1.06; max-width: 30ch; }
+.site h3 { font-size: var(--text-title); line-height: 1.2; letter-spacing: -0.015em; max-width: 40ch; }
+.site p { margin: 0; text-wrap: pretty; }
+.site .lead { font-size: var(--text-lead); line-height: 1.45; max-width: 52ch; }
+
+/* Le conteneur : plafonné et centré, les gouttières grandissent au-delà de
+   1440 px, la mesure et la grille non. */
+.frame {
+  width: 100%;
+  max-width: var(--container);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+  box-sizing: border-box;
+}
+
+/* Étapes : une vraie liste ordonnée, le numéro vient du compteur. */
+.steps { counter-reset: step; }
+.steps > li { counter-increment: step; }
+.steps > li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: var(--space-lg);
+  font-family: var(--font-display);
+  font-size: var(--text-section);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: var(--tracking-display);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.site .num { font-variant-numeric: tabular-nums; }
+
+/* Emplacement d’image : la capture réelle remplace l’échantillon construit. */
+[data-slot] { position: relative; overflow: hidden; }
+[data-slot] > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; z-index: 1; }
+[data-slot]:has(> img) > :not(img):not([data-keep]) { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .site *,
+  .site *::before,
+  .site *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Fond animé du hero : les vagues du logo (components/landing/HeroWaves.tsx).
+   Effacées côté texte pour ne rien retirer au contraste du titre. */
+@keyframes fm-drift {
+  to { transform: translateX(-50%); }
+}
+
+.brand-waves {
+  color: color-mix(in oklab, var(--color-accent) 18%, transparent);
+  mask-image: linear-gradient(to bottom, transparent 35%, var(--color-ink) 80%);
+}
+
+@media (min-width: 64rem) {
+  .brand-waves {
+    mask-image: linear-gradient(to right, transparent 10%, var(--color-ink) 62%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand-waves__layer {
+    animation: fm-drift 64s linear infinite;
+  }
+}
+
+.brand-waves[data-paused] .brand-waves__layer {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-waves__layer { animation: none; }
+}

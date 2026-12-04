@@ -40,7 +40,7 @@ export function WaitlistForm() {
   if (status === "sent") {
     return (
       <div role="status" className="flex flex-col items-start gap-4">
-        <span className="flex size-10 items-center justify-center rounded-full bg-green-50 text-green-700">
+        <span className="flex size-10 items-center justify-center rounded-full bg-paper-2 text-success">
           <CheckCircle2 size={20} aria-hidden />
         </span>
         <div>
@@ -64,7 +64,7 @@ export function WaitlistForm() {
       {error && (
         <p
           role="alert"
-          className="flex items-start gap-2.5 rounded-control bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
+          className="flex items-start gap-2.5 rounded-control border border-error px-3.5 py-3 text-[13px] text-error"
         >
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           {error}

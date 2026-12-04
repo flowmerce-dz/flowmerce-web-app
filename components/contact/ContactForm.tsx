@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Check, Loader2, TriangleAlert } from "lucide-react";
 
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-const FIELD = `w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-faint focus-visible:border-brand ${FOCUS}`;
+const FIELD = `w-full min-h-12 rounded-control border border-edge bg-paper px-3.5 py-2.5 text-md text-ink placeholder:text-muted focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS}`;
 
-const LABEL = "block text-[13px] font-semibold text-ink mb-1.5";
+const LABEL = "block text-sm font-semibold text-ink mb-2";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
@@ -47,13 +47,13 @@ export function ContactForm() {
     return (
       <div
         role="status"
-        className="rounded-card border border-line bg-surface p-8 text-center"
+        className="rounded-card border border-rule bg-paper p-8"
       >
-        <span className="mx-auto mb-4 flex size-11 items-center justify-center rounded-full bg-brand-soft text-brand-ink">
+        <span className="mb-4 flex size-11 items-center justify-center rounded-full bg-paper-2 text-success">
           <Check size={20} strokeWidth={2.25} aria-hidden />
         </span>
-        <h2 className="text-lg font-bold text-ink">Message envoyé</h2>
-        <p className="mt-2 text-[14px] text-body leading-relaxed">
+        <h2 className="text-title">Message envoyé</h2>
+        <p className="mt-2 text-ink-2">
           Nous répondons directement à l’adresse que vous avez indiquée, en général
           sous un jour ouvré.
         </p>
@@ -67,7 +67,7 @@ export function ContactForm() {
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="rounded-card border border-line bg-surface p-6 sm:p-8"
+      className="rounded-card border border-rule bg-paper p-6 sm:p-10"
     >
       {/* Piège à bots : invisible à l’écran, ignoré par les lecteurs d’écran. */}
       <div aria-hidden className="hidden">
@@ -112,7 +112,7 @@ export function ContactForm() {
 
       <div className="mt-5">
         <label htmlFor="shop" className={LABEL}>
-          Boutique <span className="font-normal text-faint">(facultatif)</span>
+          Boutique <span className="font-normal text-muted">(facultatif)</span>
         </label>
         <input
           id="shop"
@@ -123,7 +123,7 @@ export function ContactForm() {
           disabled={sending}
           className={FIELD}
         />
-        <p className="mt-1.5 text-xs text-faint">
+        <p className="mt-2 text-sm text-muted">
           Le nom ou l’adresse de votre boutique, si vous en avez une.
         </p>
       </div>
@@ -142,13 +142,13 @@ export function ContactForm() {
           disabled={sending}
           className={`${FIELD} resize-y`}
         />
-        <p className="mt-1.5 text-xs text-faint">20 caractères minimum.</p>
+        <p className="mt-2 text-sm text-muted">20 caractères minimum.</p>
       </div>
 
       {status === "error" && (
         <p
           role="alert"
-          className="mt-5 flex items-start gap-2 rounded-control bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
+          className="mt-5 flex items-start gap-2 rounded-control border border-error px-3.5 py-3 text-sm text-error"
         >
           <TriangleAlert size={16} strokeWidth={2} className="mt-px shrink-0" aria-hidden />
           {error}
@@ -158,7 +158,7 @@ export function ContactForm() {
       <button
         type="submit"
         disabled={sending}
-        className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-control bg-brand px-5 py-3 text-sm font-semibold text-on-brand transition-[background-color,transform] hover:bg-brand-dark active:translate-y-px disabled:opacity-60 sm:w-auto ${FOCUS}`}
+        className={`mt-8 inline-flex h-12 w-full items-center justify-center gap-2 rounded-control bg-accent px-6 text-md font-semibold text-accent-ink transition-[background-color,transform] duration-(--dur-short) hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto ${FOCUS}`}
       >
         {sending && <Loader2 size={16} className="animate-spin" aria-hidden />}
         {sending ? "Envoi en cours" : "Envoyer le message"}

@@ -23,7 +23,6 @@ function WaitlistAside() {
 export default function WaitlistPage() {
   return (
     <AuthShell
-      eyebrow="Liste d’attente"
       title="Rejoindre la liste d’attente"
       subtitle="Quelques informations sur vous et votre boutique."
       aside={<WaitlistAside />}

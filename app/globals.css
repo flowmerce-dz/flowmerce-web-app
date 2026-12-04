@@ -1,4 +1,26 @@
+/* Hallmark · shape: Workbench (kept job, recomposed) · genre: modern-minimal · theme: brand · redesign: full (/), polish (/contact, /liste-attente) · job: subscribe (waitlist)
+ * paper: oklch(98.6% 0.004 265) · accent: oklch(53% 0.2 266), the logo blue · display: Plus Jakarta Sans 800 · body: Plus Jakarta Sans 400 · hero: Stage · nav: edge-aligned bar, wordmark and four links left of two account actions · footer: index columns (navigation, entreprise, newsletter), kept · signature: the dashboard preview, kept from the original hero
+ * axes: light/grotesk-sans/chromatic-blue · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: P, the argument (the AI proposes, the merchant decides) was only stated; the hero now shows it as one instructed claim with the last button left to the merchant */
+/* Hallmark · waive 84 · l’aperçu du tableau de bord est construit, pas capturé · capturer le tableau de bord demande une connexion vendeur et montrerait des réclamations de vrais clients */
+/* Hallmark · kept on request · the hero dashboard preview (window bar, 248, 4 sec, 14, three recent claims) is the owner's, restored after the redesign; 47a and 46a stay open below */
+/* Hallmark · motion: one ambient loop, the logo's three waves drifting behind the hero (48 to 80s, transform only), stopped off-screen and under reduced motion · requested by the owner, who asked for the pause button to go; 18 stays open */
+/* Hallmark · copy: verbatim · the hero headline and paragraph are the owner's own words, restored on request; 19 and 58 report as notes there */
+/* Hallmark · dismissed 19 · "Tous droits réservés" is the footer's legal line, never reworded in a redesign */
+/* Hallmark · dropped "Ce que vous gardez sous contrôle" · 58 and 3: the tile grid repeated the flow; its facts moved into the flow rows and the statement */
+/* Hallmark · dropped "Décisions automatiques" · 3: now the flow row "Validation manuelle ou automatique" */
+/* Hallmark · dropped "Connexion par clé API" · 3: the key is setup step 3, the endpoint is the developer section */
+/* Hallmark · dropped "Portail client dédié" · 3: now the first flow row, "Sur le portail à votre marque" */
+/* Hallmark · dropped "Décisions traçables" · 3: now the last flow row, "en cas de litige, la trace existe" */
+/* Hallmark · dropped "Détection des comportements à risque" · 3: now the fraud section and its score card */
+/* Hallmark · reworded "Votre politique fait loi" to "Votre politique fait loi." · 3: the lead tile became the page's statement */
+/* Hallmark · dropped n · 29: the hero's grain filter went with its radial halos */
+/* Hallmark · dismissed 77 · /contact and /liste-attente are polished, their layout kept: a form page, not a landing */
+/* Hallmark · answered F16 · scrollbar-color is set on html, which the dashboard shares; the public pages keep the browser's scrollbar */
+
 @import "tailwindcss";
+@import "./tokens.css";
+@import "./site.css" layer(base);
 
 /* ─────────────────────────────────────────────────────────────
    Tokens de la landing. Thème clair verrouillé.
@@ -40,38 +62,22 @@
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Motion : entrée au chargement + révélation au scroll.
-   Zéro JS, zéro listener — animation-timeline: view().
-   Sans support ou en reduced-motion, tout reste visible.
+   Motion : une seule entrée, celle du hero, depuis un état visible.
+   En reduced-motion, rien ne bouge.
    ───────────────────────────────────────────────────────────── */
 @keyframes fm-rise {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: none; }
-}
-
-@keyframes fm-in-left {
-  from { opacity: 0; transform: translateX(-28px); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes fm-in-right {
-  from { opacity: 0; transform: translateX(28px); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes fm-pop {
-  from { opacity: 0; transform: scale(0.4); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes fm-draw {
-  from { transform: scaleY(0); }
-  to   { transform: scaleY(1); }
 }
 
 /* Ancrages : la nav fixe fait 4rem, on réserve un peu plus. */
 html {
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 6rem;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -80,49 +86,19 @@ html {
   }
 
   .fm-enter {
-    animation: fm-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fm-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
+}
 
-  @supports (animation-timeline: view()) {
-    .fm-reveal {
-      animation: fm-rise linear both;
-      animation-timeline: view();
-      /* Se termine pendant l’entrée : un bloc entièrement visible est
-         forcément à 100 %, même en bas de page où le scroll s’arrête. */
-      animation-range: entry 5% entry 85%;
-    }
-
-    /* Workflow : le trait se dessine, les jalons éclosent, les cartes
-       arrivent par leur côté. Chaque étape a sa propre progression. */
-    .fm-line {
-      transform-origin: top;
-      animation: fm-draw linear both;
-      animation-timeline: view();
-      animation-range: cover 8% cover 62%;
-    }
-
-    .fm-node {
-      animation: fm-pop linear both;
-      animation-timeline: view();
-      animation-range: entry 10% cover 26%;
-    }
-
-    .fm-step {
-      animation: fm-rise linear both;
-      animation-timeline: view();
-      animation-range: entry 15% cover 32%;
-    }
-
-    @media (min-width: 768px) {
-      .fm-step-l { animation-name: fm-in-left; }
-      .fm-step-r { animation-name: fm-in-right; }
-    }
+@media (prefers-reduced-motion: reduce) {
+  .fm-enter {
+    animation: none;
   }
 }
 
 /* ─────────────────────────────────────────────────────────────
    Reste de l'app : police système inchangée.
-   La landing applique `font-sans` sur son conteneur racine.
+   Les pages publiques appliquent `.site` sur leur conteneur racine.
    ───────────────────────────────────────────────────────────── */
 :root {
   color-scheme: light;
@@ -130,21 +106,24 @@ html {
   --foreground: #171717;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --font-app: Arial, Helvetica, sans-serif;
+  --color-field-text: #111827;
+  --color-field-placeholder: #9ca3af;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-app);
 }
 
 input,
 textarea,
 select {
-  color: #111827;
+  color: var(--color-field-text);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: #9ca3af;
+  color: var(--color-field-placeholder);
 }
