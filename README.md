@@ -108,7 +108,7 @@ Toutes les variables ci-dessous sont **obligatoires** sauf mention contraire —
 ```bash
 npm run dev           # Serveur de développement (localhost:3000)
 npm run build         # Build de production (lance `prisma generate` au préalable)
-npm run vercel-build  # Build Vercel (applique les migrations Prisma avant le build)
+npm run vercel-build  # Build Vercel : migrations Prisma (production seulement, cf. scripts/vercel-migrate.mjs) puis build
 npm run build:mobile  # Build en mode mobile (MOBILE_BUILD=true, pour Capacitor)
 npm run start         # Démarre le serveur de production
 npm run lint          # Analyse ESLint
