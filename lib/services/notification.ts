@@ -9,7 +9,15 @@
 
 import { log }    from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
-import type { VendorDecision } from '@/lib/constants'
+import { prisma } from '@/lib/prisma'
+import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
+import {
+  CLAIM_DECISION_TEMPLATE,
+  NEW_CLAIM_TEMPLATE,
+  buildDecisionParams,
+  buildNewClaimParams,
+} from '@/lib/whatsapp/claim-templates'
+import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -227,11 +235,10 @@ function buildEmailHtml(p: NotificationPayload): string {
 // ── Envoi email ───────────────────────────────────────────────────────────────
 
 /**
- * Envoie la notification de décision au client final.
- * En cas d'échec, l'erreur est loguée par `sendEmail` puis relancée :
- * les appelants la capturent avec `.catch`.
+ * Envoie l'e-mail de décision au client final.
+ * En cas d'échec, l'erreur est loguée par `sendEmail` puis relancée.
  */
-export async function notifyCustomer(p: NotificationPayload): Promise<void> {
+async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
   const cfg     = DECISION_CONFIG[p.aiDecision ?? p.status] ?? DECISION_CONFIG['IN_PROGRESS']
   const subject = p.aiDecision
     ? `${cfg.label} — Commande #${p.orderId}`
@@ -246,4 +253,78 @@ export async function notifyCustomer(p: NotificationPayload): Promise<void> {
   log.info('notification.email_sent', {
     decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
   })
+}
+
+// ── WhatsApp ──────────────────────────────────────────────────────────────────
+// Modèles approuvés chez Meta : lib/whatsapp/claim-templates.ts. Un envoi
+// WhatsApp ne remplace jamais l'e-mail et n'en dépend pas.
+
+async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
+  // Seule une décision rendue est annoncée : « en cours » n'a pas de modèle.
+  if (p.status !== 'APPROVED' && p.status !== 'REJECTED') return
+  if (!p.customerPhone || !isWhatsAppConfigured()) return
+
+  await sendWhatsAppTemplate({
+    to:         p.customerPhone,
+    template:   CLAIM_DECISION_TEMPLATE.name,
+    language:   CLAIM_DECISION_TEMPLATE.language,
+    bodyParams: buildDecisionParams({
+      customerName: p.customerName,
+      orderId:      p.orderId,
+      status:       p.status,
+      decision:     p.aiDecision ?? null,
+    }),
+  })
+}
+
+// ── Entrée publique ───────────────────────────────────────────────────────────
+
+/**
+ * Notifie le client d'une décision : e-mail et WhatsApp en parallèle, sans
+ * dépendance entre les deux. Ne lève jamais : un échec e-mail est déjà logué
+ * par `sendEmail`, un échec WhatsApp l'est ici.
+ */
+export async function notifyCustomer(payload: NotificationPayload): Promise<void> {
+  const [, whatsapp] = await Promise.allSettled([
+    sendDecisionEmail(payload),
+    sendDecisionWhatsApp(payload),
+  ])
+  if (whatsapp.status === 'rejected') {
+    log.error('notification.whatsapp_error', { err: String(whatsapp.reason) })
+  }
+}
+
+/**
+ * Prévient le vendeur d'une nouvelle réclamation (WhatsApp `nouvelle_reclamation`).
+ * Au mieux : ne lève jamais, la création de la réclamation n'en dépend pas.
+ */
+export async function notifyVendorNewClaim(c: {
+  claimId:       string
+  vendorId:      string
+  orderId:       string
+  customerName:  string
+  returnReason?: string | null
+  type?:         ClaimTypeValue | null
+}): Promise<void> {
+  if (!isWhatsAppConfigured()) return
+
+  try {
+    const vendor = await prisma.vendor.findUnique({
+      where:  { id: c.vendorId },
+      select: { phone: true },
+    })
+    if (!vendor?.phone) {
+      log.warn('notification.vendor_phone_missing', { claimId: c.claimId, vendorId: c.vendorId })
+      return
+    }
+
+    await sendWhatsAppTemplate({
+      to:         vendor.phone,
+      template:   NEW_CLAIM_TEMPLATE.name,
+      language:   NEW_CLAIM_TEMPLATE.language,
+      bodyParams: buildNewClaimParams(c),
+    })
+  } catch (err) {
+    log.error('notification.vendor_whatsapp_error', { claimId: c.claimId, err: String(err) })
+  }
 }

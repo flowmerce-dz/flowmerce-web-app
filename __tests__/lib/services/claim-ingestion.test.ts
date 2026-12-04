@@ -110,7 +110,11 @@ vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/fraud-score', () => mockFraudScore)
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/services/return-policy', () => mockReturnPolicy)
-vi.mock('@/lib/services/notification', () => ({ notifyCustomer: vi.fn().mockResolvedValue(undefined) }))
+const mockNotification = {
+  notifyCustomer:       vi.fn().mockResolvedValue(undefined),
+  notifyVendorNewClaim: vi.fn().mockResolvedValue(undefined),
+}
+vi.mock('@/lib/services/notification', () => mockNotification)
 // after() exige un contexte de requête Next, absent en test : le callback est
 // exécuté immédiatement pour que la notification reste observable.
 vi.mock('next/server', async (importOriginal) => ({
@@ -138,10 +142,12 @@ describe('ingestClaim', () => {
     mockPrisma.$transaction.mockImplementation(async (cb: any) => {
       const tx = {
         claim: {
+          updateMany: mockPrisma.claim.updateMany,
           findFirst: vi.fn().mockResolvedValue(null),
           create: vi.fn().mockResolvedValue(mockClaim),
         },
         customerFraudRecord: { update: vi.fn() },
+        claimDecisionEvent: { create: vi.fn() },
       }
       return cb(tx)
     })
@@ -158,6 +164,82 @@ describe('ingestClaim', () => {
     }
   })
 
+  describe('notification WhatsApp du vendeur', () => {
+    function stubCreation(created: Record<string, unknown>) {
+      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.computeFraudScore.mockReturnValue(0)
+      mockPrisma.$transaction.mockImplementation(async (cb: any) =>
+        cb({
+          claim: {
+            updateMany: mockPrisma.claim.updateMany,
+            findFirst:  vi.fn().mockResolvedValue(null),
+            create:     vi.fn().mockResolvedValue(created),
+          },
+          customerFraudRecord: { update: vi.fn() },
+          claimDecisionEvent:  { create: vi.fn() },
+        }),
+      )
+    }
+
+    it('prévient le vendeur à la création, avec le motif lu dans mlInput', async () => {
+      stubCreation({ ...mockClaim, mlInput: { Return_Reason: 'Produit défectueux' } })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim(baseInput)
+
+      expect(mockNotification.notifyVendorNewClaim).toHaveBeenCalledTimes(1)
+      expect(mockNotification.notifyVendorNewClaim).toHaveBeenCalledWith({
+        claimId:      'claim-1',
+        vendorId:     'vendor-1',
+        orderId:      'order-1',
+        customerName: 'Client Test',
+        returnReason: 'Produit défectueux',
+        type:         'EXCHANGE',
+      })
+    })
+
+    it('retombe sur le motif écrit dans la description', async () => {
+      stubCreation({ ...mockClaim, description: 'Motif : Mauvaise taille — Détails : trop petit' })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim(baseInput)
+
+      expect(mockNotification.notifyVendorNewClaim.mock.calls[0][0].returnReason).toBe('Mauvaise taille')
+    })
+
+    it('sans motif reconnaissable, transmet null (le modèle retombe sur le type)', async () => {
+      stubCreation({ ...mockClaim, description: 'Rien de structuré' })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim(baseInput)
+
+      expect(mockNotification.notifyVendorNewClaim.mock.calls[0][0].returnReason).toBeNull()
+    })
+
+    it('ne prévient pas le vendeur d’une réclamation refusée d’office (masquée pour lui)', async () => {
+      stubCreation({ ...mockClaim, status: 'REJECTED', aiDecision: 'Reject', policyRejected: true })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({
+        ...baseInput,
+        policyViolation: { code: 'DEADLINE', message: 'Délai dépassé', notify: true },
+      })
+
+      expect(mockNotification.notifyVendorNewClaim).not.toHaveBeenCalled()
+      expect(mockNotification.notifyCustomer).toHaveBeenCalledTimes(1)
+    })
+
+    it('un échec de la notification vendeur ne fait pas échouer la création', async () => {
+      stubCreation(mockClaim)
+      mockNotification.notifyVendorNewClaim.mockRejectedValueOnce(new Error('boom'))
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim(baseInput)
+
+      expect(result.ok).toBe(true)
+    })
+  })
+
   it('détecte un doublon via (vendorId, orderId)', async () => {
     mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
     mockFraudScore.computeFraudScore.mockReturnValue(0)
@@ -165,10 +247,12 @@ describe('ingestClaim', () => {
     mockPrisma.$transaction.mockImplementation(async (cb: any) => {
       const tx = {
         claim: {
+          updateMany: mockPrisma.claim.updateMany,
           findFirst: vi.fn().mockResolvedValue({ id: 'existing-claim' }),
           create: vi.fn(),
         },
         customerFraudRecord: { update: vi.fn() },
+        claimDecisionEvent: { create: vi.fn() },
       }
       return cb(tx)
     })
@@ -190,6 +274,7 @@ describe('ingestClaim', () => {
       mockPrisma.$transaction.mockImplementation(async (cb: any) => {
         const tx = {
           claim: {
+          updateMany: mockPrisma.claim.updateMany,
             findFirst: vi.fn().mockResolvedValue(null),
             // La claim créée reflète les données envoyées — notamment `type`,
             // que la décision relit depuis la ligne persistée (et non depuis
@@ -200,6 +285,7 @@ describe('ingestClaim', () => {
             })),
           },
           customerFraudRecord: { update: vi.fn() },
+        claimDecisionEvent: { create: vi.fn() },
         }
         return cb(tx)
       })

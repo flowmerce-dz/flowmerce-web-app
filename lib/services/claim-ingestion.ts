@@ -21,7 +21,8 @@ import {
 } from '@/lib/fraud-score'
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
-import { notifyCustomer, type NotificationPayload } from '@/lib/services/notification'
+import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
+import { extractReturnReason } from '@/lib/services/product-returns'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
 
@@ -256,6 +257,22 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           // Un refus hors politique vient d'une règle métier déterministe, pas
           // du modèle : c'est un label exploitable à l'entraînement (C-04).
           resolutionSource: policyViolation ? 'POLICY_RULE' : null,
+          // Refus d'office : la décision est prise à la création, elle entre
+          // dans l'historique avec la règle qui l'a motivée.
+          ...(policyViolation && {
+            decisionEvents: {
+              create: {
+                previousStatus:   null,
+                newStatus:        'REJECTED',
+                previousDecision: null,
+                newDecision:      'Reject',
+                actorType:        'SYSTEM',
+                actor:            `policy:${policyViolation.code}`,
+                origin:           'policy',
+                reason:           policyViolation.message,
+              },
+            },
+          }),
           prediction:    (policyViolation
             ? { ...predictionData, policyViolation }
             : predictionData) as unknown as Prisma.InputJsonValue,
@@ -338,6 +355,19 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       customerPastReturns: pastReturns,
     }
   }
+
+  // 4 ter. Le vendeur est prévenu (WhatsApp) de toute réclamation qu'il aura à
+  // voir — donc pas d'un refus d'office, qui lui est masqué. Au mieux : la
+  // création n'attend pas l'envoi et n'en dépend pas. Le motif est lu là où
+  // le reste du tableau de bord le lit (mlInput, puis la description).
+  notifyVendorNewClaim({
+    claimId:      claim.id,
+    vendorId:     input.vendor.id,
+    orderId:      claim.orderId,
+    customerName: claim.customerName,
+    returnReason: extractReturnReason(claim.mlInput, claim.description),
+    type:         claim.type,
+  }).catch((err) => log.error('claim_ingestion.vendor_notification_error', { err: String(err) }))
 
   // 5. Appel ML (si payload fourni) — sur le payload enrichi persisté en 2 bis.
   //
