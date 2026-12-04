@@ -39,6 +39,30 @@ import { log } from '@/lib/logger'
 import { TYPE_TO_RESOLUTION, VENDOR_DECISIONS, type AIDecision } from '@/lib/constants'
 import type { MLPredictionOutput } from '@/lib/services/ml'
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Garde-fous du refus automatique
+//
+// Un `Reject` du modèle ne refuse la réclamation d'office que s'il est assez
+// sûr de lui et que le motif s'y prête. Sinon la réclamation reste PENDING,
+// avec la recommandation affichée, et le marchand tranche.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Confiance minimale du modèle pour qu'un `Reject` refuse automatiquement. */
+export const AUTO_REJECT_MIN_CONFIDENCE = 0.70
+
+/** Motifs de retour qui ne sont jamais refusés automatiquement. */
+export const NEVER_AUTO_REJECT_REASONS: readonly string[] = [
+  'Produit contrefait',
+  'Produit défectueux',
+]
+
+/** Motif de retour (`Return_Reason`) lu dans le payload ML persisté. */
+export function returnReasonOf(mlInput: unknown): string | null {
+  if (!mlInput || typeof mlInput !== 'object') return null
+  const reason = (mlInput as Record<string, unknown>).Return_Reason
+  return typeof reason === 'string' && reason.trim() ? reason.trim() : null
+}
+
 // Réclamation telle que les deux appelants savent la fournir.
 export interface DecidableClaim {
   id:            string
@@ -51,6 +75,8 @@ export interface DecidableClaim {
   customerEmail: string
   customerPhone: string | null
   orderId:       string
+  /** Motif de retour (vocabulaire RETURN_REASONS), pour les garde-fous. */
+  returnReason?: string | null
 }
 
 /** Politique vendeur : ce dont la décision a besoin, et rien de plus. */
@@ -286,7 +312,9 @@ export async function applyMLDecision(
   //    - aucune reco autorisée       → reste PENDING, le vendeur tranche.
   //      Flowmerce n'invente pas une résolution que le vendeur n'offre pas, et
   //      ne retombe pas sur la classe du modèle qu'il a écartée.
-  //    - Reject                      → refus, quel que soit le mode de validation
+  //    - Reject                      → refus, quel que soit le mode de validation,
+  //                                    sauf confiance < AUTO_REJECT_MIN_CONFIDENCE ou
+  //                                    motif dans NEVER_AUTO_REJECT_REASONS → PENDING
   //    - Exchange/Repair + AI_AUTO   → approbation, sauf demande de remboursement
   //    - sinon                       → reste PENDING, le vendeur tranche
   if (!recommendation.ok) {
@@ -305,9 +333,36 @@ export async function applyMLDecision(
     }
   }
 
-  const autoReject = decision === 'Reject'
+  // Garde-fous : un Reject peu sûr, ou sur un motif protégé, n'est jamais
+  // appliqué d'office. Confiance = probabilité du modèle pour Reject ; si elle
+  // est inconnue, on la traite comme insuffisante.
+  const rejectConfidence = recommendation.ok
+    ? recommendation.score ?? prediction.resolution.confidence ?? null
+    : null
+  const lowConfidenceReject =
+    decision === 'Reject' &&
+    (rejectConfidence === null || rejectConfidence < AUTO_REJECT_MIN_CONFIDENCE)
+  const protectedReasonReject =
+    decision === 'Reject' &&
+    !!claim.returnReason &&
+    NEVER_AUTO_REJECT_REASONS.includes(claim.returnReason)
+
+  if (lowConfidenceReject || protectedReasonReject) {
+    log.info('claim_decision.auto_reject_blocked', {
+      claimId:    claim.id,
+      vendorId:   claim.vendorId,
+      confidence: rejectConfidence,
+      reason:     protectedReasonReject ? 'protected_return_reason' : 'low_confidence',
+      origin:     opts.origin,
+    })
+  }
+
+  const autoReject =
+    decision === 'Reject' && !lowConfidenceReject && !protectedReasonReject
+  // `decision !== 'Reject'` : un refus bloqué par un garde-fou ne doit pas
+  // devenir une approbation automatique en mode AI_AUTO.
   const autoApprove =
-    !autoReject &&
+    decision !== 'Reject' &&
     returnPolicy?.validationMode === 'AI_AUTO' &&
     claim.type !== 'REFUND'
 

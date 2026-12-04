@@ -118,10 +118,14 @@ vi.mock('next/server', async (importOriginal) => ({
   after: (task: () => unknown) => { void task() },
 }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+// Interrupteur ML modifiable par test : activé par défaut pour les scénarios ML.
+const mockEnv = { ML_ENABLED: 'true' }
+vi.mock('@/lib/env', () => ({ env: mockEnv }))
 
 describe('ingestClaim', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockEnv.ML_ENABLED = 'true'
     // Par défaut, la transition de statut aboutit : la réclamation était bien
     // encore PENDING. Les tests d'idempotence renvoient explicitement count: 0.
     mockPrisma.claim.updateMany.mockResolvedValue({ count: 1 })
@@ -298,6 +302,30 @@ describe('ingestClaim', () => {
         expect(result.claim.autoRejected).toBe(true)
         expect(result.claim.status).toBe('REJECTED')
         expect(result.claim.aiDecision).toBe('Reject')
+      }
+    })
+
+    it("n'appelle pas le ML quand ML_ENABLED n'est pas \"true\", même en AI_AUTO", async () => {
+      mockEnv.ML_ENABLED = 'false'
+      mockPrisma.returnPolicy.findUnique.mockResolvedValue({ ...mockPolicyData, validationMode: 'AI_AUTO' })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const { notifyCustomer } = await import('@/lib/services/notification')
+      const result = await ingestClaim({ ...baseInput, mlPayload: { some: 'data' } })
+
+      expect(mockML.callMLPredict).not.toHaveBeenCalled()
+      // Ni mlFailed ni mlAttempts écrits, aucune transition de statut.
+      expect(mockPrisma.claim.update).not.toHaveBeenCalled()
+      expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+      // Aucun email à la création : il part quand le marchand tranche.
+      expect(notifyCustomer).not.toHaveBeenCalled()
+      expect(result.ok).toBe(true)
+      if (result.ok) {
+        expect(result.claim.status).toBe('PENDING')
+        expect(result.claim.type).toBe('EXCHANGE')
+        expect(result.claim.aiDecision).toBeNull()
+        expect(result.claim.autoApproved).toBe(false)
+        expect(result.claim.autoRejected).toBe(false)
       }
     })
 

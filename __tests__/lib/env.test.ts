@@ -82,6 +82,29 @@ describe('env', () => {
     })
   })
 
+  describe('validation ML_ENABLED', () => {
+    it('vaut "false" par défaut si absente', async () => {
+      setEnv(validEnv())
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.ML_ENABLED).toBe('false')
+    })
+
+    it('accepte "true"', async () => {
+      const vars = { ...validEnv(), ML_ENABLED: 'true' }
+      setEnv(vars)
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.ML_ENABLED).toBe('true')
+      clearEnv(vars)
+    })
+
+    it('rejette une autre valeur', async () => {
+      const vars = { ...validEnv(), ML_ENABLED: 'oui' }
+      setEnv(vars)
+      await expect(import('@/lib/env')).rejects.toThrow()
+      clearEnv(vars)
+    })
+  })
+
   describe('validation ML_API_URL', () => {
     it('rejette une URL invalide', async () => {
       const vars = validEnv()

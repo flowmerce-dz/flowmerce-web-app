@@ -18,7 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { callMLPredict } from "@/lib/services/ml";
-import { applyMLDecision } from "@/lib/services/claim-decision";
+import { applyMLDecision, returnReasonOf } from "@/lib/services/claim-decision";
 import { env } from "@/lib/env";
 import { log } from "@/lib/logger";
 
@@ -32,6 +32,17 @@ export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization");
   if (auth !== `Bearer ${env.CRON_SECRET}`) {
     return new NextResponse("Unauthorized", { status: 401 });
+  }
+
+  // ML désactivé : aucune reprise, aucun appel au service de prédiction.
+  if (env.ML_ENABLED !== "true") {
+    log.info("ml.retry.disabled");
+    return NextResponse.json({
+      processed:       0,
+      recovered:       0,
+      stillFailing:    0,
+      alreadyResolved: 0,
+    });
   }
 
   const stuck = await prisma.claim.findMany({
@@ -95,6 +106,7 @@ export async function GET(req: NextRequest) {
           customerEmail: c.customerEmail,
           customerPhone: c.customerPhone,
           orderId:       c.orderId,
+          returnReason:  returnReasonOf(c.mlInput),
         },
         result.prediction,
         { origin: "retry" },

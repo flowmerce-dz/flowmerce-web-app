@@ -119,6 +119,58 @@ describe('applyMLDecision', () => {
     expect(mockNotify).not.toHaveBeenCalled()
   })
 
+  // ── Garde-fous du refus automatique ─────────────────────────────────────
+  it('ne refuse pas automatiquement un Reject de confiance insuffisante, ni ne l\'approuve en AI_AUTO', async () => {
+    const { applyMLDecision } = await import('@/lib/services/claim-decision')
+    const r = await applyMLDecision(
+      claimEnAttente,
+      { resolution: { prediction: 'Reject', probabilities: { Reject: 0.6, Exchange: 0.4 } } } as never,
+      { returnPolicy: policy as never, origin: 'ingestion' },
+    )
+
+    expect(r.decision).toBe('Reject')
+    expect(r.status).toBe('PENDING')
+    expect(r.autoRejected).toBe(false)
+    expect(r.autoApproved).toBe(false)
+    expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it('refuse automatiquement un Reject dont la confiance atteint le seuil', async () => {
+    const { applyMLDecision, AUTO_REJECT_MIN_CONFIDENCE } = await import('@/lib/services/claim-decision')
+    const r = await applyMLDecision(
+      { ...claimEnAttente, returnReason: 'Mauvaise taille' },
+      {
+        resolution: {
+          prediction:    'Reject',
+          probabilities: { Reject: AUTO_REJECT_MIN_CONFIDENCE, Exchange: 1 - AUTO_REJECT_MIN_CONFIDENCE },
+        },
+      } as never,
+      { returnPolicy: policy as never, origin: 'ingestion' },
+    )
+
+    expect(r.status).toBe('REJECTED')
+    expect(r.autoRejected).toBe(true)
+  })
+
+  it.each(['Produit contrefait', 'Produit défectueux'])(
+    'ne refuse jamais automatiquement le motif « %s »',
+    async (returnReason) => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, returnReason },
+        predictionML('Reject'),
+        { returnPolicy: policy as never, origin: 'retry' },
+      )
+
+      expect(r.decision).toBe('Reject')
+      expect(r.status).toBe('PENDING')
+      expect(r.autoRejected).toBe(false)
+      expect(r.autoApproved).toBe(false)
+      expect(mockNotify).not.toHaveBeenCalled()
+    },
+  )
+
   // ── Traçabilité de l'origine (C-04) ─────────────────────────────────────
   it('marque la décision comme venant du modèle', async () => {
     const { applyMLDecision } = await import('@/lib/services/claim-decision')

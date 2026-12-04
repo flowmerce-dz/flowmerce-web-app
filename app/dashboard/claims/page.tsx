@@ -11,6 +11,7 @@ import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
+import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
 import { AlertTriangle, ChevronRight, Cpu, Inbox, Edit2, KeyRound, Clock, TrendingUp, ShieldAlert } from 'lucide-react'
 
@@ -126,6 +127,8 @@ export default async function ClaimsPage({
     ? await prisma.returnPolicy.findUnique({ where: { vendorId }, select: { validationMode: true } })
     : null
   const validationMode = (returnPolicy?.validationMode ?? 'MANUAL') as 'MANUAL' | 'AI_AUTO'
+  // ML désactivé : le mode AI_AUTO du vendeur se comporte comme le mode manuel.
+  const autoDecisionPaused = validationMode === 'AI_AUTO' && env.ML_ENABLED !== 'true'
 
   const total    = allScopedClaims.length
   const pending  = allScopedClaims.filter(c => c.status === 'PENDING').length
@@ -305,6 +308,16 @@ export default async function ClaimsPage({
           {highRisk > 0 && <p className="text-xs text-red-500 mt-1 font-medium">Vérification requise</p>}
         </div>
       </div>
+
+      {autoDecisionPaused && (
+        <div
+          role="status"
+          className="mb-5 flex items-center gap-2 rounded-card bg-amber-50 px-4 py-3 text-sm font-medium text-amber-700 ring-1 ring-amber-200"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+          Décision automatique désactivée temporairement
+        </div>
+      )}
 
       {/* ── Filtres statut / risque / ML + Toggle auto-approve ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-6">
