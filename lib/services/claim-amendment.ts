@@ -162,6 +162,7 @@ export async function amendClaimDecision(input: {
   // Le motif est une note interne : le client reçoit la nouvelle décision.
   if (notify) {
     notifyCustomer({
+      claimId,
       customerName:  claim.customerName,
       customerEmail: claim.customerEmail,
       customerPhone: claim.customerPhone,

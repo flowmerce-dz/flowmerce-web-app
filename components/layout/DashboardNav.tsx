@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, FileText, Inbox, Key, LayoutDashboard, ShieldCheck, Users } from "lucide-react";
+import { BarChart3, Bell, FileText, Inbox, Key, LayoutDashboard, ShieldCheck, Users } from "lucide-react";
 import { SITE_LINKS } from "@/components/layout/siteLinks";
 
 const FOCUS =
@@ -49,6 +49,13 @@ const NAV_LINKS = [
     label: "Analyse produits",
     sublabel: "Produits les plus retournés",
     Icon: BarChart3,
+    exact: false,
+  },
+  {
+    href: "/dashboard/notifications",
+    label: "Notifications",
+    sublabel: "Telegram et autres canaux",
+    Icon: Bell,
     exact: false,
   },
 ];

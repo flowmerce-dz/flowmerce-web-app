@@ -122,6 +122,7 @@ vi.mock('next/server', async (importOriginal) => ({
   after: (task: () => unknown) => { void task() },
 }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/telegram/notify', () => ({ telegramNotifyVendorNewClaim: vi.fn().mockResolvedValue(undefined) }))
 // Interrupteur ML modifiable par test : activé par défaut pour les scénarios ML.
 const mockEnv = { ML_ENABLED: 'true' }
 vi.mock('@/lib/env', () => ({ env: mockEnv }))
@@ -237,6 +238,41 @@ describe('ingestClaim', () => {
       const result = await ingestClaim(baseInput)
 
       expect(result.ok).toBe(true)
+    })
+
+    it('Telegram : le vendeur est prévenu une fois la réclamation créée', async () => {
+      stubCreation(mockClaim)
+      const { telegramNotifyVendorNewClaim } = await import('@/lib/telegram/notify')
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim(baseInput)
+
+      expect(telegramNotifyVendorNewClaim).toHaveBeenCalledTimes(1)
+      expect(telegramNotifyVendorNewClaim).toHaveBeenCalledWith(mockClaim.id, { autoApplied: false })
+    })
+
+    it('Telegram : un échec ne fait pas échouer la création', async () => {
+      stubCreation(mockClaim)
+      const { telegramNotifyVendorNewClaim } = await import('@/lib/telegram/notify')
+      vi.mocked(telegramNotifyVendorNewClaim).mockRejectedValueOnce(new Error('boom'))
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim(baseInput)
+
+      expect(result.ok).toBe(true)
+    })
+
+    it('Telegram : rien pour une réclamation refusée d’office', async () => {
+      stubCreation({ ...mockClaim, status: 'REJECTED', aiDecision: 'Reject', policyRejected: true })
+      const { telegramNotifyVendorNewClaim } = await import('@/lib/telegram/notify')
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({
+        ...baseInput,
+        policyViolation: { code: 'DEADLINE', message: 'Délai dépassé', notify: true },
+      })
+
+      expect(telegramNotifyVendorNewClaim).not.toHaveBeenCalled()
     })
   })
 

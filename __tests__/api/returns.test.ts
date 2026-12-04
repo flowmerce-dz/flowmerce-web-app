@@ -27,8 +27,10 @@ vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: () => ({}),
 }))
 
+const { mockClaimLink } = vi.hoisted(() => ({ mockClaimLink: vi.fn() }))
+vi.mock('@/lib/telegram/links', () => ({ createClaimLinkUrl: mockClaimLink }))
 vi.mock('@/lib/logger', () => ({
-  log: { info: vi.fn() },
+  log: { info: vi.fn(), error: vi.fn() },
 }))
 
 const vendor = {
@@ -85,6 +87,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vendor.returnPolicy = null
   mockCheckRateLimit.mockResolvedValue(true)
+  mockClaimLink.mockResolvedValue(null)
   mockIngestClaim.mockResolvedValue({
     ok: true,
     claim: {
@@ -398,5 +401,32 @@ describe('POST /api/v1/returns', () => {
 
       expect(res.status).toBe(201)
     })
+  })
+})
+
+describe('POST /api/v1/returns — lien « Suivre sur Telegram »', () => {
+  it('201 : lien de CETTE réclamation transmis à la boutique pour son écran de confirmation', async () => {
+    authOk()
+    mockClaimLink.mockResolvedValueOnce('https://t.me/FlowmerceBot?start=fmg_abc')
+    const res  = await callPost(validBody())
+    const body = await res.json()
+    expect(res.status).toBe(201)
+    expect(body).toMatchObject({ claim_id: 'claim_1', telegramUrl: 'https://t.me/FlowmerceBot?start=fmg_abc' })
+    expect(mockClaimLink).toHaveBeenCalledWith('claim_1')
+  })
+
+  it('Telegram non configuré : aucun champ telegramUrl', async () => {
+    authOk()
+    const res = await callPost(validBody())
+    expect(res.status).toBe(201)
+    expect(await res.json()).not.toHaveProperty('telegramUrl')
+  })
+
+  it('création du lien en échec : la réclamation reste acceptée, sans lien', async () => {
+    authOk()
+    mockClaimLink.mockRejectedValueOnce(new Error('db'))
+    const res = await callPost(validBody())
+    expect(res.status).toBe(201)
+    expect(await res.json()).not.toHaveProperty('telegramUrl')
   })
 })

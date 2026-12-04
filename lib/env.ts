@@ -40,6 +40,22 @@ const ServerSchema = z.object({
   WHATSAPP_ACCESS_TOKEN:        optionalNonEmpty,
   // Compte WhatsApp Business : lecture des modèles, inutile pour l'envoi.
   WHATSAPP_BUSINESS_ACCOUNT_ID: optionalNonEmpty,
+
+  // Telegram (lib/telegram). Facultatives : sans les trois, aucune
+  // notification Telegram ne part et les boutons « Suivre sur Telegram »
+  // ne s'affichent pas.
+  TELEGRAM_BOT_TOKEN:      optionalNonEmpty,
+  // Identifiant du bot, sans « @ » (liens t.me/<identifiant>?start=…).
+  TELEGRAM_BOT_USERNAME:   z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim().replace(/^@/, '') : undefined),
+    z.string().regex(/^[A-Za-z0-9_]{5,32}$/, 'TELEGRAM_BOT_USERNAME: identifiant de bot invalide').optional(),
+  ),
+  // Secret envoyé par Telegram à chaque appel du webhook (en-tête
+  // X-Telegram-Bot-Api-Secret-Token) : 32 à 256 caractères A-Z a-z 0-9 _ -.
+  TELEGRAM_WEBHOOK_SECRET: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined),
+    z.string().regex(/^[A-Za-z0-9_-]{32,256}$/, 'TELEGRAM_WEBHOOK_SECRET: 32 à 256 caractères A-Z a-z 0-9 _ -').optional(),
+  ),
 });
 
 const ClientSchema = z.object({

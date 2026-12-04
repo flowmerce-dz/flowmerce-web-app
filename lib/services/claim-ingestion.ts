@@ -22,6 +22,7 @@ import {
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
 import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
+import { telegramNotifyVendorNewClaim } from '@/lib/telegram/notify'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
@@ -315,6 +316,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       // Payload construit hors de la closure : `claim` est un `let`, son type
       // ne serait pas conservé à l'intérieur.
       const notification: NotificationPayload = {
+        claimId:       claim.id,
         customerName:  claim.customerName,
         customerEmail: claim.customerEmail,
         customerPhone: claim.customerPhone,
@@ -427,6 +429,16 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       })
     }
   }
+
+  // 7. Telegram (vendeur) : après l'analyse, pour inclure la recommandation
+  //    du modèle. Au mieux, comme WhatsApp : la création n'en dépend pas.
+  //    after() : l'envoi survit à la fin de la réponse (Vercel).
+  const claimId     = claim.id
+  const autoApplied = autoApproved || autoRejected
+  after(() =>
+    telegramNotifyVendorNewClaim(claimId, { autoApplied })
+      .catch((err) => log.error('claim_ingestion.vendor_telegram_error', { err: String(err) })),
+  )
 
   log.info('claim_ingestion.created', {
     claimId:  claim.id,

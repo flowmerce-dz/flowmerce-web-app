@@ -18,12 +18,16 @@ import {
   buildNewClaimParams,
 } from '@/lib/whatsapp/claim-templates'
 import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
+import { logNotification } from '@/lib/services/notification-log'
+import { telegramNotifyCustomerDecision } from '@/lib/telegram/notify'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type NotificationStatus = 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
 
 export interface NotificationPayload {
+  /** Réclamation concernée : journal des notifications et envoi Telegram. */
+  claimId?:      string
   customerName:  string
   customerEmail: string
   customerPhone?: string | null
@@ -244,11 +248,19 @@ async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
     ? `${cfg.label} — Commande #${p.orderId}`
     : `Mise à jour de votre retour — Commande #${p.orderId}`
 
-  await sendEmail({
-    to:      p.customerEmail,
-    subject,
-    html:    buildEmailHtml(p),
-  })
+  try {
+    await sendEmail({
+      to:      p.customerEmail,
+      subject,
+      html:    buildEmailHtml(p),
+    })
+  } catch (err) {
+    await logNotification({
+      claimId: p.claimId, channel: 'EMAIL', kind: 'DECISION', recipient: 'CUSTOMER', ok: false, error: 'send_failed',
+    })
+    throw err
+  }
+  await logNotification({ claimId: p.claimId, channel: 'EMAIL', kind: 'DECISION', recipient: 'CUSTOMER', ok: true })
 
   log.info('notification.email_sent', {
     decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
@@ -264,7 +276,7 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
   if (p.status !== 'APPROVED' && p.status !== 'REJECTED') return
   if (!p.customerPhone || !isWhatsAppConfigured()) return
 
-  await sendWhatsAppTemplate({
+  const res = await sendWhatsAppTemplate({
     to:         p.customerPhone,
     template:   CLAIM_DECISION_TEMPLATE.name,
     language:   CLAIM_DECISION_TEMPLATE.language,
@@ -275,22 +287,51 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
       decision:     p.aiDecision ?? null,
     }),
   })
+  await logNotification({
+    claimId:           p.claimId,
+    channel:           'WHATSAPP',
+    kind:              'DECISION',
+    recipient:         'CUSTOMER',
+    ok:                res.ok,
+    providerMessageId: res.ok ? res.messageId : null,
+    error:             res.ok ? null : res.error,
+  })
+}
+
+// ── Telegram ──────────────────────────────────────────────────────────────────
+// Seulement aux conversations reliées à cette réclamation depuis le
+// formulaire de retour (lib/telegram/links.ts). Ne dépend pas des autres canaux.
+
+async function sendDecisionTelegram(p: NotificationPayload): Promise<void> {
+  if (!p.claimId || (p.status !== 'APPROVED' && p.status !== 'REJECTED')) return
+  await telegramNotifyCustomerDecision({
+    claimId:      p.claimId,
+    customerName: p.customerName,
+    orderId:      p.orderId,
+    status:       p.status,
+    decision:     p.aiDecision ?? null,
+    note:         p.note ?? null,
+  })
 }
 
 // ── Entrée publique ───────────────────────────────────────────────────────────
 
 /**
- * Notifie le client d'une décision : e-mail et WhatsApp en parallèle, sans
- * dépendance entre les deux. Ne lève jamais : un échec e-mail est déjà logué
- * par `sendEmail`, un échec WhatsApp l'est ici.
+ * Notifie le client d'une décision : e-mail, WhatsApp et Telegram en
+ * parallèle, sans dépendance entre eux. Ne lève jamais : un échec e-mail est
+ * déjà logué par `sendEmail`, un échec WhatsApp ou Telegram l'est ici.
  */
 export async function notifyCustomer(payload: NotificationPayload): Promise<void> {
-  const [, whatsapp] = await Promise.allSettled([
+  const [, whatsapp, telegram] = await Promise.allSettled([
     sendDecisionEmail(payload),
     sendDecisionWhatsApp(payload),
+    sendDecisionTelegram(payload),
   ])
   if (whatsapp.status === 'rejected') {
     log.error('notification.whatsapp_error', { err: String(whatsapp.reason) })
+  }
+  if (telegram.status === 'rejected') {
+    log.error('notification.telegram_error', { err: String(telegram.reason) })
   }
 }
 
@@ -318,11 +359,20 @@ export async function notifyVendorNewClaim(c: {
       return
     }
 
-    await sendWhatsAppTemplate({
+    const res = await sendWhatsAppTemplate({
       to:         vendor.phone,
       template:   NEW_CLAIM_TEMPLATE.name,
       language:   NEW_CLAIM_TEMPLATE.language,
       bodyParams: buildNewClaimParams(c),
+    })
+    await logNotification({
+      claimId:           c.claimId,
+      channel:           'WHATSAPP',
+      kind:              'NEW_CLAIM',
+      recipient:         'VENDOR',
+      ok:                res.ok,
+      providerMessageId: res.ok ? res.messageId : null,
+      error:             res.ok ? null : res.error,
     })
   } catch (err) {
     log.error('notification.vendor_whatsapp_error', { claimId: c.claimId, err: String(err) })

@@ -19,7 +19,7 @@ import Image from 'next/image'
 import {
   Store, Package, Hash, Calendar, User, Mail, Phone, MapPin, CreditCard, Truck,
   Banknote, Fingerprint, AlertTriangle, XCircle, CheckCircle2, RotateCcw, Loader2,
-  ChevronDown, ShieldCheck, Cpu, Network,
+  ChevronDown, ShieldCheck, Cpu, Network, Send,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -302,7 +302,7 @@ export default function ReturnPage() {
   const [answers, setAnswers]             = useState<Record<string, FieldValue>>({})
   const [consent, setConsent]             = useState(false)
   const [submitting, setSubmitting]       = useState(false)
-  const [result, setResult]               = useState<{ success: boolean; claimId?: string; message: string } | null>(null)
+  const [result, setResult]               = useState<{ success: boolean; claimId?: string; message: string; telegramUrl?: string } | null>(null)
 
   useEffect(() => {
     fetch(`/api/return/${token}/vendor-info`)
@@ -418,7 +418,12 @@ export default function ReturnPage() {
       })
       const data = await res.json()
       if (res.ok && data.success) {
-        setResult({ success: true, claimId: data.claimId, message: 'Votre demande de retour a bien été enregistrée.' })
+        // Lien Telegram accepté uniquement vers t.me (fourni par notre API).
+        const telegramUrl =
+          typeof data.telegramUrl === 'string' && data.telegramUrl.startsWith('https://t.me/')
+            ? data.telegramUrl
+            : undefined
+        setResult({ success: true, claimId: data.claimId, message: 'Votre demande de retour a bien été enregistrée.', telegramUrl })
       } else {
         setResult({ success: false, message: data.error ?? 'Une erreur est survenue.' })
       }
@@ -480,6 +485,23 @@ export default function ReturnPage() {
           Confirmation envoyée à <strong className="font-semibold">{vendor.customerEmail}</strong>
         </span>
       </p>
+
+      {result.telegramUrl && (
+        <div className="mt-3">
+          <a
+            href={result.telegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`inline-flex w-full items-center justify-center gap-2 rounded-control bg-brand px-4 py-2.5 text-[14px] font-semibold text-on-brand transition-colors hover:bg-brand-dark ${FOCUS}`}
+          >
+            <Send size={15} aria-hidden />
+            Suivre sur Telegram
+          </a>
+          <p className="mt-1.5 text-[12px] text-faint">
+            Recevez la décision directement sur Telegram. Le lien est valable 30 minutes.
+          </p>
+        </div>
+      )}
 
       <p className="mt-5 text-[13px] text-faint">Vous pouvez fermer cet onglet.</p>
     </Standalone>

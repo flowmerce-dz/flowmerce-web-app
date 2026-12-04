@@ -216,6 +216,7 @@ export async function PATCH(
   // after() : l'envoi survit à la fin de la réponse (Vercel).
   after(() =>
     notifyCustomer({
+      claimId,
       customerName:  claim.customerName,
       customerEmail: claim.customerEmail,
       customerPhone: claim.customerPhone,

@@ -1,0 +1,382 @@
+// lib/telegram/messages.ts — Flowmerce
+//
+// Textes des messages Telegram, en trois langues complètes, dans l'ordre
+// arabe, anglais, français (comme les modèles WhatsApp). Ce qui ne dépend
+// pas de la langue — date, message du vendeur, bouton, signature — n'est
+// écrit qu'une fois, sous les trois blocs.
+//
+// Données minimales : les messages transitent par les serveurs de Telegram
+// (pas de chiffrement de bout en bout pour un bot). Ni adresse, ni numéro,
+// ni e-mail, ni photo : le détail reste derrière le bouton, sur Flowmerce.
+//
+// Toute valeur variable est échappée (HTML Telegram).
+
+import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
+import {
+  DECISION_LABELS,
+  TYPE_LABELS,
+  reasonLabel,
+  type Label,
+} from '@/lib/whatsapp/claim-templates'
+import { escapeTelegramHtml as esc, type TelegramButton } from './client'
+
+export interface BuiltMessage {
+  text:      string
+  buttons?:  TelegramButton[]
+  keyboard?: TelegramButton[][]
+}
+
+type Lang = keyof Label
+const LANGS: Lang[] = ['ar', 'en', 'fr']
+
+/** Longueur maximale reprise d'un texte libre (message du vendeur). */
+const NOTE_MAX = 500
+
+const STOP_HINT = '⏹ /stop — إيقاف الإشعارات · Stop notifications · Arrêter les notifications'
+
+/**
+ * Bouton « Menu » sous chaque notification : ouvre le menu du bot dans un
+ * nouveau message et marque la notification « ouverte » dans le journal.
+ */
+export const MENU_CALLBACK = 'm'
+const MENU_BUTTON: TelegramButton = { text: '🏠 القائمة · Menu', callback: MENU_CALLBACK }
+
+function blocks(build: (lang: Lang) => (string | null)[]): string {
+  return LANGS.map((lang) => build(lang).filter((l): l is string => l !== null).join('\n')).join('\n\n')
+}
+
+function firstName(fullName: string): string {
+  return fullName.trim().split(/\s+/)[0] || fullName.trim()
+}
+
+/** 02/12/2026 14:32, heure d'Alger : lisible dans les trois langues. */
+export function formatTelegramDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+    timeZone: 'Africa/Algiers',
+  }).formatToParts(date)
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? ''
+  return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}`
+}
+
+function signature(shop: string | null | undefined): string {
+  return shop?.trim() ? `— ${esc(shop.trim())} · Flowmerce` : '— Flowmerce'
+}
+
+function shopNote(note: string | null | undefined): string | null {
+  const clean = note?.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  const cut = clean.length > NOTE_MAX ? `${clean.slice(0, NOTE_MAX)}…` : clean
+  return `💬 « ${esc(cut)} »`
+}
+
+// ── Vendeur : nouvelle réclamation ───────────────────────────────────────────
+
+const VENDOR_LABELS = {
+  title:    { ar: 'مطالبة جديدة',            en: 'New claim',         fr: 'Nouvelle réclamation' },
+  order:    { ar: 'الطلب',                   en: 'Order',             fr: 'Commande' },
+  customer: { ar: 'العميل',                  en: 'Customer',          fr: 'Client' },
+  product:  { ar: 'المنتج',                  en: 'Product',           fr: 'Produit' },
+  reason:   { ar: 'السبب',                   en: 'Reason',            fr: 'Motif' },
+  request:  { ar: 'الحل المطلوب',            en: 'Requested',         fr: 'Demande' },
+  ai:       { ar: 'توصية الذكاء الاصطناعي',  en: 'AI recommendation', fr: 'Recommandation IA' },
+  aiNone:   { ar: 'قيد التحليل',             en: 'analysis pending',  fr: 'analyse en attente' },
+  auto:     { ar: 'تم تطبيق القرار تلقائياً', en: 'Decision applied automatically', fr: 'Décision appliquée automatiquement' },
+} satisfies Record<string, Label>
+
+const sep = (lang: Lang) => (lang === 'fr' ? ' : ' : ': ')
+
+export function vendorNewClaimMessage(c: {
+  claimUrl:      string
+  shop:          string | null
+  orderId:       string
+  customerName:  string
+  productName?:  string | null
+  returnReason?: string | null
+  type?:         ClaimTypeValue | null
+  aiDecision?:   VendorDecision | null
+  /** Confiance du modèle, entre 0 et 1. */
+  aiScore?:      number | null
+  autoApplied?:  boolean
+  createdAt:     Date
+}): BuiltMessage {
+  const reason = c.returnReason?.trim() ? reasonLabel(c.returnReason, null) : null
+  const type   = c.type ? TYPE_LABELS[c.type] : null
+  const ai     = c.aiDecision ? DECISION_LABELS[c.aiDecision] : null
+  const pct    = typeof c.aiScore === 'number' && Number.isFinite(c.aiScore)
+    ? ` (${Math.round(c.aiScore * 100)}%)`
+    : ''
+  const L = VENDOR_LABELS
+
+  const text = blocks((lang) => [
+    `🆕 <b>${L.title[lang]}</b>`,
+    `${L.order[lang]}${sep(lang)}<b>${esc(c.orderId)}</b>`,
+    `${L.customer[lang]}${sep(lang)}${esc(c.customerName)}`,
+    c.productName?.trim() ? `${L.product[lang]}${sep(lang)}${esc(c.productName.trim())}` : null,
+    reason ? `${L.reason[lang]}${sep(lang)}${esc(reason[lang])}` : null,
+    type ? `${L.request[lang]}${sep(lang)}${type[lang]}` : null,
+    `${L.ai[lang]}${sep(lang)}${ai ? `${ai[lang]}${pct}` : L.aiNone[lang]}`,
+    c.autoApplied ? `⚡ ${L.auto[lang]}` : null,
+  ]) + `\n\n🕒 ${formatTelegramDate(c.createdAt)}\n${signature(c.shop)}`
+
+  return { text, buttons: [{ text: 'مراجعة · Review · Examiner', url: c.claimUrl }, MENU_BUTTON] }
+}
+
+// ── Client : réclamation reçue ───────────────────────────────────────────────
+
+const RECEIVED = {
+  hello:   { ar: 'مرحباً',                      en: 'Hello',     fr: 'Bonjour' },
+  product: { ar: 'المنتج',                      en: 'Product',   fr: 'Produit' },
+  reason:  { ar: 'السبب',                       en: 'Reason',    fr: 'Motif' },
+  next:    {
+    ar: 'سنرسل لكم القرار هنا فور صدوره.',
+    en: 'We will send you the decision here as soon as it is made.',
+    fr: 'Nous vous enverrons la décision ici dès qu’elle sera prise.',
+  },
+} satisfies Record<string, Label>
+
+function greeting(lang: Lang, name: string): string {
+  // Virgule arabe « ، » pour le bloc arabe.
+  return `${RECEIVED.hello[lang]} ${esc(firstName(name))}${lang === 'ar' ? '،' : ','}`
+}
+
+export function customerClaimReceivedMessage(c: {
+  shop:          string | null
+  orderId:       string
+  customerName:  string
+  productName?:  string | null
+  returnReason?: string | null
+  type?:         ClaimTypeValue | null
+}): BuiltMessage {
+  const reason = c.returnReason?.trim() || c.type ? reasonLabel(c.returnReason, c.type ?? null) : null
+  const order  = `<b>${esc(c.orderId)}</b>`
+  const intro: Label = {
+    ar: `تم استلام مطالبتكم للطلب ${order}.`,
+    en: `Your claim for order ${order} has been received.`,
+    fr: `Votre réclamation pour la commande ${order} a bien été reçue.`,
+  }
+
+  const text = blocks((lang) => [
+    greeting(lang, c.customerName),
+    `📩 ${intro[lang]}`,
+    c.productName?.trim() ? `${RECEIVED.product[lang]}${sep(lang)}${esc(c.productName.trim())}` : null,
+    reason ? `${RECEIVED.reason[lang]}${sep(lang)}${esc(reason[lang])}` : null,
+    RECEIVED.next[lang],
+  ]) + `\n\n${signature(c.shop)}\n${STOP_HINT}`
+
+  return { text, buttons: [MENU_BUTTON] }
+}
+
+// ── Client : décision ────────────────────────────────────────────────────────
+
+type DecisionKey = VendorDecision | 'APPROVED'
+
+const DECISION_TEXT: Record<DecisionKey, { emoji: string; title: Label; next: Label }> = {
+  Exchange: {
+    emoji: '✅',
+    title: { ar: 'تمت الموافقة على الاستبدال', en: 'Exchange approved', fr: 'Échange accordé' },
+    next:  {
+      ar: 'سيتواصل معكم فريق المتجر لترتيب إرجاع المنتج وتسليم البديل.',
+      en: 'The shop’s team will contact you to arrange the return and the replacement.',
+      fr: 'L’équipe de la boutique vous contactera pour organiser le renvoi du produit et la livraison de son remplacement.',
+    },
+  },
+  Repair: {
+    emoji: '🔧',
+    title: { ar: 'تمت الموافقة على الإصلاح', en: 'Repair approved', fr: 'Réparation accordée' },
+    next:  {
+      ar: 'ستصلكم قريباً تعليمات إرسال المنتج للإصلاح.',
+      en: 'You will soon receive instructions to send the product for repair.',
+      fr: 'Vous recevrez prochainement les instructions pour envoyer le produit en réparation.',
+    },
+  },
+  Refund: {
+    emoji: '💳',
+    title: { ar: 'تمت الموافقة على استرداد المبلغ', en: 'Refund approved', fr: 'Remboursement accordé' },
+    next:  {
+      ar: 'سيتواصل معكم فريق المتجر لترتيب استرداد المبلغ.',
+      en: 'The shop’s team will contact you to arrange your refund.',
+      fr: 'L’équipe de la boutique vous contactera pour organiser votre remboursement.',
+    },
+  },
+  APPROVED: {
+    emoji: '✅',
+    title: { ar: 'تمت الموافقة على طلبكم', en: 'Claim approved', fr: 'Demande acceptée' },
+    next:  {
+      ar: 'سيتواصل معكم فريق المتجر قريباً لمتابعة الطلب.',
+      en: 'The shop’s team will contact you shortly about the next steps.',
+      fr: 'L’équipe de la boutique vous contactera prochainement pour la suite.',
+    },
+  },
+  Reject: {
+    emoji: '❌',
+    title: { ar: 'لم يتم قبول طلبكم', en: 'Claim not accepted', fr: 'Demande non retenue' },
+    next:  {
+      ar: 'إذا كنتم تعتقدون أن هناك خطأ، يرجى التواصل مع المتجر.',
+      en: 'If you believe this is a mistake, please contact the shop.',
+      fr: 'Si vous pensez qu’il s’agit d’une erreur, contactez la boutique.',
+    },
+  },
+}
+
+const DECISION_WORD: Label = { ar: 'القرار', en: 'Decision', fr: 'Décision' }
+
+/** Même règle que WhatsApp : le statut fait foi sur la décision portée. */
+export function decisionKey(status: 'APPROVED' | 'REJECTED', decision: VendorDecision | null | undefined): DecisionKey {
+  if (status === 'REJECTED') return 'Reject'
+  return decision && decision !== 'Reject' ? decision : 'APPROVED'
+}
+
+/** Titre de la décision dans une langue (menu du bot). */
+export function decisionTitle(
+  status: 'APPROVED' | 'REJECTED',
+  decision: VendorDecision | null | undefined,
+  lang: Lang,
+): { emoji: string; title: string } {
+  const d = DECISION_TEXT[decisionKey(status, decision)]
+  return { emoji: d.emoji, title: d.title[lang] }
+}
+
+export function customerDecisionMessage(c: {
+  shop:         string | null
+  orderId:      string
+  customerName: string
+  status:       'APPROVED' | 'REJECTED'
+  decision?:    VendorDecision | null
+  note?:        string | null
+}): BuiltMessage {
+  const d     = DECISION_TEXT[decisionKey(c.status, c.decision)]
+  const order = `<b>${esc(c.orderId)}</b>`
+  const intro: Label = {
+    ar: `تمت دراسة مطالبتكم للطلب ${order}.`,
+    en: `Your claim for order ${order} has been reviewed.`,
+    fr: `Votre réclamation pour la commande ${order} a été examinée.`,
+  }
+
+  const note = shopNote(c.note)
+  const text = blocks((lang) => [
+    greeting(lang, c.customerName),
+    intro[lang],
+    `${d.emoji} <b>${DECISION_WORD[lang]}${sep(lang)}${d.title[lang]}</b>`,
+    d.next[lang],
+  ]) + `${note ? `\n\n${note}` : ''}\n\n${signature(c.shop)}`
+
+  return { text, buttons: [MENU_BUTTON] }
+}
+
+// ── Vendeur : résumé du matin ────────────────────────────────────────────────
+
+export function vendorDailySummaryMessage(c: {
+  shop:     string | null
+  /** Jour résumé (la veille), AAAA-MM-JJ. */
+  day:      string
+  received: number
+  approved: number
+  rejected: number
+  /** À traiter maintenant, toutes dates confondues. */
+  pending:  number
+}): BuiltMessage {
+  const [y, mo, d] = c.day.split('-')
+  const date = `${d}/${mo}/${y}`
+  const L = {
+    title:    { ar: 'ملخص الأمس',        en: 'Yesterday’s summary', fr: 'Résumé d’hier' },
+    received: { ar: 'مطالبات جديدة',     en: 'New claims',          fr: 'Nouvelles réclamations' },
+    approved: { ar: 'مقبولة',            en: 'Approved',            fr: 'Acceptées' },
+    rejected: { ar: 'مرفوضة',            en: 'Rejected',            fr: 'Refusées' },
+    pending:  { ar: 'قيد الانتظار الآن', en: 'Pending now',         fr: 'En attente maintenant' },
+  } satisfies Record<string, Label>
+
+  const text = blocks((lang) => [
+    `🌅 <b>${L.title[lang]}</b> · ${date}`,
+    `${L.received[lang]}${sep(lang)}${c.received}`,
+    `${L.approved[lang]}${sep(lang)}${c.approved} · ${L.rejected[lang]}${sep(lang)}${c.rejected}`,
+    `${c.pending > 0 ? '📥' : '✨'} ${L.pending[lang]}${sep(lang)}${c.pending}`,
+  ]) + `\n\n${signature(c.shop)}`
+
+  return {
+    text,
+    keyboard: [[
+      { text: '📥 قيد الانتظار · Pending · En attente', callback: 'vp:0' },
+      MENU_BUTTON,
+    ]],
+  }
+}
+
+// ── Liaison et commandes ─────────────────────────────────────────────────────
+
+export function vendorLinkedMessage(shop: string | null): BuiltMessage {
+  const name = shop?.trim() ? esc(shop.trim()) : 'Flowmerce'
+  const text = blocks((lang) => [
+    {
+      ar: `✅ تم ربط Telegram بحساب ${name}.`,
+      en: `✅ Telegram is now connected to ${name}.`,
+      fr: `✅ Telegram est connecté au compte ${name}.`,
+    }[lang],
+    {
+      ar: 'ستصلكم هنا كل مطالبة جديدة.',
+      en: 'Every new claim will be sent to you here.',
+      fr: 'Chaque nouvelle réclamation vous sera envoyée ici.',
+    }[lang],
+  ]) + `\n\n${STOP_HINT}`
+  return { text, buttons: [MENU_BUTTON] }
+}
+
+export function invalidLinkMessage(): BuiltMessage {
+  const text = blocks((lang) => [
+    {
+      ar: '⚠️ هذا الرابط غير صالح أو انتهت صلاحيته.',
+      en: '⚠️ This link is invalid or has expired.',
+      fr: '⚠️ Ce lien est invalide ou a expiré.',
+    }[lang],
+    {
+      ar: 'اطلبوا رابطاً جديداً من نموذج الإرجاع أو من لوحة تحكم Flowmerce.',
+      en: 'Get a new link from the return form or your Flowmerce dashboard.',
+      fr: 'Obtenez un nouveau lien depuis le formulaire de retour ou votre tableau de bord Flowmerce.',
+    }[lang],
+  ])
+  return { text }
+}
+
+export function welcomeMessage(): BuiltMessage {
+  const text = blocks((lang) => [
+    {
+      ar: '👋 يرسل Flowmerce هنا إشعارات مطالبات الإرجاع.',
+      en: '👋 Flowmerce sends return claim notifications here.',
+      fr: '👋 Flowmerce envoie ici les notifications des réclamations de retour.',
+    }[lang],
+    {
+      ar: 'لتفعيلها، استخدموا زر Telegram في نموذج الإرجاع أو في لوحة تحكم Flowmerce.',
+      en: 'To enable them, use the Telegram button on the return form or in your Flowmerce dashboard.',
+      fr: 'Pour les activer, utilisez le bouton Telegram du formulaire de retour ou de votre tableau de bord Flowmerce.',
+    }[lang],
+  ])
+  return { text }
+}
+
+export function stoppedMessage(): BuiltMessage {
+  const text = blocks((lang) => [
+    {
+      ar: '⏹ تم إيقاف الإشعارات. لن تصلكم رسائل أخرى هنا.',
+      en: '⏹ Notifications stopped. You will not receive any more messages here.',
+      fr: '⏹ Notifications arrêtées. Vous ne recevrez plus de messages ici.',
+    }[lang],
+    {
+      ar: 'يمكنكم إعادة الربط في أي وقت من Flowmerce.',
+      en: 'You can reconnect at any time from Flowmerce.',
+      fr: 'Vous pouvez vous reconnecter à tout moment depuis Flowmerce.',
+    }[lang],
+  ])
+  return { text }
+}
+
+export function helpMessage(): BuiltMessage {
+  const text = blocks((lang) => [
+    {
+      ar: 'ℹ️ هذا البوت يرسل الإشعارات فقط ولا يقرأ الرسائل.',
+      en: 'ℹ️ This bot only sends notifications and does not read messages.',
+      fr: 'ℹ️ Ce bot envoie uniquement des notifications et ne lit pas les messages.',
+    }[lang],
+  ]) + `\n\n${STOP_HINT}`
+  return { text, buttons: [MENU_BUTTON] }
+}

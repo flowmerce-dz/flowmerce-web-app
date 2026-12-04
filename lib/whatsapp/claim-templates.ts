@@ -23,7 +23,7 @@ import { sanitizeTemplateParam } from './client'
 export const NEW_CLAIM_TEMPLATE      = { name: 'nouvelle_reclamation', language: 'en' } as const
 export const CLAIM_DECISION_TEMPLATE = { name: 'decision_reclamation', language: 'fr' } as const
 
-interface Label { ar: string; en: string; fr: string }
+export interface Label { ar: string; en: string; fr: string }
 
 const REASON_LABELS: Record<ReturnReason, { ar: string; en: string }> = {
   'Produit défectueux':          { ar: 'منتج معيب',              en: 'Defective product' },
@@ -38,7 +38,7 @@ const REASON_LABELS: Record<ReturnReason, { ar: string; en: string }> = {
   'Pièces manquantes':           { ar: 'قطع ناقصة',              en: 'Missing parts' },
 }
 
-const DECISION_LABELS: Record<VendorDecision, Label> = {
+export const DECISION_LABELS: Record<VendorDecision, Label> = {
   Exchange: { ar: 'استبدال',        en: 'Exchange', fr: 'Échange' },
   Repair:   { ar: 'إصلاح',          en: 'Repair',   fr: 'Réparation' },
   Refund:   { ar: 'استرداد المبلغ', en: 'Refund',   fr: 'Remboursement' },
@@ -47,7 +47,7 @@ const DECISION_LABELS: Record<VendorDecision, Label> = {
 
 const APPROVED_LABEL: Label = { ar: 'مقبول', en: 'Approved', fr: 'Acceptée' }
 
-const TYPE_LABELS: Record<ClaimTypeValue, Label> = {
+export const TYPE_LABELS: Record<ClaimTypeValue, Label> = {
   EXCHANGE: DECISION_LABELS.Exchange,
   REFUND:   DECISION_LABELS.Refund,
   REPAIR:   DECISION_LABELS.Repair,
@@ -55,7 +55,7 @@ const TYPE_LABELS: Record<ClaimTypeValue, Label> = {
 
 const UNSPECIFIED_LABEL: Label = { ar: 'غير محدد', en: 'Not specified', fr: 'Non précisé' }
 
-function reasonLabel(reason: string | null | undefined, type: ClaimTypeValue | null | undefined): Label {
+export function reasonLabel(reason: string | null | undefined, type: ClaimTypeValue | null | undefined): Label {
   if (reason?.trim()) {
     const known = REASON_LABELS[reason as ReturnReason]
     return known ? { ...known, fr: reason } : { ar: reason, en: reason, fr: reason }

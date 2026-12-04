@@ -30,6 +30,8 @@ vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: (input: Record<string, unknown>) => input,
 }))
 
+// Lien Telegram de l'écran de confirmation : hors du périmètre de ces tests.
+vi.mock('@/lib/telegram/links', () => ({ createClaimLinkUrl: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/logger', () => ({
   log: { info: vi.fn(), error: vi.fn() },
 }))

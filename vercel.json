@@ -4,6 +4,7 @@
   "regions": ["fra1"],
 
   "crons": [
-    { "path": "/api/cron/retry-ml", "schedule": "0 0 * * *" }
+    { "path": "/api/cron/retry-ml", "schedule": "0 0 * * *" },
+    { "path": "/api/cron/telegram-daily-summary", "schedule": "0 8 * * *" }
   ]
 }
