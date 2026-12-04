@@ -16,7 +16,8 @@
 //   · jeton aléatoire (32 octets), stocké haché, usage unique, 30 minutes ;
 //   · un jeton n'est accepté que par le bot de son rôle ;
 //   · le bot n'accepte jamais un numéro ou une adresse tapés à la main ;
-//   · e-mail d'alerte au vendeur à chaque nouvelle liaison de sa boutique ;
+//   · aucune notification (ni e-mail ni message) à la liaison, ni au vendeur
+//     ni au client : ses liaisons sont visibles et révocables dans Flowmerce ;
 //   · liaison désactivée par /stop, par le blocage du bot, ou depuis Flowmerce
 //     — sur le seul bot concerné ;
 //   · liaison client inutilisée après 180 jours sans activité.
@@ -24,8 +25,6 @@
 import type { TelegramLink, TelegramLinkRole } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
-import { env } from '@/lib/env'
-import { escapeHtml, sendEmail } from '@/lib/email'
 import { generateLinkToken, hashToken } from './crypto'
 import { isTelegramConfigured, telegramStartUrl, type TelegramBot } from './client'
 
@@ -231,81 +230,4 @@ export async function revokeVendorLink(vendorId: string, linkId: string): Promis
     data:  { revokedAt: new Date() },
   })
   return r.count === 1
-}
-
-// ── Alerte de nouvelle liaison ───────────────────────────────────────────────
-
-/** Adresse e-mail plausible, normalisée ; null sinon. */
-function normalizeEmail(raw: string | null | undefined): string | null {
-  const v = raw?.trim().toLowerCase()
-  return v && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null
-}
-
-/** Adresse à prévenir : celle du compte vendeur. */
-async function alertAddress(link: TelegramLink): Promise<string | null> {
-  if (link.role !== 'VENDOR' || !link.userId) return null
-  const user = await prisma.user.findUnique({ where: { id: link.userId }, select: { email: true } })
-  return normalizeEmail(user?.email)
-}
-
-/**
- * « Un compte Telegram a été relié » : permet au vendeur de repérer une
- * liaison faite à son insu, avec le lien pour la retirer. Au mieux : ne lève
- * jamais. Pas d'alerte au client : il ne reçoit rien quand il rejoint le bot.
- */
-export async function sendLinkAlertEmail(link: TelegramLink): Promise<void> {
-  try {
-    const to = await alertAddress(link)
-    if (!to) return
-
-    const manage = `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/notifications`
-    const name   = link.telegramName ? ` (${link.telegramName})` : ''
-
-    const paragraphs = [
-      {
-        dir: 'rtl',
-        lines: [
-          `تم ربط حساب Telegram${name} بإشعارات Flowmerce الخاصة بكم.`,
-          'إذا لم تقوموا بذلك، قوموا بإلغاء الربط من:',
-        ],
-      },
-      {
-        dir: 'ltr',
-        lines: [
-          `A Telegram account${name} was connected to your Flowmerce notifications.`,
-          `If this wasn't you, disconnect it from:`,
-        ],
-      },
-      {
-        dir: 'ltr',
-        lines: [
-          `Un compte Telegram${name} a été relié à vos notifications Flowmerce.`,
-          `Si ce n'est pas vous, déconnectez-le depuis :`,
-        ],
-      },
-    ]
-
-    const text = paragraphs
-      .map((p) => [...p.lines, manage].join('\n'))
-      .join('\n\n')
-    const manageHtml = `<p style="margin:0;"><a href="${escapeHtml(manage)}" style="color:#2563eb;">${escapeHtml(manage)}</a></p>`
-    const html = `<!DOCTYPE html>
-<html lang="fr"><body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:8px;">
-<tr><td style="padding:28px;">
-${paragraphs.map((p) => `<div dir="${p.dir}" style="margin:0 0 20px;font-size:14px;line-height:1.6;">
-${p.lines.map((l) => `<p style="margin:0 0 6px;">${escapeHtml(l)}</p>`).join('')}
-${manageHtml}
-</div>`).join('\n')}
-</td></tr></table></body></html>`
-
-    await sendEmail({
-      to,
-      subject: 'Telegram · ربط حساب · Account connected · Compte relié',
-      text,
-      html,
-    })
-  } catch (err) {
-    log.error('telegram.link_alert_error', { err: err instanceof Error ? err.name : 'unknown' })
-  }
 }

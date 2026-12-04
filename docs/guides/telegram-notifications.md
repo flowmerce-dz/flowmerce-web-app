@@ -24,7 +24,7 @@ Le bouton « Suivre sur Telegram » est toujours proposé après la soumission. 
 - si la décision est déjà prise, elle lui est envoyée tout de suite (une seule fois par conversation) ;
 - sinon, il reçoit un message de bienvenue avec le statut de sa demande (en cours de traitement, ou en cours d'examen).
 
-Il ne reçoit pas d'e-mail d'alerte.
+Rejoindre un bot n'envoie aucun e-mail, ni au client ni au marchand.
 
 Ces envois s'ajoutent les uns aux autres sans se remplacer. Chacun part de son côté : si l'un échoue, les autres partent quand même.
 
@@ -48,7 +48,7 @@ Le lien du formulaire ne couvre qu'une réclamation : avoir le lien du formulair
 - **Jeton** `fmg_…` : 32 octets aléatoires, dont seule l'empreinte SHA-256 est stockée (table `TelegramLinkToken`). Il sert une seule fois et expire au bout de **30 minutes**.
 - **Identité** : elle vient de Telegram (`chat.id`). Le bot n'accepte jamais un numéro ou une adresse tapés à la main.
 - **Webhooks** : un par bot, `/api/telegram/vendor/webhook` et `/api/telegram/customer/webhook`. Chaque appel doit porter l'en-tête `X-Telegram-Bot-Api-Secret-Token`, égal au secret de CE bot (`TELEGRAM_VENDOR_WEBHOOK_SECRET` ou `TELEGRAM_CUSTOMER_WEBHOOK_SECRET`), sinon il reçoit une réponse 401.
-- **Alerte** : à chaque nouvelle liaison vendeur, un e-mail part à l'adresse du compte (avec un lien vers la page Notifications). Aucune alerte pour un client.
+- **Pas d'e-mail à la liaison** : ni le marchand ni le client ne reçoivent d'e-mail en rejoignant un bot. Le marchand voit et peut déconnecter ses comptes reliés sur **Tableau de bord → Notifications**.
 - **Désactivation** : la liaison prend fin avec `/stop` dans Telegram, quand la personne bloque le bot, avec le bouton « Déconnecter » du tableau de bord (vendeur), ou après 180 jours sans activité pour un client.
 - **Contenu** : les messages sont protégés contre le transfert et l'enregistrement (`protect_content`). Ils ne contiennent ni adresse, ni téléphone, ni e-mail, ni photo.
 - **Jetons des bots** : ils n'apparaissent dans aucun journal. En cas de fuite, utilisez `/revoke` dans @BotFather, puis remplacez `TELEGRAM_VENDOR_BOT_TOKEN` ou `TELEGRAM_CUSTOMER_BOT_TOKEN`.

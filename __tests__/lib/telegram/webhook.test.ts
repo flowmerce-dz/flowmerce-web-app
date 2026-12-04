@@ -22,8 +22,9 @@ vi.mock('@/lib/telegram/client', () => ({ sendTelegramMessage: m.send, escapeTel
 vi.mock('@/lib/telegram/links', () => ({
   consumeLinkToken:   m.consume,
   revokeChat:         m.revokeChat,
-  sendLinkAlertEmail: m.alert,
 }))
+// Aucun e-mail ne doit partir quand quelqu'un rejoint un bot (client ou marchand).
+vi.mock('@/lib/email', () => ({ sendEmail: m.alert, escapeHtml: (s: string) => s }))
 vi.mock('@/lib/telegram/notify', () => ({ telegramWelcomeCustomer: m.welcome }))
 vi.mock('@/lib/telegram/menu', () => ({
   loadChatContext:     m.loadCtx,
@@ -52,7 +53,7 @@ beforeEach(() => {
 })
 
 describe('handleTelegramUpdate', () => {
-  it('/start <jeton> client (bot client) : bienvenue avec statut ou décision (notify), pas d’e-mail d’alerte', async () => {
+  it('/start <jeton> client (bot client) : bienvenue avec statut ou décision (notify)', async () => {
     const link = { id: 'l1', chatId: '555', role: 'CUSTOMER', claimId: 'claim-1' }
     m.consume.mockResolvedValue({ ok: true, link, created: true })
 
@@ -64,7 +65,7 @@ describe('handleTelegramUpdate', () => {
     expect(m.alert).not.toHaveBeenCalled()
   })
 
-  it('/start <jeton> vendeur (bot marchand) : confirmation au nom de la boutique ; e-mail d’alerte à la 1re liaison seulement', async () => {
+  it('/start <jeton> vendeur (bot marchand) : confirmation au nom de la boutique dans Telegram', async () => {
     const link = { id: 'l1', chatId: '555', role: 'VENDOR', vendorId: 'v1' }
     m.consume.mockResolvedValue({ ok: true, created: false, link })
     m.vendorFind.mockResolvedValue({ companyName: 'Boutique X' })
@@ -77,9 +78,11 @@ describe('handleTelegramUpdate', () => {
     expect(m.alert).not.toHaveBeenCalled()
     expect(m.welcome).not.toHaveBeenCalled()
 
+    // Première liaison de cette conversation : toujours aucun e-mail.
     m.consume.mockResolvedValue({ ok: true, created: true, link })
     await handleTelegramUpdate('vendor', message(`/start ${RAW}`))
-    expect(m.alert).toHaveBeenCalledWith(link)
+    expect(m.alert).not.toHaveBeenCalled()
+
   })
 
   it('/start <jeton invalide> : message « lien invalide », rien n’est relié', async () => {
