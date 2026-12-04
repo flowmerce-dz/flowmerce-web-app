@@ -28,11 +28,10 @@ const ServerSchema = z.object({
   ML_INTERNAL_SECRET: z
     .string()
     .min(8, "ML_INTERNAL_SECRET must be at least 8 characters"),
-
-  GMAIL_USER: z.string().email(),
-  GMAIL_APP_PASSWORD: z
-    .string()
-    .min(16, "GMAIL_APP_PASSWORD must be at least 16 characters"),
+  // Interrupteur du modèle ML. Tant qu'il ne vaut pas "true", aucune
+  // réclamation n'est envoyée au service de prédiction : le marchand valide
+  // tout manuellement.
+  ML_ENABLED: z.enum(["true", "false"]).default("false"),
 
   // WhatsApp Cloud API (lib/whatsapp/client.ts). Facultatives : sans elles,
   // aucune notification WhatsApp ne part, et l'e-mail reste seul. Une valeur

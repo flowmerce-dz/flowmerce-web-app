@@ -10,16 +10,18 @@
 //
 // Les validations spécifiques (rate limit, anti-HTML) restent dans les routes.
 
+import { after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { env } from '@/lib/env'
 import {
   findOrCreateFraudRecord,
   computeFraudScore,
   recomputeNetworkSignals,
 } from '@/lib/fraud-score'
 import { callMLPredict } from '@/lib/services/ml'
-import { applyMLDecision } from '@/lib/services/claim-decision'
-import { notifyCustomer, notifyVendorNewClaim } from '@/lib/services/notification'
+import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
+import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
@@ -310,7 +312,9 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   // prédiction, pas d'auto-approve, rien à afficher au vendeur.
   if (policyViolation) {
     if (policyViolation.notify) {
-      notifyCustomer({
+      // Payload construit hors de la closure : `claim` est un `let`, son type
+      // ne serait pas conservé à l'intérieur.
+      const notification: NotificationPayload = {
         customerName:  claim.customerName,
         customerEmail: claim.customerEmail,
         customerPhone: claim.customerPhone,
@@ -319,7 +323,12 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         aiDecision:    'Reject',
         claimType:     claim.type,
         note:          policyViolation.message,
-      }).catch((err) => log.error('claim_ingestion.notification_error', { err: String(err) }))
+      }
+      // after() : l'envoi survit à la fin de la réponse (Vercel).
+      after(() =>
+        notifyCustomer(notification)
+          .catch((err) => log.error('claim_ingestion.notification_error', { err: String(err) })),
+      )
     }
 
     log.info('claim_ingestion.policy_rejected', {
@@ -370,7 +379,13 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   let autoApproved = false
   let autoRejected = false
 
-  if (enrichedMlPayload) {
+  // ML désactivé (ML_ENABLED !== "true") : aucun appel, la réclamation reste
+  // PENDING avec aiDecision/aiScore nuls, mlFailed=false et mlAttempts=0. Le
+  // marchand la tranche à partir de la résolution demandée par le client, et
+  // le client n'est notifié qu'à ce moment-là. `mlInput` reste persisté.
+  const mlEnabled = env.ML_ENABLED === 'true'
+
+  if (enrichedMlPayload && mlEnabled) {
     const mlResult = await callMLPredict(enrichedMlPayload, {
       context: { claimId: claim.id, vendorId: input.vendor.id, origin: 'ingestion' },
     })
@@ -387,6 +402,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           customerEmail: claim.customerEmail,
           customerPhone: claim.customerPhone,
           orderId:       claim.orderId,
+          returnReason:  returnReasonOf(enrichedMlPayload),
         },
         mlResult.prediction,
         { returnPolicy, origin: 'ingestion' },

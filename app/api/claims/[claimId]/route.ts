@@ -12,7 +12,7 @@
 //   · historique en ajout seul (ClaimDecisionEvent), écrit dans la même
 //     transaction que le changement de statut.
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { Prisma }                    from '@prisma/client'
 import { getSessionServer }          from '@/lib/getSession'
@@ -213,16 +213,19 @@ export async function PATCH(
   // Décision notifiée : priorité au choix du vendeur, sinon celle déjà sur le claim
   const finalDecision = (decision ?? claim.aiDecision) as VendorDecision | null
 
-  notifyCustomer({
-    customerName:  claim.customerName,
-    customerEmail: claim.customerEmail,
-    customerPhone: claim.customerPhone,
-    orderId:       claim.orderId,
-    status:        newStatus as AllowedStatus,
-    aiDecision:    finalDecision,
-    claimType:     claim.type,
-    note,
-  }).catch(err => log.error('claims.notification_error', { err: String(err) }))
+  // after() : l'envoi survit à la fin de la réponse (Vercel).
+  after(() =>
+    notifyCustomer({
+      customerName:  claim.customerName,
+      customerEmail: claim.customerEmail,
+      customerPhone: claim.customerPhone,
+      orderId:       claim.orderId,
+      status:        newStatus as AllowedStatus,
+      aiDecision:    finalDecision,
+      claimType:     claim.type,
+      note,
+    }).catch(err => log.error('claims.notification_error', { err: String(err) })),
+  )
 
   log.info('claims.decision', {
     claimId,

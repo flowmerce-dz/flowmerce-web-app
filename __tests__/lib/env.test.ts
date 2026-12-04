@@ -14,8 +14,6 @@ function validEnv(): Record<string, string> {
     CRON_SECRET: 'c'.repeat(32),
     ML_API_URL: 'https://ml.example.com/predict',
     ML_INTERNAL_SECRET: '12345678',
-    GMAIL_USER: 'test@gmail.com',
-    GMAIL_APP_PASSWORD: 'd'.repeat(16),
     NEXT_PUBLIC_BASE_URL: 'https://app.example.com',
   }
 }
@@ -103,21 +101,26 @@ describe('env', () => {
     })
   })
 
-  describe('validation GMAIL', () => {
-    it('rejette un email invalide', async () => {
-      const vars = validEnv()
-      vars.GMAIL_USER = 'pas-un-email'
-      setEnv(vars)
-      await expect(import('@/lib/env')).rejects.toThrow()
+  describe('validation ML_ENABLED', () => {
+    it('vaut "false" par défaut si absente', async () => {
+      setEnv(validEnv())
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.ML_ENABLED).toBe('false')
     })
 
-    it('rejette un mot de passe trop court', async () => {
-      const vars = validEnv()
-      vars.GMAIL_APP_PASSWORD = 'short'
+    it('accepte "true"', async () => {
+      const vars = { ...validEnv(), ML_ENABLED: 'true' }
       setEnv(vars)
-      await expect(import('@/lib/env')).rejects.toThrow(
-        /GMAIL_APP_PASSWORD must be at least 16 characters/,
-      )
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.ML_ENABLED).toBe('true')
+      clearEnv(vars)
+    })
+
+    it('rejette une autre valeur', async () => {
+      const vars = { ...validEnv(), ML_ENABLED: 'oui' }
+      setEnv(vars)
+      await expect(import('@/lib/env')).rejects.toThrow()
+      clearEnv(vars)
     })
   })
 

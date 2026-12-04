@@ -21,7 +21,15 @@ const mockNotify = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/services/notification', () => ({ notifyCustomer: mockNotify }))
-vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: 'cron-secret-test' } }))
+// after() exige un contexte de requête Next, absent en test : le callback est
+// exécuté immédiatement pour que la notification reste observable.
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => unknown) => { void task() },
+}))
+// Interrupteur ML modifiable par test : activé par défaut.
+const mockEnv = { CRON_SECRET: 'cron-secret-test', ML_ENABLED: 'true' }
+vi.mock('@/lib/env', () => ({ env: mockEnv }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 const claimBloquee = {
@@ -47,6 +55,7 @@ function requete(secret = 'cron-secret-test') {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockEnv.ML_ENABLED = 'true'
   mockPrisma.claim.update.mockResolvedValue({})
   mockPrisma.claim.updateMany.mockResolvedValue({ count: 1 })
   mockPrisma.returnPolicy.findUnique.mockResolvedValue({
@@ -60,6 +69,19 @@ describe('GET /api/cron/retry-ml', () => {
   it('refuse un secret invalide', async () => {
     const { GET } = await import('@/app/api/cron/retry-ml/route')
     expect((await GET(requete('mauvais'))).status).toBe(401)
+  })
+
+  it("ne rejoue rien quand ML_ENABLED n'est pas \"true\"", async () => {
+    mockEnv.ML_ENABLED = 'false'
+    mockPrisma.claim.findMany.mockResolvedValue([claimBloquee])
+
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    const body = await (await GET(requete())).json()
+
+    expect(body).toEqual({ processed: 0, recovered: 0, stillFailing: 0, alreadyResolved: 0 })
+    expect(mockPrisma.claim.findMany).not.toHaveBeenCalled()
+    expect(mockML.callMLPredict).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
   })
 
   it('applique le refus et notifie quand la reprise réussit', async () => {

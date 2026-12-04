@@ -4,13 +4,14 @@
 // Si on passe en AI_AUTO → approuve immédiatement tous les claims PENDING.
 // Retourne { validationMode, approved } où approved = nombre de claims approuvés.
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { getSessionServer }          from '@/lib/getSession'
 import { notifyCustomer }            from '@/lib/services/notification'
 import { log }                       from '@/lib/logger'
 import { isAIDecision }              from '@/lib/constants'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
+import { env }                       from '@/lib/env'
 
 export async function PATCH(req: NextRequest) {
   const session = await getSessionServer()
@@ -59,7 +60,9 @@ export async function PATCH(req: NextRequest) {
   // valider chaque remboursement manuellement, même en mode AI_AUTO.
   let approved = 0
 
-  if (newMode === 'AI_AUTO') {
+  // ML désactivé : AI_AUTO se comporte comme le mode manuel. Le mode est
+  // enregistré, mais aucune réclamation n'est approuvée automatiquement.
+  if (newMode === 'AI_AUTO' && env.ML_ENABLED === 'true') {
     const pendingClaims = await prisma.claim.findMany({
       where:  { vendorId, status: 'PENDING', type: { not: 'REFUND' }, aiDecision: { in: ['Exchange', 'Repair'] } },
       select: {
@@ -114,16 +117,19 @@ export async function PATCH(req: NextRequest) {
           })
           if (!applied) return
 
-          notifyCustomer({
-            customerName:  claim.customerName,
-            customerEmail: claim.customerEmail,
-            customerPhone: claim.customerPhone ?? null,
-            orderId:       claim.orderId,
-            status:        'APPROVED',
-            aiDecision:    decision,
-            claimType:     claim.type,
-            note:          null,
-          }).catch(err => log.error('validation_mode.notification_error', { err: String(err) }))
+          // after() : l'envoi survit à la fin de la réponse (Vercel).
+          after(() =>
+            notifyCustomer({
+              customerName:  claim.customerName,
+              customerEmail: claim.customerEmail,
+              customerPhone: claim.customerPhone ?? null,
+              orderId:       claim.orderId,
+              status:        'APPROVED',
+              aiDecision:    decision,
+              claimType:     claim.type,
+              note:          null,
+            }).catch(err => log.error('validation_mode.notification_error', { err: String(err) })),
+          )
 
           approved++
         })

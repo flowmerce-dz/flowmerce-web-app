@@ -1,19 +1,14 @@
 // lib/services/notification.ts — Flowmerce
 //
 // Notification client lors d'une décision sur une réclamation.
-// Icônes SVG Lucide inline · Logo sans fond noir · Adresse no-reply
+// Icônes SVG Lucide inline · Logo sans fond noir
 //
-// Variables d'environnement :
-//   GMAIL_USER         = votre.adresse@gmail.com
-//   GMAIL_APP_PASSWORD = mot de passe d'application Gmail (16 caractères)
+// Envoi via le transport partagé de `lib/email.ts`.
 //
-// Prérequis : public/logo-mark.png dans votre projet Next.js
+// Images : servies en URL absolue depuis public/ (logo-mark.png, email-icons/).
 
-import nodemailer from 'nodemailer'
-import path       from 'path'
-import fs         from 'fs'
-import { env }    from '@/lib/env'
 import { log }    from '@/lib/logger'
+import { escapeHtml, sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/prisma'
 import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
 import {
@@ -39,22 +34,16 @@ export interface NotificationPayload {
   note?:          string | null
 }
 
-// ── Icônes PNG inline via CID (compatibles Gmail/Outlook/Apple Mail) ──────────
+// ── Images en URL absolue ─────────────────────────────────────────────────────
 // Les SVG inline sont strippés par la plupart des clients mail — on passe par
-// des PNG attachés en CID, comme le logo.
+// des PNG hébergés, référencés en URL absolue.
+
+const ASSET_BASE_URL = process.env.APP_URL || 'https://www.flowmerce-dz.com'
 
 type IconKey = 'exchange' | 'repair' | 'reject' | 'clock' | 'note'
 
-const ICON_CID: Record<IconKey, string> = {
-  exchange: 'flowmerce-icon-exchange',
-  repair:   'flowmerce-icon-repair',
-  reject:   'flowmerce-icon-reject',
-  clock:    'flowmerce-icon-clock',
-  note:     'flowmerce-icon-note',
-}
-
 function iconImg(name: IconKey, size = 28): string {
-  return `<img src="cid:${ICON_CID[name]}" alt="" width="${size}" height="${size}" style="display:inline-block;border:0;vertical-align:middle;" />`
+  return `<img src="${ASSET_BASE_URL}/email-icons/${name}.png" alt="" width="${size}" height="${size}" style="display:inline-block;border:0;vertical-align:middle;" />`
 }
 
 // ── Config décision ML ────────────────────────────────────────────────────────
@@ -121,7 +110,12 @@ function buildEmailHtml(p: NotificationPayload): string {
   const key = p.aiDecision ?? p.status
   const cfg = DECISION_CONFIG[key] ?? DECISION_CONFIG['IN_PROGRESS']
 
-  // Icône PNG dans un cercle coloré (CID inline — compatible Gmail/Outlook)
+  // Valeurs dynamiques échappées avant insertion dans le HTML.
+  const customerName = escapeHtml(p.customerName)
+  const orderId      = escapeHtml(p.orderId)
+  const note         = p.note?.trim() ? escapeHtml(p.note) : ''
+
+  // Icône PNG dans un cercle coloré
   const decisionIcon = `
     <table cellpadding="0" cellspacing="0" style="margin:0 auto 8px;">
       <tr><td style="background:${cfg.accent}18;border-radius:50%;width:56px;height:56px;text-align:center;vertical-align:middle;padding:14px;">
@@ -129,12 +123,12 @@ function buildEmailHtml(p: NotificationPayload): string {
       </td></tr>
     </table>`
 
-  const noteBlock = p.note?.trim()
+  const noteBlock = note
     ? `<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
          <tr>
            <td style="width:20px;vertical-align:top;padding-top:2px;">${iconImg('note', 15)}</td>
            <td style="padding-left:8px;background:#f8fafc;border-left:3px solid ${cfg.accent};border-radius:0 8px 8px 0;padding:12px 14px 12px 14px;">
-             <p style="margin:0;font-size:13px;color:#475569;font-style:italic;">${p.note}</p>
+             <p style="margin:0;font-size:13px;color:#475569;font-style:italic;">${note}</p>
            </td>
          </tr>
        </table>`
@@ -158,7 +152,7 @@ function buildEmailHtml(p: NotificationPayload): string {
   <!-- On l'affiche directement sans div wrapper (pas de fond    -->
   <!-- supplémentaire = pas de fond noir parasite).              -->
   <tr><td style="padding:0 0 24px;text-align:center;">
-    <img src="cid:flowmerce-logo"
+    <img src="${ASSET_BASE_URL}/logo-mark.png"
          alt="Flowmerce" width="56" height="56"
          style="display:inline-block;border-radius:14px;border:0;" />
     <p style="margin:8px 0 0;font-size:17px;font-weight:700;color:#0f172a;letter-spacing:-0.3px;">Flowmerce</p>
@@ -180,11 +174,11 @@ function buildEmailHtml(p: NotificationPayload): string {
           Décision sur votre réclamation
         </p>
         <p style="margin:0 0 28px;font-size:22px;font-weight:700;color:#0f172a;line-height:1.3;">
-          Commande #${p.orderId}
+          Commande #${orderId}
         </p>
 
         <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.6;">
-          Bonjour <strong style="color:#0f172a;">${p.customerName}</strong>,
+          Bonjour <strong style="color:#0f172a;">${customerName}</strong>,
         </p>
 
         <!-- Badge décision avec icône SVG Lucide -->
@@ -209,7 +203,7 @@ function buildEmailHtml(p: NotificationPayload): string {
           style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin:0 0 28px;font-size:13px;">
           <tr style="background:#f8fafc;">
             <td style="padding:11px 16px;color:#94a3b8;font-weight:500;border-bottom:1px solid #e2e8f0;width:40%;">Commande</td>
-            <td style="padding:11px 16px;color:#0f172a;font-weight:600;border-bottom:1px solid #e2e8f0;">#${p.orderId}</td>
+            <td style="padding:11px 16px;color:#0f172a;font-weight:600;border-bottom:1px solid #e2e8f0;">#${orderId}</td>
           </tr>
           ${p.aiDecision ? `<tr>
             <td style="padding:11px 16px;color:#94a3b8;font-weight:500;">Décision</td>
@@ -221,12 +215,9 @@ function buildEmailHtml(p: NotificationPayload): string {
 
       <!-- Pied de page -->
       <tr><td style="padding:16px 40px 20px;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
-        <p style="margin:0 0 4px;font-size:11px;color:#94a3b8;">
+        <p style="margin:0;font-size:11px;color:#94a3b8;">
           Propulsé par <strong style="color:#64748b;">Flowmerce</strong>
           &nbsp;·&nbsp; Gestion intelligente des retours
-        </p>
-        <p style="margin:0;font-size:11px;color:#cbd5e1;">
-          Ceci est un e-mail automatique — merci de ne pas répondre à cette adresse.
         </p>
       </td></tr>
 
@@ -243,67 +234,25 @@ function buildEmailHtml(p: NotificationPayload): string {
 
 // ── Envoi email ───────────────────────────────────────────────────────────────
 
-async function sendEmail(p: NotificationPayload): Promise<boolean> {
-  const user = env.GMAIL_USER
-  const pass = env.GMAIL_APP_PASSWORD
-
+/**
+ * Envoie l'e-mail de décision au client final.
+ * En cas d'échec, l'erreur est loguée par `sendEmail` puis relancée.
+ */
+async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
   const cfg     = DECISION_CONFIG[p.aiDecision ?? p.status] ?? DECISION_CONFIG['IN_PROGRESS']
   const subject = p.aiDecision
     ? `${cfg.label} — Commande #${p.orderId}`
     : `Mise à jour de votre retour — Commande #${p.orderId}`
 
-  const logoPath   = path.join(process.cwd(), 'public', 'logo-mark.png')
-  const logoExists = fs.existsSync(logoPath)
+  await sendEmail({
+    to:      p.customerEmail,
+    subject,
+    html:    buildEmailHtml(p),
+  })
 
-  if (!logoExists) {
-    log.warn('notification.logo_missing', { path: 'public/logo-mark.png' })
-  }
-
-  // Icônes décision en PNG attachées via CID (les SVG inline sont strippés
-  // par Gmail/Outlook). On joint uniquement celles présentes sur disque.
-  const iconsDir = path.join(process.cwd(), 'public', 'email-icons')
-  const iconAttachments = (Object.entries(ICON_CID) as [IconKey, string][])
-    .map(([key, cid]) => ({
-      filename:           `${key}.png`,
-      path:               path.join(iconsDir, `${key}.png`),
-      cid,
-      contentDisposition: 'inline' as const,
-    }))
-    .filter(a => fs.existsSync(a.path))
-
-  try {
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user, pass },
-    })
-
-    await transporter.sendMail({
-      from:    `"Flowmerce" <${user}>`,   // Nom affiché dans la boîte mail
-      replyTo: `no-reply <${user}>`,      // Indique visuellement no-reply
-      to:      p.customerEmail,
-      subject,
-      html:    buildEmailHtml(p),
-      // Logo + icônes décision en pièces jointes inline CID (seule méthode
-      // acceptée par Gmail pour l'affichage d'images embarquées).
-      attachments: [
-        ...(logoExists ? [{
-          filename:           'logo-mark.png',
-          path:               logoPath,
-          cid:                'flowmerce-logo',
-          contentDisposition: 'inline' as const,
-        }] : []),
-        ...iconAttachments,
-      ],
-    })
-
-    log.info('notification.email_sent', {
-      decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
-    })
-    return true
-  } catch (err) {
-    log.error('notification.email_error', { err: String(err) })
-    return false
-  }
+  log.info('notification.email_sent', {
+    decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
+  })
 }
 
 // ── WhatsApp ──────────────────────────────────────────────────────────────────
@@ -330,8 +279,16 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
 
 // ── Entrée publique ───────────────────────────────────────────────────────────
 
+/**
+ * Notifie le client d'une décision : e-mail et WhatsApp en parallèle, sans
+ * dépendance entre les deux. Ne lève jamais : un échec e-mail est déjà logué
+ * par `sendEmail`, un échec WhatsApp l'est ici.
+ */
 export async function notifyCustomer(payload: NotificationPayload): Promise<void> {
-  const [, whatsapp] = await Promise.allSettled([sendEmail(payload), sendDecisionWhatsApp(payload)])
+  const [, whatsapp] = await Promise.allSettled([
+    sendDecisionEmail(payload),
+    sendDecisionWhatsApp(payload),
+  ])
   if (whatsapp.status === 'rejected') {
     log.error('notification.whatsapp_error', { err: String(whatsapp.reason) })
   }
