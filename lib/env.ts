@@ -40,6 +40,10 @@ const ServerSchema = z.object({
   WHATSAPP_ACCESS_TOKEN:        optionalNonEmpty,
   // Compte WhatsApp Business : lecture des modèles, inutile pour l'envoi.
   WHATSAPP_BUSINESS_ACCOUNT_ID: optionalNonEmpty,
+
+  // Plateformes partenaires : date ISO (YYYY-MM-DD) jusqu'à laquelle la
+  // connexion est gratuite. Le format est vérifié dans getFreeUntil(), pas ici.
+  FREE_UNTIL:                   optionalNonEmpty,
 });
 
 const ClientSchema = z.object({

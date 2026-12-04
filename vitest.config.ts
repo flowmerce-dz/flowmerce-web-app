@@ -6,7 +6,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['**/*.test.ts', '**/*.test.tsx'],
-    exclude: ['node_modules', '.next'],
+    // Les tests d'intégration (base réelle) ont leur propre configuration :
+    // vitest.integration.config.ts.
+    exclude: ['node_modules', '.next', '__tests__/integration/**'],
   },
   resolve: {
     alias: {

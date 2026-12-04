@@ -8,6 +8,8 @@ import { SignOutButton } from "@/components/layout/SignOutButton";
 import { DashboardNav } from "@/components/layout/DashboardNav";
 import { SidebarShell } from "@/components/layout/SidebarShell";
 import { SessionProvider } from "next-auth/react";
+import { assertPartnerSessionActive, partnerSignOutUrl } from "@/lib/partners/session";
+import { vendorIntegration } from "@/lib/vendor-integration";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
@@ -24,8 +26,17 @@ export default async function DashboardLayout({
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
 
+  // Couvre aussi les pages qui n'appellent pas checkVendorAccess.
+  await assertPartnerSessionActive(session);
+
   const user = session.user;
+  // Calculée côté serveur : aucune URL venant de l'utilisateur. `/` = sortie
+  // habituelle : le bouton garde alors son comportement d'origine.
+  const signOutUrl = await partnerSignOutUrl(session);
+  const afterSignOutUrl = signOutUrl === "/" ? undefined : signOutUrl;
   const initial = user?.name?.[0]?.toUpperCase() ?? "V";
+  // « Clés API » ou « Applications » selon l'origine du compte.
+  const integration = await vendorIntegration(user.id);
 
   const sidebar = (
     <>
@@ -42,7 +53,7 @@ export default async function DashboardLayout({
         <p className="mt-2 text-[11px] text-faint">Espace vendeur</p>
       </div>
 
-      <DashboardNav isAdmin={user?.role === "ADMIN"} />
+      <DashboardNav isAdmin={user?.role === "ADMIN"} integration={integration} />
 
       <div className="mt-auto border-t border-line px-4 py-3">
         <div className="mb-3 flex items-center gap-2.5">
@@ -61,7 +72,7 @@ export default async function DashboardLayout({
             </span>
           </span>
         </div>
-        <SignOutButton />
+        <SignOutButton afterSignOutUrl={afterSignOutUrl} />
       </div>
     </>
   );
