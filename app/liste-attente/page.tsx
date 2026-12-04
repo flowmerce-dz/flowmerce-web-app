@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { AuthShell, AUTH_LINK } from "@/components/auth/AuthShell";
 import { WaitlistForm } from "@/components/waitlist/WaitlistForm";
 
-export const metadata: Metadata = {
-  title: "Liste d’attente | Flowmerce",
-  description: "Rejoignez la liste d’attente Flowmerce : nous créons votre compte marchand.",
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Liste d’attente",
+  description:
+    "Rejoignez la liste d’attente Flowmerce : notre équipe crée votre compte marchand et vous envoie un lien pour définir votre mot de passe.",
+  path: "/liste-attente",
+});
 
 function WaitlistAside() {
   return (

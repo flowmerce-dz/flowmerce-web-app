@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
@@ -15,11 +16,12 @@ import {
   UserPlus,
 } from "lucide-react";
 
-export const metadata: Metadata = {
-  title: "Documentation marchand | Flowmerce",
+export const metadata: Metadata = pageMetadata({
+  title: "Documentation marchand",
   description:
     "Mettre Flowmerce en place sans développeur : compte, politique de retour, mode de validation, seuil de fraude et traitement des réclamations.",
-};
+  path: "/docs",
+});
 
 const STROKE = 1.75;
 

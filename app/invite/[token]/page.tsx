@@ -13,7 +13,7 @@ import { checkInvitation } from "@/lib/services/invitation";
 import { InviteForm } from "./InviteForm";
 
 export const metadata: Metadata = {
-  title: "Activer votre compte | Flowmerce",
+  title: "Activer votre compte",
   // Le jeton est dans l'URL : la page ne doit pas être indexée.
   robots: { index: false, follow: false },
 };

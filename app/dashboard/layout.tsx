@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import { getSessionServer } from "@/lib/getSession";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -9,6 +11,10 @@ import { SessionProvider } from "next-auth/react";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+
+// Espace privé : jamais indexé, même si la redirection vers la connexion
+// venait à disparaître.
+export const metadata: Metadata = { robots: NOINDEX };
 
 export default async function DashboardLayout({
   children,

@@ -26,6 +26,15 @@ const nextConfig: NextConfig = {
   },
   async headers() {
   return [{
+    // Toute copie du site servie sur un autre hôte que le domaine canonique
+    // (alias *.vercel.app de production, prévisualisations, IP) est exclue de
+    // l'index. flowmerce-dz.com sans www n'atteint jamais l'application :
+    // Vercel le redirige en 308 vers www. Doit rester aligné sur SITE_URL
+    // (lib/seo.ts).
+    source: '/:path*',
+    missing: [{ type: 'host', value: 'www\\.flowmerce-dz\\.com' }],
+    headers: [{ key: 'X-Robots-Tag', value: 'noindex' }],
+  }, {
     source: '/(.*)',
     headers: [
       { key: 'X-Frame-Options', value: 'DENY' },

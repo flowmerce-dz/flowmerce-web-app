@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 
-export const metadata: Metadata = {
-  title: "À propos de nous | Flowmerce",
+export const metadata: Metadata = pageMetadata({
+  title: "À propos de nous",
   description:
-    "Flowmerce est construit par deux co-fondateurs diplômés en informatique, du modèle de fraude à l’API.",
-};
+    "Flowmerce est construit par deux co-fondateurs diplômés en informatique, du modèle de fraude à l’API, pour l’e-commerce algérien.",
+  path: "/a-propos",
+});
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";

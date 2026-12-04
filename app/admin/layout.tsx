@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import { getSessionServer } from "@/lib/getSession";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -5,6 +7,10 @@ import Image from "next/image";
 import { SignOutButton } from "@/components/layout/SignOutButton";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { SidebarShell } from "@/components/layout/SidebarShell";
+
+// Espace privé : jamais indexé, même si la redirection vers la connexion
+// venait à disparaître.
+export const metadata: Metadata = { robots: NOINDEX };
 
 export default async function AdminLayout({
   children,
