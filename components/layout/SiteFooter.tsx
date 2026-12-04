@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, Facebook, Instagram } from "lucide-react";
-import { SOCIALS } from "@/lib/contact";
+import { CONTACT, SOCIALS } from "@/lib/contact";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -92,6 +92,12 @@ export function SiteFooter() {
               Décisions de retour automatisées, et un réseau anti-fraude partagé
               entre boutiques algériennes.
             </p>
+            <a
+              href={`mailto:${CONTACT.email}`}
+              className={`mt-4 inline-block break-all ${FOOTER_LINK} underline decoration-rule underline-offset-4 hover:decoration-ink`}
+            >
+              {CONTACT.email}
+            </a>
 
             {/* Les quatre réseaux sont toujours affichés. Ceux dont l'URL n'est
                 pas encore renseignée sont rendus inertes et estompés, plutôt

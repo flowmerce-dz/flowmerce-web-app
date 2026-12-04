@@ -26,6 +26,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { escapeHtml, sendEmail } from '@/lib/email'
+import { EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
 
 const CONTACT_INBOX = 'contact@flowmerce-dz.com'
@@ -75,24 +76,57 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  // Heure d'Alger : l'équipe lit l'email en Algérie, quel que soit le fuseau
+  // du serveur qui l'envoie.
+  const receivedAt = new Intl.DateTimeFormat('fr-FR', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone:  'Africa/Algiers',
+  }).format(new Date())
+
+  // Aperçu de boîte de réception : le début du message, sur une ligne.
+  const preview = message.replace(/\s+/g, ' ')
+  const preheader = preview.length > 110 ? `${preview.slice(0, 107)}…` : preview
+
+  const strong = (v: string) =>
+    `<strong style="color:${EMAIL_COLORS.ink};">${escapeHtml(v)}</strong>`
+
+  const replyUrl =
+    `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Re : votre message à Flowmerce')}`
+
   try {
     await sendEmail({
       to:      CONTACT_INBOX,
       replyTo: email,
       subject: `Contact site : ${name}${shop ? ` (${shop})` : ''}`,
       text: [
-        `Nom     : ${name}`,
-        `Email   : ${email}`,
-        `Boutique: ${shop || 'non renseignée'}`,
+        `Nouveau message de ${name}, reçu le ${receivedAt}.`,
         '',
         message,
+        '',
+        `Nom      : ${name}`,
+        `Email    : ${email}`,
+        `Boutique : ${shop || 'non renseignée'}`,
+        '',
+        `Répondez à cet email : la réponse part vers ${email}.`,
       ].join('\n'),
-      html: `
-        <p><strong>Nom</strong> : ${escapeHtml(name)}<br>
-        <strong>Email</strong> : ${escapeHtml(email)}<br>
-        <strong>Boutique</strong> : ${escapeHtml(shop || 'non renseignée')}</p>
-        <p style="white-space:pre-wrap">${escapeHtml(message)}</p>
-      `,
+      html: renderEmailLayout({
+        title:     `Nouveau message de ${name}`,
+        preheader,
+        heading:   `Nouveau message de ${name}`,
+        intro:     `<p style="margin:0;">${strong(name)} vous écrit depuis le formulaire de contact du site${
+          shop ? `, pour la boutique ${strong(shop)}` : ''
+        }.</p>`,
+        message: { from: name, text: message },
+        details: [
+          { label: 'Nom',      value: name },
+          { label: 'Email',    value: email, href: `mailto:${email}` },
+          { label: 'Boutique', value: shop || 'Non renseignée' },
+          { label: 'Reçu le',  value: receivedAt },
+        ],
+        cta:      { label: `Répondre à ${name}`, url: replyUrl },
+        footnote: `Vous pouvez aussi répondre directement à cet email&nbsp;: la réponse part vers ${escapeHtml(email)}.`,
+      }),
     })
 
     log.info('contact.sent', { email, shop: shop || null })

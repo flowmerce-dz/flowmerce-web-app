@@ -13,7 +13,7 @@ import { NextRequest, NextResponse, after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { escapeHtml, sendEmail } from '@/lib/email'
-import { EMAIL_BASE_URL, renderEmailLayout } from '@/lib/email-layout'
+import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
 import { WaitlistSchema } from '@/lib/waitlist'
 
@@ -71,9 +71,8 @@ export async function POST(req: NextRequest) {
       html: renderEmailLayout({
         title:     "Nouvelle inscription — liste d'attente",
         preheader: `${name} (${shopName}) souhaite rejoindre Flowmerce.`,
-        eyebrow:   'Liste d’attente',
-        heading:   'Nouvelle inscription',
-        intro:     `<p style="margin:0;"><strong style="color:#0f1a3d;">${escapeHtml(name)}</strong> souhaite ouvrir un compte marchand pour la boutique <strong style="color:#0f1a3d;">${escapeHtml(shopName)}</strong>.</p>`,
+        heading:   'Nouvelle inscription sur la liste d’attente',
+        intro:     `<p style="margin:0;"><strong style="color:${EMAIL_COLORS.ink};">${escapeHtml(name)}</strong> souhaite ouvrir un compte marchand pour la boutique <strong style="color:${EMAIL_COLORS.ink};">${escapeHtml(shopName)}</strong>.</p>`,
         details: [
           { label: 'Nom',       value: name },
           { label: 'Boutique',  value: shopName },
