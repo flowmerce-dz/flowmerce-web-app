@@ -55,12 +55,12 @@ export function AutoApproveToggle({
         const n = data.approved ?? 0
         showToast(
           n > 0
-            ? `✅ Auto-approuver activé — ${n} réclamation${n > 1 ? 's' : ''} approuvée${n > 1 ? 's' : ''}`
-            : '✅ Auto-approuver activé',
+            ? `Auto-approuver activé : ${n} réclamation${n > 1 ? 's' : ''} approuvée${n > 1 ? 's' : ''}`
+            : 'Auto-approuver activé',
           'success'
         )
       } else {
-        showToast('⏸ Auto-approuver désactivé — mode manuel', 'success')
+        showToast('Auto-approuver désactivé : mode manuel', 'success')
       }
     } catch {
       showToast('Erreur réseau. Veuillez réessayer.', 'error')
@@ -74,14 +74,14 @@ export function AutoApproveToggle({
 
       {/* Label */}
       <div className="text-right">
-        <p className="text-xs font-semibold text-gray-600 leading-tight">
+        <p className="text-xs font-semibold text-body leading-tight">
           Auto-approuver
         </p>
-        <p className={`text-[10px] font-medium leading-tight transition-colors ${
-          isOn ? 'text-green-600' : 'text-gray-400'
+        <p className={`text-[11px] font-medium leading-tight ${
+          isOn ? 'text-success' : 'text-faint'
         }`}>
           {isOn
-            ? `Actif${pendingCount > 0 ? ` · ${pendingCount} en attente` : ''}`
+            ? `Actif${pendingCount > 0 ? `, ${pendingCount} en attente` : ''}`
             : 'Désactivé'}
         </p>
       </div>
@@ -94,12 +94,12 @@ export function AutoApproveToggle({
         aria-label={isOn ? 'Désactiver l\'auto-approbation' : 'Activer l\'auto-approbation'}
         className={`
           relative inline-flex h-7 w-13 items-center rounded-full
-          transition-all duration-300 ease-in-out
-          focus:outline-none focus:ring-2 focus:ring-offset-2
-          disabled:cursor-wait
+          transition-colors duration-200 ease-out
+          focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand
+          active:opacity-90 disabled:cursor-wait
           ${isOn
-            ? 'bg-green-500 focus:ring-green-400 shadow-[0_0_0_1px_#16a34a20]'
-            : 'bg-gray-300 focus:ring-gray-400 shadow-[0_0_0_1px_#9ca3af20]'
+            ? 'bg-success-fill hover:bg-success'
+            : 'bg-edge hover:bg-body/60'
           }
         `}
         style={{ width: '52px' }}
@@ -108,17 +108,17 @@ export function AutoApproveToggle({
         <span
           className={`
             inline-flex items-center justify-center
-            h-5 w-5 rounded-full bg-white shadow-md
-            transition-transform duration-300 ease-in-out
+            h-5 w-5 rounded-full bg-surface shadow-md
+            transition-transform duration-200 ease-out motion-reduce:transition-none
             ${isOn ? 'translate-x-7' : 'translate-x-1'}
           `}
         >
           {loading ? (
-            <span className="w-2.5 h-2.5 border-[1.5px] border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+            <span className="w-2.5 h-2.5 border-[1.5px] border-edge border-t-body rounded-full animate-spin motion-reduce:animate-none" />
           ) : isOn ? (
-            <Zap className="w-2.5 h-2.5 text-green-500" />
+            <Zap className="w-2.5 h-2.5 text-success" aria-hidden />
           ) : (
-            <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-faint" />
           )}
         </span>
       </button>
@@ -126,13 +126,14 @@ export function AutoApproveToggle({
       {/* Toast notification */}
       {toast && (
         <div
+          role="status"
           className={`
             absolute right-0 top-10 z-50 whitespace-nowrap
             px-3 py-2 rounded-lg text-xs font-medium shadow-lg
-            animate-in fade-in slide-in-from-top-1 duration-200
+            animate-in fade-in slide-in-from-top-1 duration-200 motion-reduce:animate-none
             ${toast.type === 'success'
-              ? 'bg-gray-900 text-white'
-              : 'bg-red-50 text-red-700 border border-red-200'
+              ? 'bg-ink text-on-brand'
+              : 'bg-error-soft text-error border border-error-line'
             }
           `}
         >

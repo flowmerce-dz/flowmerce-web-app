@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { whatsappUrl } from "@/lib/contact";
 import { HeroWaves } from "@/components/landing/HeroWaves";
+import { homeJsonLd, pageMetadata, SITE_NAME, SITE_TAGLINE } from "@/lib/seo";
 import { Check, Mail, MessageCircle, Plus } from "lucide-react";
 
 // Icônes : lucide-react, déjà utilisé par le reste de l'app.
@@ -223,9 +225,24 @@ function DashboardPreview() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+export const metadata: Metadata = pageMetadata({
+  title: `${SITE_NAME} : ${SITE_TAGLINE.toLowerCase()}`,
+  absoluteTitle: true,
+  description:
+    "Flowmerce analyse chaque demande de retour avec l’IA, en croisant votre politique, l’historique client et le niveau de risque. Vous gardez la décision finale.",
+  path: "/",
+});
+
+// `<` échappé : une chaîne du JSON ne peut pas fermer la balise <script>.
+const JSON_LD = JSON.stringify(homeJsonLd()).replace(/</g, "\\u003c");
+
 export default function HomePage() {
   return (
     <div className="site min-h-dvh">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON_LD }}
+      />
       <SiteHeader />
 
       <main>

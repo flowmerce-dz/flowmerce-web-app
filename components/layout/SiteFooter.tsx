@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Facebook, Instagram } from "lucide-react";
-import { SOCIALS } from "@/lib/contact";
+import { Facebook, Instagram } from "lucide-react";
+import { CONTACT, SOCIALS } from "@/lib/contact";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -21,11 +21,10 @@ const NAV_LINKS = [
 // coûte plus cher en confiance qu'une promesse assumée.
 const COMPANY_LINKS: { label: string; href: string | null }[] = [
   { label: "Ce que nous proposons", href: "/#plateforme" },
-  { label: "À propos de nous", href: null },
-  { label: "Carrières", href: null },
+  { label: "À propos de nous", href: "/a-propos" },
 ];
 
-// lucide ne fournit ni TikTok ni WhatsApp. Tracés officiels Simple Icons :
+// lucide ne fournit ni LinkedIn, ni TikTok, ni WhatsApp. Tracés officiels Simple Icons :
 // une marque déposée ne s'approxime pas avec une icône générique.
 function BrandIcon({ path, size = 16 }: { path: string; size?: number }) {
   return (
@@ -48,7 +47,11 @@ const TIKTOK_PATH =
 const WHATSAPP_PATH =
   "M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z";
 
+const LINKEDIN_PATH =
+  "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z";
+
 const SOCIAL_ICONS: Record<string, React.ReactNode> = {
+  LinkedIn: <BrandIcon path={LINKEDIN_PATH} />,
   Instagram: <Instagram size={16} strokeWidth={1.75} aria-hidden />,
   Facebook: <Facebook size={16} strokeWidth={1.75} aria-hidden />,
   TikTok: <BrandIcon path={TIKTOK_PATH} />,
@@ -81,7 +84,7 @@ export function SiteFooter() {
         <div className="border-t border-rule pt-16">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">
 
-          <div className="lg:col-span-4">
+          <div className="sm:col-span-2 lg:col-span-6">
             <Link
               href="/"
               className={`inline-flex no-underline rounded-control ${FOCUS}`}
@@ -92,40 +95,33 @@ export function SiteFooter() {
               Décisions de retour automatisées, et un réseau anti-fraude partagé
               entre boutiques algériennes.
             </p>
+            <a
+              href={`mailto:${CONTACT.email}`}
+              className={`mt-4 inline-block break-all ${FOOTER_LINK} underline decoration-rule underline-offset-4 hover:decoration-ink`}
+            >
+              {CONTACT.email}
+            </a>
 
-            {/* Les quatre réseaux sont toujours affichés. Ceux dont l'URL n'est
-                pas encore renseignée sont rendus inertes et estompés, plutôt
-                que masqués : la rangée reste cohérente sans lien mort. */}
+            {/* Seuls les réseaux dont l'URL est renseignée (lib/contact.ts)
+                sont affichés : un compte pas encore ouvert n'a rien à montrer. */}
             <ul className="mt-6 flex gap-2 list-none p-0">
-              {SOCIALS.map((s) =>
-                s.url ? (
-                  <li key={s.name}>
-                    <a
-                      href={s.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={s.name}
-                      className={`flex size-11 items-center justify-center rounded-control border border-rule bg-paper text-ink-2 transition-colors hover:border-edge hover:text-ink ${FOCUS}`}
-                    >
-                      {SOCIAL_ICONS[s.name]}
-                    </a>
-                  </li>
-                ) : (
-                  <li key={s.name}>
-                    <span
-                      aria-label={`${s.name} (bientôt)`}
-                      title={`${s.name} : compte à venir`}
-                      className="flex size-11 items-center justify-center rounded-control border border-dashed border-edge text-muted"
-                    >
-                      {SOCIAL_ICONS[s.name]}
-                    </span>
-                  </li>
-                ),
-              )}
+              {SOCIALS.filter((s) => s.url).map((s) => (
+                <li key={s.name}>
+                  <a
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={s.name}
+                    className={`flex size-11 items-center justify-center rounded-control border border-rule bg-paper text-ink-2 transition-colors hover:border-edge hover:text-ink ${FOCUS}`}
+                  >
+                    {SOCIAL_ICONS[s.name]}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
 
-          <FooterColumn title="Navigation" span="lg:col-span-2">
+          <FooterColumn title="Navigation" span="lg:col-span-3">
             <ul className="space-y-2.5 list-none p-0">
               {NAV_LINKS.map((l) => (
                 <li key={l.label}>
@@ -154,39 +150,6 @@ export function SiteFooter() {
               ))}
             </ul>
           </FooterColumn>
-
-          <div className="sm:col-span-2 lg:col-span-3">
-            <h2 className="mb-4 text-sm font-semibold tracking-normal text-ink">Newsletter</h2>
-            <p className="mb-4 text-sm leading-relaxed text-ink-2">
-              Les nouveautés produit et les évolutions du réseau anti-fraude.
-              Pas plus d’un email par mois.
-            </p>
-
-            {/* Maquette statique : le champ et le bouton sont inertes tant que
-                la collecte n’est pas branchée. Bouton en `type="button"` pour
-                qu’un clic ne recharge pas la page via une soumission vide. */}
-            <label htmlFor="nl-email" className="sr-only">
-              Votre adresse email
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="nl-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="vous@boutique.dz"
-                className={`h-11 min-w-0 flex-1 rounded-control border border-edge bg-paper px-3 text-md text-ink placeholder:text-muted focus-visible:outline-offset-0 ${FOCUS}`}
-              />
-              <button
-                type="button"
-                aria-label="S’inscrire à la newsletter"
-                className={`inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-ink bg-ink text-paper transition-[background-color,transform] duration-(--dur-short) hover:bg-ink-2 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS}`}
-              >
-                <ArrowRight size={16} strokeWidth={2} aria-hidden />
-              </button>
-            </div>
-            <p className="mt-2 text-sm text-muted">Inscription bientôt ouverte.</p>
-          </div>
 
         </div>
 

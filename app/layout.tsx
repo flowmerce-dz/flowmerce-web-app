@@ -7,6 +7,7 @@
 import type { Metadata } from 'next'
 import { Plus_Jakarta_Sans } from 'next/font/google'
 import { WebAnalytics } from '@/components/layout/WebAnalytics'
+import { SITE_NAME, SITE_TAGLINE, SITE_URL } from '@/lib/seo'
 import './globals.css'
 
 const jakarta = Plus_Jakarta_Sans({
@@ -16,13 +17,24 @@ const jakarta = Plus_Jakarta_Sans({
   display: 'swap',
 })
 
+// Valeurs par défaut, complétées page par page (lib/seo.ts). Les icônes
+// viennent des fichiers app/icon.svg et app/apple-icon.tsx, l'image de
+// partage de app/opengraph-image.tsx.
 export const metadata: Metadata = {
-  title: "Flowmerce",
-  description: "Gérez vos retours et réclamations clients avec Flowmerce",
-  icons: {
-    icon: "/logos/logo-mark.svg",
-    apple: "/logos/logo-mark.svg",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: `${SITE_NAME} : ${SITE_TAGLINE.toLowerCase()}`,
+    template: `%s | ${SITE_NAME}`,
   },
+  description:
+    "Décisions de retour automatisées, et un réseau anti-fraude partagé entre boutiques algériennes.",
+  applicationName: SITE_NAME,
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "fr_DZ",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({

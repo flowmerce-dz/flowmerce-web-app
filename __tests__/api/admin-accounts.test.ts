@@ -125,7 +125,7 @@ describe('POST /api/admin/accounts', () => {
     const mail = mockSendEmail.mock.calls[0][0]
     expect(mail.to).toBe(ACCOUNT.email)
     expect(mail.subject).toBe('Votre compte Flowmerce est prêt')
-    const link = mail.text.match(/https:\/\/app\.flowmerce\.test\/invite\/(\S+)/)
+    const link = mail.text.match(/https:\/\/www\.flowmerce-dz\.com\/invite\/(\S+)/)
     expect(link).not.toBeNull()
     // Le jeton stocké est le hash, jamais le jeton envoyé.
     expect(token.token).not.toBe(decodeURIComponent(link![1]))

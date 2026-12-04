@@ -37,7 +37,7 @@ export function AdminNav() {
 
   return (
     <nav className="flex-1 px-3 py-4 flex flex-col gap-0.5 overflow-y-auto">
-      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-1.5">
+      <p className="text-xs font-semibold text-muted px-3 mb-1.5">
         Gestion
       </p>
 
@@ -47,52 +47,44 @@ export function AdminNav() {
           <Link
             key={href}
             href={href}
-            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
+            aria-current={active ? "page" : undefined}
+            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group active:bg-paper-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
               active
-                ? "bg-orange-50 text-orange-700"
-                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                ? "bg-accent/8 text-accent"
+                : "text-ink-2 hover:bg-paper-2 hover:text-ink"
             }`}
           >
-            <div
-              className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
-                active ? "bg-orange-100" : "bg-gray-100 group-hover:bg-gray-200"
-              }`}
-            >
-              <Icon
-                size={13}
-                className={active ? "text-orange-600" : "text-gray-500"}
-              />
-            </div>
+            <Icon
+              size={16}
+              strokeWidth={1.75}
+              aria-hidden
+              className={`shrink-0 ${active ? "text-accent" : "text-muted group-hover:text-ink-2"}`}
+            />
             <div className="min-w-0">
-              <p className={`text-sm leading-none ${active ? "font-semibold" : "font-medium"}`}>
+              <p className="text-sm font-semibold leading-none">
                 {label}
               </p>
-              <p className="text-xs text-gray-400 mt-0.5 leading-none">{sublabel}</p>
+              <p className="text-xs text-muted mt-0.5 leading-none">{sublabel}</p>
             </div>
-            {active && (
-              <div className="ml-auto w-1.5 h-1.5 rounded-full bg-orange-500 shrink-0" />
-            )}
           </Link>
         );
       })}
 
-      <div className="my-2 border-t border-gray-100" />
+      <div className="my-2 border-t border-rule" />
 
       <Link
         href="/dashboard"
-        className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors group"
+        className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-ink-2 hover:bg-paper-2 hover:text-ink active:bg-paper-3 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
-        <div className="w-6 h-6 rounded-md bg-gray-100 group-hover:bg-gray-200 flex items-center justify-center shrink-0">
-          <LayoutDashboard size={13} className="text-gray-400" />
-        </div>
+        <LayoutDashboard size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted group-hover:text-ink-2" />
         Espace vendeur
       </Link>
 
       {/* `mt-auto` pousse le bloc au bas de la nav ; la marge s'annule d'elle-même
           si le menu déborde, donc les liens restent atteignables au défilement.
           Pas d'état actif : ces pages ne rendent pas le sidebar. */}
-      <div className="mt-auto pt-3 border-t border-gray-100 flex flex-col gap-0.5">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider px-3 mb-1.5">
+      <div className="mt-auto pt-3 border-t border-rule flex flex-col gap-0.5">
+        <p className="text-xs font-semibold text-muted px-3 mb-1.5">
           Site
         </p>
 
@@ -100,11 +92,9 @@ export function AdminNav() {
           <Link
             key={href}
             href={href}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors group"
+            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-ink-2 hover:bg-paper-2 hover:text-ink active:bg-paper-3 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
-            <div className="w-6 h-6 rounded-md bg-gray-100 group-hover:bg-gray-200 flex items-center justify-center shrink-0">
-              <Icon size={13} className="text-gray-400" />
-            </div>
+            <Icon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted group-hover:text-ink-2" />
             <span className="min-w-0 truncate">{label}</span>
           </Link>
         ))}

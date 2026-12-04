@@ -36,7 +36,7 @@ function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 
   return (
     <th
       scope="col"
-      className={`px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint ${
+      className={`px-4 py-3 text-[12px] font-medium text-body ${
         align === 'right' ? 'text-right' : 'text-left'
       }`}
     >
@@ -92,7 +92,7 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
                 <Fragment key={p.productKey}>
                   <tr
                     onClick={() => toggle(p.productKey)}
-                    className={`cursor-pointer transition-colors hover:bg-page/60 ${expanded ? 'bg-page/60' : ''}`}
+                    className={`cursor-pointer transition-colors hover:bg-page active:bg-line/60 ${expanded ? 'bg-page/60' : ''}`}
                   >
                     <td className="whitespace-nowrap px-4 py-3.5 text-[13px] font-semibold tabular-nums text-faint">
                       #{rank}
@@ -150,7 +150,7 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
                       <ChevronDown
                         aria-hidden
                         size={16}
-                        className={`inline text-faint transition-transform ${expanded ? 'rotate-180' : ''}`}
+                        className={`inline text-faint transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`}
                       />
                     </td>
                   </tr>

@@ -17,9 +17,8 @@ import { createHash, randomBytes } from 'crypto'
 import bcrypt from 'bcryptjs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { env } from '@/lib/env'
 import { escapeHtml, sendEmail } from '@/lib/email'
-import { renderEmailLayout } from '@/lib/email-layout'
+import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { BCRYPT_ROUNDS } from '@/lib/services/vendor-account'
 
 export const INVITATION_TTL_MS = 48 * 60 * 60 * 1000
@@ -61,7 +60,7 @@ export async function createInvitation(
 }
 
 export function invitationUrl(token: string): string {
-  return `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/invite/${encodeURIComponent(token)}`
+  return `${EMAIL_BASE_URL}/invite/${encodeURIComponent(token)}`
 }
 
 export async function sendInvitationEmail(to: { email: string; name: string }, token: string) {
@@ -81,10 +80,9 @@ export async function sendInvitationEmail(to: { email: string; name: string }, t
     html: renderEmailLayout({
       title:     'Votre compte Flowmerce est prêt',
       preheader: 'Définissez votre mot de passe pour accéder à votre espace marchand.',
-      eyebrow:   'Invitation',
       heading:   'Votre compte Flowmerce est prêt',
       intro: `
-        <p style="margin:0 0 14px;">Bonjour <strong style="color:#0f1a3d;">${escapeHtml(to.name)}</strong>,</p>
+        <p style="margin:0 0 14px;">Bonjour <strong style="color:${EMAIL_COLORS.ink};">${escapeHtml(to.name)}</strong>,</p>
         <p style="margin:0;">Notre équipe a créé votre espace marchand. Il ne vous reste qu’à choisir
         votre mot de passe pour gérer vos retours, votre politique et vos décisions au même endroit.</p>`,
       details: [{ label: 'Identifiant', value: to.email }],

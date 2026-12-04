@@ -1,8 +1,8 @@
 /* Système des pages publiques (landing, contact, docs : nav et pied de page).
    Accent tiré du logo (#3B66EC, oklch 56% 0.208 266), assombri de trois points
-   pour tenir 4.5:1 sur le papier. Les jetons historiques de globals.css
-   (brand, surface, body, faint, line…) restent intacts : le tableau de bord et
-   les pages d’authentification ne bougent pas.
+   pour tenir 4.5:1 sur le papier. Les jetons de globals.css (brand, surface, body, faint, line…) servent
+   au tableau de bord et à l’authentification ; --color-brand y reprend
+   désormais ce même bleu du logo.
    Aucun des neuf noms propres à Tailwind (text-xs à text-3xl, ease-*) n’est
    redéclaré ici, pour ne rien décaler ailleurs dans l’app. */
 @theme static {
@@ -23,7 +23,10 @@
 
   /* États */
   --color-error: oklch(50% 0.2 17);
+  --color-error-hover: oklch(44% 0.19 17);
   --color-success: oklch(49% 0.13 150);
+  --color-success-hover: oklch(43% 0.12 150);
+  --color-warning: oklch(51% 0.14 52);
 
   /* Échelle de risque, calée sur le papier et le papier 2 */
   --color-risk-low-2: oklch(49% 0.13 150);

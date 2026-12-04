@@ -53,7 +53,7 @@ function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint ${
+      className={`whitespace-nowrap px-4 py-3 text-[12px] font-medium text-body ${
         align === 'right' ? 'text-right' : 'text-left'
       }`}
     >
@@ -68,12 +68,12 @@ function SortTh({ header }: { header: SortHeader }) {
     <th
       scope="col"
       aria-sort={header.active === 'asc' ? 'ascending' : header.active === 'desc' ? 'descending' : undefined}
-      className={`whitespace-nowrap px-4 py-3 ${right ? 'text-right' : 'text-left'}`}
+      className={`whitespace-nowrap px-4 py-3 text-[12px] ${right ? 'text-right' : 'text-left'}`}
     >
       <a
         href={header.href}
-        className={`inline-flex items-center gap-1 rounded-control text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-          header.active ? 'text-ink' : 'text-faint hover:text-ink'
+        className={`inline-flex items-center gap-1 rounded-control text-[12px] font-medium transition-colors active:text-brand-ink ${
+          header.active ? 'text-ink' : 'text-body hover:text-ink'
         } ${FOCUS}`}
       >
         {header.label}
@@ -127,7 +127,7 @@ export function CustomersTable({
               <Fragment key={c.key}>
                 <tr
                   onClick={() => toggle(c.key)}
-                  className={`cursor-pointer transition-colors hover:bg-page/60 ${expanded ? 'bg-page/60' : ''}`}
+                  className={`cursor-pointer transition-colors hover:bg-page active:bg-line/60 ${expanded ? 'bg-page/60' : ''}`}
                 >
                   <td className="max-w-[260px] px-4 py-3.5">
                     <button
@@ -138,33 +138,33 @@ export function CustomersTable({
                       className={`block max-w-full rounded-control text-left ${FOCUS}`}
                     >
                       <span className="block truncate text-[13px] font-semibold text-ink hover:text-brand-ink">{c.name}</span>
-                      <span className="block truncate text-[12px] text-faint">{c.email ?? c.phone ?? '—'}</span>
+                      <span className="block truncate text-[12px] text-faint">{c.email ?? c.phone ?? 'Sans contact'}</span>
                     </button>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] font-bold tabular-nums text-ink">
                     {c.returns}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] tabular-nums">
-                    <span className="text-green-700" title="Approuvés">{c.approved} ✓</span>
+                    <span className="text-success" title="Approuvés">{c.approved} ✓</span>
                     <span className="mx-1.5 text-line">|</span>
-                    <span className="text-red-700" title="Refusés">{c.rejected} ✕</span>
+                    <span className="text-error" title="Refusés">{c.rejected} ✕</span>
                     {c.open > 0 && (
                       <>
                         <span className="mx-1.5 text-line">|</span>
-                        <span className="text-amber-700" title="En attente ou en cours">{c.open} en cours</span>
+                        <span className="text-warning" title="En attente ou en cours">{c.open} en cours</span>
                       </>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] tabular-nums text-body">
-                    {c.rejectRate !== null ? pct(c.rejectRate) : <span className="text-faint">—</span>}
+                    {c.rejectRate !== null ? pct(c.rejectRate) : <span className="text-faint">Aucun</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] font-semibold tabular-nums">
                     {c.fraudScore !== null && c.riskText
-                      ? <span className={c.riskText}>{Math.round(c.fraudScore)} · {c.riskLabel}</span>
-                      : <span className="font-normal text-faint">—</span>}
+                      ? <span className={c.riskText}>{Math.round(c.fraudScore)} <span className="font-medium">{c.riskLabel}</span></span>
+                      : <span className="font-normal text-faint">Non calculé</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-body">
-                    {c.topReason ?? <span className="text-faint">—</span>}
+                    {c.topReason ?? <span className="text-faint">Non précisé</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] tabular-nums text-body">
                     {c.lastLabel}
@@ -173,7 +173,7 @@ export function CustomersTable({
                     <ChevronDown
                       aria-hidden
                       size={16}
-                      className={`inline text-faint transition-transform ${expanded ? 'rotate-180' : ''}`}
+                      className={`inline text-faint transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`}
                     />
                   </td>
                 </tr>
@@ -222,8 +222,8 @@ function CustomerDetail({ customer }: { customer: CustomerRow }) {
               <tr key={claim.id}>
                 <td className="whitespace-nowrap px-4 py-2.5 text-[12px] tabular-nums text-body">{claim.dateLabel}</td>
                 <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-ink">{claim.orderId}</td>
-                <td className="max-w-[220px] truncate px-4 py-2.5 text-[13px] text-ink">{claim.productName ?? '—'}</td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-body">{claim.reason ?? '—'}</td>
+                <td className="max-w-[220px] truncate px-4 py-2.5 text-[13px] text-ink">{claim.productName ?? 'Non précisé'}</td>
+                <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-body">{claim.reason ?? 'Non précisé'}</td>
                 <td className="whitespace-nowrap px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <StatusBadge status={claim.status} label={claim.statusLabel} />

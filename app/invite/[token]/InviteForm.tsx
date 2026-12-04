@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { AUTH_BTN_PRIMARY, AUTH_INPUT, AUTH_LABEL } from "@/components/auth/AuthShell";
+import { AUTH_BTN_PRIMARY, AUTH_INPUT, AUTH_LABEL, AUTH_NOTICE_ERROR } from "@/components/auth/AuthShell";
 import { acceptInvitationAction, type InviteFormState } from "./actions";
 
 export function InviteForm({ token, email }: { token: string; email: string }) {
@@ -14,10 +14,7 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
   return (
     <form action={formAction} className="flex flex-col gap-5">
       {state.error && (
-        <p
-          role="alert"
-          className="flex items-start gap-2.5 rounded-control bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
-        >
+        <p role="alert" className={AUTH_NOTICE_ERROR}>
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           <span>
             {state.error}
@@ -66,7 +63,7 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
 
       <div className="mt-3 border-t border-line pt-5">
         <button type="submit" disabled={pending} className={`${AUTH_BTN_PRIMARY} w-full sm:w-auto`}>
-          {pending && <Loader2 size={15} className="animate-spin" aria-hidden />}
+          {pending && <Loader2 size={15} className="motion-safe:animate-spin" aria-hidden />}
           {pending ? "Enregistrement" : "Définir mon mot de passe"}
         </button>
       </div>

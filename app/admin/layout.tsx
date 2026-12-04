@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import { getSessionServer } from "@/lib/getSession";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -5,7 +7,10 @@ import Image from "next/image";
 import { SignOutButton } from "@/components/layout/SignOutButton";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { SidebarShell } from "@/components/layout/SidebarShell";
-import { ShieldCheck } from "lucide-react";
+
+// Espace privé : jamais indexé, même si la redirection vers la connexion
+// venait à disparaître.
+export const metadata: Metadata = { robots: NOINDEX };
 
 export default async function AdminLayout({
   children,
@@ -21,8 +26,8 @@ export default async function AdminLayout({
   const sidebar = (
     <>
       {/* Logo */}
-      <div className="px-5 pt-5 pb-4 border-b border-gray-100">
-        <Link href="/" className="block">
+      <div className="px-5 pt-5 pb-4 border-b border-rule">
+        <Link href="/" className="block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
           <Image
             src="/logos/logo-lockup.svg"
             alt="Flowmerce"
@@ -31,30 +36,23 @@ export default async function AdminLayout({
             priority
           />
         </Link>
-        <div className="flex items-center gap-1.5 mt-2">
-          <div className="flex items-center gap-1 bg-orange-50 border border-orange-100 rounded px-1.5 py-0.5">
-            <ShieldCheck size={10} className="text-orange-500 shrink-0" />
-            <span className="text-xs font-bold text-orange-600 uppercase tracking-wider">
-              Admin
-            </span>
-          </div>
-        </div>
+        <p className="mt-2 text-sm text-muted">Administration</p>
       </div>
 
       {/* Nav */}
       <AdminNav />
 
       {/* User */}
-      <div className="px-4 py-3 border-t border-gray-100 mt-auto">
+      <div className="px-4 py-3 border-t border-rule mt-auto">
         <div className="flex items-center gap-2.5 mb-3">
-          <div className="w-7 h-7 bg-orange-100 rounded-full flex items-center justify-center text-xs font-bold text-orange-700 shrink-0">
+          <div className="w-7 h-7 bg-accent/15 rounded-full flex items-center justify-center text-xs font-semibold text-accent shrink-0">
             {user?.name?.[0]?.toUpperCase() ?? "A"}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-gray-800 truncate leading-none">
+            <p className="text-xs font-semibold text-ink truncate leading-none">
               {user?.name}
             </p>
-            <p className="text-xs text-gray-400 truncate mt-0.5 leading-none">
+            <p className="text-xs text-muted truncate mt-0.5 leading-none">
               {user?.email}
             </p>
           </div>

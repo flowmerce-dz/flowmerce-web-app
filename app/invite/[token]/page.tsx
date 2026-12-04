@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
-import { AuthShell, AUTH_LINK } from "@/components/auth/AuthShell";
+import {
+  AuthShell,
+  AUTH_ASIDE_TEXT,
+  AUTH_ASIDE_TITLE,
+  AUTH_LINK,
+  AUTH_NOTICE_ERROR,
+} from "@/components/auth/AuthShell";
 import { prisma } from "@/lib/prisma";
 import { checkInvitation } from "@/lib/services/invitation";
 import { InviteForm } from "./InviteForm";
 
 export const metadata: Metadata = {
-  title: "Activer votre compte | Flowmerce",
+  title: "Activer votre compte",
   // Le jeton est dans l'URL : la page ne doit pas être indexée.
   robots: { index: false, follow: false },
 };
@@ -15,8 +21,8 @@ export const metadata: Metadata = {
 function InviteAside() {
   return (
     <div>
-      <p className="text-lg font-bold leading-tight text-white">Bienvenue sur Flowmerce</p>
-      <p className="mt-2 text-[14px] leading-relaxed text-white/70">
+      <p className={AUTH_ASIDE_TITLE}>Bienvenue sur Flowmerce</p>
+      <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>
         Votre compte marchand a été créé par notre équipe. Il ne reste qu’à choisir votre mot de
         passe.
       </p>
@@ -45,16 +51,12 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     const expired = !check.ok && check.reason === "EXPIRED";
     return (
       <AuthShell
-        eyebrow="Invitation"
         title={expired ? "Lien expiré" : "Lien invalide"}
         subtitle="Impossible d’activer le compte avec ce lien."
         aside={<InviteAside />}
         footer={footer}
       >
-        <p
-          role="alert"
-          className="flex items-start gap-2.5 rounded-control bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
-        >
+        <p role="alert" className={AUTH_NOTICE_ERROR}>
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           <span>
             {expired
@@ -69,7 +71,6 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   return (
     <AuthShell
-      eyebrow="Invitation"
       title="Définissez votre mot de passe"
       subtitle={`Compte : ${user.email}`}
       aside={<InviteAside />}

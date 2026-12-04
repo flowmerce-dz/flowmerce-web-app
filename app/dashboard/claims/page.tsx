@@ -13,13 +13,13 @@ import { AutoApproveToggle }                      from '@/components/claims/Auto
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
-import { AlertTriangle, ChevronRight, Cpu, Inbox, Edit2, KeyRound, Clock, TrendingUp, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Cpu, Inbox, Edit2, KeyRound } from 'lucide-react'
 
 function Th({ children, align = 'left' }: { children: React.ReactNode; align?: 'left' | 'right' }) {
   return (
     <th
       scope="col"
-      className={`px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint ${
+      className={`px-4 py-3 text-[12px] font-medium text-body ${
         align === 'right' ? 'text-right' : 'text-left'
       }`}
     >
@@ -140,19 +140,19 @@ export default async function ClaimsPage({
 
   // ── Configs UI ─────────────────────────────────────────────────────────────────
   const statusConfig: Record<string, { label: string; cls: string }> = {
-    PENDING:     { label: 'En attente', cls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'   },
-    APPROVED:    { label: 'Approuvée',  cls: 'bg-green-50 text-green-700 ring-1 ring-green-200'   },
-    REJECTED:    { label: 'Refusée',    cls: 'bg-red-50 text-red-700 ring-1 ring-red-200'         },
-    IN_PROGRESS: { label: 'En cours',   cls: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'      },
+    PENDING:     { label: 'En attente', cls: 'bg-warning-soft text-warning ring-1 ring-warning-line'   },
+    APPROVED:    { label: 'Approuvée',  cls: 'bg-success-soft text-success ring-1 ring-success-line'   },
+    REJECTED:    { label: 'Refusée',    cls: 'bg-error-soft text-error ring-1 ring-error-line'         },
+    IN_PROGRESS: { label: 'En cours',   cls: 'bg-brand-soft text-brand-ink ring-1 ring-brand/25'      },
   }
 
   // Reco ML : 3 classes. 'Refund' n'apparaît que si le vendeur a tranché pour
   // un remboursement — le modèle ne le recommande jamais.
   const resolutionConfig: Record<string, { label: string; cls: string; dot: string }> = {
-    Exchange: { label: 'Échange',       cls: 'text-blue-700 bg-blue-50 ring-1 ring-blue-200',           dot: 'bg-blue-500'    },
-    Repair:   { label: 'Réparation',    cls: 'text-amber-700 bg-amber-50 ring-1 ring-amber-200',        dot: 'bg-amber-400'   },
-    Refund:   { label: 'Remboursement', cls: 'text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200',  dot: 'bg-emerald-500' },
-    Reject:   { label: 'Refus',         cls: 'text-red-700 bg-red-50 ring-1 ring-red-200',              dot: 'bg-red-500'     },
+    Exchange: { label: 'Échange',       cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',           dot: 'bg-brand'    },
+    Repair:   { label: 'Réparation',    cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',        dot: 'bg-warning-fill'   },
+    Refund:   { label: 'Remboursement', cls: 'text-success bg-success-soft ring-1 ring-success-line',  dot: 'bg-success-fill' },
+    Reject:   { label: 'Refus',         cls: 'text-error bg-error-soft ring-1 ring-error-line',              dot: 'bg-error-fill'     },
   }
 
   const activeFilter = params.status || params.risk || params.ml
@@ -184,7 +184,7 @@ export default async function ClaimsPage({
 
   const scopeLabel = isAdmin
     ? selectedKey
-      ? `${selectedKey.vendor.companyName} — ${selectedKey.name}`
+      ? `${selectedKey.vendor.companyName} / ${selectedKey.name}`
       : 'Toutes boutiques'
     : undefined
 
@@ -238,7 +238,7 @@ export default async function ClaimsPage({
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors border ${
                 !params.apiKeyId
                   ? 'bg-brand text-on-brand border-brand'
-                  : 'border-line text-body hover:bg-page'
+                  : 'border-line text-body hover:bg-page active:bg-line'
               } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
             >
               {isAdmin ? 'Toutes boutiques' : 'Toutes sources'}
@@ -258,12 +258,12 @@ export default async function ClaimsPage({
                   className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors border ${
                     params.apiKeyId === key.id
                       ? 'bg-brand text-on-brand border-brand'
-                      : 'border-line text-body hover:bg-page'
+                      : 'border-line text-body hover:bg-page active:bg-line'
                   } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
-                  title={isAdmin ? `${key.vendor.companyName} — ${key.name}` : key.name}
+                  title={isAdmin ? `${key.vendor.companyName} / ${key.name}` : key.name}
                 >
                   {isAdmin && (
-                    <span className="mr-1">{key.vendor.companyName} —</span>
+                    <span className="mr-1">{key.vendor.companyName} /</span>
                   )}
                   {key.name}
                   <span className="ml-1.5 opacity-60">({keyCount})</span>
@@ -277,42 +277,30 @@ export default async function ClaimsPage({
       {/* ── KPIs ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 sm:mb-8">
         <div className="rounded-card border border-line bg-surface p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <TrendingUp className="w-4 h-4 text-brand-ink" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Total</p>
-          </div>
-          <p className="text-[22px] font-bold leading-none tabular-nums text-ink">{total}</p>
+          <p className="text-[12px] font-medium text-body">Total</p>
+          <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{total}</p>
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Clock className="w-4 h-4 text-amber-400" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">En attente</p>
-          </div>
-          <p className="text-[22px] font-bold leading-none tabular-nums text-ink">{pending}</p>
-          {pending > 0 && <p className="text-xs text-amber-500 mt-1 font-medium">Action requise</p>}
+          <p className="text-[12px] font-medium text-body">En attente</p>
+          <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{pending}</p>
+          {pending > 0 && <p className="mt-2 text-[12px] text-warning font-medium">Action requise</p>}
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Cpu className="w-4 h-4 text-purple-400" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Décisions auto.</p>
-          </div>
-          <p className="text-[22px] font-bold leading-none tabular-nums text-ink">{withML}</p>
-          {total > 0 && <p className="text-xs text-faint mt-1">{Math.round((withML / total) * 100)}% du total</p>}
+          <p className="text-[12px] font-medium text-body">Décisions auto.</p>
+          <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{withML}</p>
+          {total > 0 && <p className="mt-2 text-[12px] text-faint">{Math.round((withML / total) * 100)} % du total</p>}
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <ShieldAlert className="w-4 h-4 text-red-400" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Risque élevé</p>
-          </div>
-          <p className="text-[22px] font-bold leading-none tabular-nums text-ink">{highRisk}</p>
-          {highRisk > 0 && <p className="text-xs text-red-500 mt-1 font-medium">Vérification requise</p>}
+          <p className="text-[12px] font-medium text-body">Risque élevé</p>
+          <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{highRisk}</p>
+          {highRisk > 0 && <p className="mt-2 text-[12px] text-error font-medium">Vérification requise</p>}
         </div>
       </div>
 
       {autoDecisionPaused && (
         <div
           role="status"
-          className="mb-5 flex items-center gap-2 rounded-card bg-amber-50 px-4 py-3 text-sm font-medium text-amber-700 ring-1 ring-amber-200"
+          className="mb-5 flex items-center gap-2 rounded-card bg-warning-soft px-4 py-3 text-sm font-medium text-warning ring-1 ring-warning-line"
         >
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
           Décision automatique désactivée temporairement
@@ -325,7 +313,7 @@ export default async function ClaimsPage({
           <a
             href={buildUrl({ status: undefined, risk: undefined, ml: undefined })}
             className={`px-3 py-1.5 rounded-control text-sm font-medium transition-colors ${
-              !activeFilter ? 'bg-brand text-on-brand' : 'text-body hover:bg-page'
+              !activeFilter ? 'bg-brand text-on-brand' : 'text-body hover:bg-page active:bg-line'
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             Toutes
@@ -336,7 +324,7 @@ export default async function ClaimsPage({
               key={s}
               href={buildUrl({ status: s, risk: undefined, ml: undefined })}
               className={`px-3 py-1.5 rounded-control text-sm font-medium transition-colors ${
-                params.status === s ? 'bg-brand text-on-brand' : 'text-body hover:bg-page'
+                params.status === s ? 'bg-brand text-on-brand' : 'text-body hover:bg-page active:bg-line'
               } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
             >
               {CLAIM_STATUS_LABELS[s]}
@@ -349,8 +337,8 @@ export default async function ClaimsPage({
             href={buildUrl({ risk: params.risk === 'high' ? undefined : 'high', status: undefined, ml: undefined })}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-sm font-medium transition-colors ${
               params.risk === 'high'
-                ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
-                : 'text-body hover:bg-page'
+                ? 'bg-error-soft text-error ring-1 ring-error-line'
+                : 'text-body hover:bg-page active:bg-line'
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
@@ -361,8 +349,8 @@ export default async function ClaimsPage({
             href={buildUrl({ ml: params.ml === 'true' ? undefined : 'true', status: undefined, risk: undefined })}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-sm font-medium transition-colors ${
               params.ml === 'true'
-                ? 'bg-purple-50 text-purple-700 ring-1 ring-purple-200'
-                : 'text-body hover:bg-page'
+                ? 'bg-brand-soft text-brand-ink ring-1 ring-brand/25'
+                : 'text-body hover:bg-page active:bg-line'
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             <Cpu className="w-3.5 h-3.5" />
@@ -437,7 +425,7 @@ export default async function ClaimsPage({
                   : null
 
                 return (
-                  <tr key={claim.id} className="align-top transition-colors hover:bg-page">
+                  <tr key={claim.id} className="align-top transition-colors hover:bg-page active:bg-line">
 
                     {isAdmin && (
                       <td className="px-4 py-4">
@@ -447,7 +435,7 @@ export default async function ClaimsPage({
                             <p className="mt-0.5 font-mono text-[11px] text-faint">{vendorKey.name}</p>
                           </>
                         ) : (
-                          <span className="text-[12px] text-faint">—</span>
+                          <span className="text-[12px] text-faint">Non calculé</span>
                         )}
                       </td>
                     )}
@@ -482,7 +470,7 @@ export default async function ClaimsPage({
                     {/* Produit */}
                     <td className="px-4 py-4">
                       <p className="max-w-44 truncate text-[13px] text-ink" title={productName ?? undefined}>
-                        {productName ?? '—'}
+                        {productName ?? 'Non précisé'}
                       </p>
                       <p className="mt-0.5 text-[12px] text-body">{formatClaimType(claim.type)}</p>
                       {productPrice != null ? (
@@ -506,11 +494,11 @@ export default async function ClaimsPage({
                               ? <><Edit2 className="size-3 shrink-0" aria-hidden /> Modifiée</>
                               : <><Cpu className="size-3 shrink-0" aria-hidden /> Automatique</>}
                             {confidence !== null && (
-                              <span className="tabular-nums"> · {confidence} %</span>
+                              <span className="tabular-nums">({confidence} %)</span>
                             )}
                           </p>
                           {refundEligible && (
-                            <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                            <p className="mt-1 text-[11px] font-medium text-success">
                               Remboursement possible
                             </p>
                           )}
@@ -525,14 +513,14 @@ export default async function ClaimsPage({
                       {band ? (
                         <>
                           <span className={`text-[12px] font-semibold tabular-nums ${band.text}`}>
-                            {Math.round(fraudScore!)} · {band.label}
+                            {Math.round(fraudScore!)} <span className="font-medium">{band.label}</span>
                           </span>
                           {fraudScore !== null && fraudScore > 70 && (
                             <p className="mt-0.5 text-[11px] text-risk-high">Contrôle conseillé</p>
                           )}
                         </>
                       ) : (
-                        <span className="text-[12px] text-faint">—</span>
+                        <span className="text-[12px] text-faint">Non calculé</span>
                       )}
                     </td>
 

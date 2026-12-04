@@ -3,3 +3,7 @@ before/
 before.json
 before.txt
 compare.html
+before-dashboard/
+shots-dashboard/
+compare-dashboard.html
+shots-auth/

@@ -1,8 +1,9 @@
 // lib/email-layout.ts — Flowmerce
 //
-// Mise en page commune des emails, alignée sur l'UI du site (app/globals.css) :
-// fond « page », carte blanche à 16 px, accent indigo unique, sur-titre en
-// capitales espacées comme l'écran de connexion, police Plus Jakarta Sans.
+// Mise en page commune des emails, alignée sur le site public (app/tokens.css) :
+// fond « paper-2 », carte blanche, un seul accent (le bleu du logo), titres en
+// Plus Jakarta Sans 800. Ni sur-titre en capitales, ni flèche collée au
+// bouton : mêmes règles que les pages.
 //
 // Contraintes des clients mail :
 //   - tout en tables et styles inline (Gmail retire les <style> partiels,
@@ -15,18 +16,19 @@
 
 import { escapeHtml } from '@/lib/email'
 
-/** Jetons de app/globals.css, recopiés : un email ne lit pas de variables CSS. */
+/**
+ * Jetons de app/tokens.css, convertis d'OKLCH en hex : un email ne lit pas de
+ * variables CSS et plusieurs clients ignorent oklch().
+ */
 export const EMAIL_COLORS = {
-  page:      '#f7f8fc',
-  surface:   '#ffffff',
-  deep:      '#16265c',
-  ink:       '#0f1a3d',
-  body:      '#545f7a',
-  faint:     '#6b7593',
-  line:      '#e5e8f3',
-  brand:     '#4f46e5',
-  brandInk:  '#4338ca',
-  brandSoft: '#eef0fe',
+  page:    '#eff2f9', // paper-2
+  surface: '#ffffff',
+  quote:   '#f9fafd', // paper
+  ink:     '#0f1a3d',
+  body:    '#454d61', // ink-2
+  muted:   '#5c6375',
+  rule:    '#dbe0e9',
+  accent:  '#355edd', // le bleu du logo, 5,3:1 sur blanc
 } as const
 
 const C = EMAIL_COLORS
@@ -34,8 +36,13 @@ const C = EMAIL_COLORS
 const FONT =
   "'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
-/** Les images d'email doivent être publiques : localhost ne marcherait pas. */
-export const EMAIL_ASSET_BASE_URL = process.env.APP_URL || 'https://www.flowmerce-dz.com'
+/**
+ * URL publique du site, pour les images et les liens des emails : le
+ * destinataire ouvre l'email ailleurs que sur la machine qui l'envoie,
+ * localhost ne marcherait pas. Production par défaut, `APP_URL` pour une
+ * autre cible.
+ */
+export const EMAIL_BASE_URL = (process.env.APP_URL || 'https://www.flowmerce-dz.com').replace(/\/$/, '')
 
 export interface EmailDetail {
   label: string
@@ -49,12 +56,15 @@ export interface EmailLayoutInput {
   title:     string
   /** Aperçu affiché après l'objet dans la boîte de réception, texte brut. */
   preheader: string
-  /** Petit libellé au-dessus du titre, texte brut. */
-  eyebrow:   string
   /** Titre de la carte, texte brut. */
   heading:   string
   /** Corps : HTML déjà échappé par l'appelant. */
   intro:     string
+  /**
+   * Message écrit par quelqu'un d'autre (formulaire de contact), cité tel quel :
+   * texte brut, échappé ici, retours à la ligne conservés.
+   */
+  message?:  { from: string; text: string }
   details?:  EmailDetail[]
   cta?:      { label: string; url: string }
   /** Encadré d'information sous le bouton : HTML déjà échappé. */
@@ -65,42 +75,57 @@ export interface EmailLayoutInput {
 
 function button(label: string, url: string): string {
   const href = escapeHtml(url)
+  // Le lien de secours n'a de sens que pour une page web : un mailto: recopié
+  // dans un navigateur ne mène nulle part.
+  const fallback = /^https?:/.test(url)
+    ? `
+<p style="margin:14px 0 0;font-size:13px;line-height:1.6;color:${C.muted};">
+  Le bouton ne fonctionne pas&nbsp;? Copiez ce lien dans votre navigateur&nbsp;:<br>
+  <a href="${href}" style="color:${C.accent};word-break:break-all;">${href}</a>
+</p>`
+    : ''
   // Bouton « bulletproof » : la cellule porte la couleur, Outlook compris.
   return `
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0;">
   <tr>
-    <td align="center" bgcolor="${C.brand}" style="border-radius:10px;background:${C.brand};">
+    <td align="center" bgcolor="${C.accent}" style="border-radius:8px;background:${C.accent};">
       <a href="${href}" target="_blank"
-         style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:15px;font-weight:700;line-height:1;color:#ffffff;text-decoration:none;border-radius:10px;">
-        ${escapeHtml(label)}&nbsp;&rarr;
+         style="display:inline-block;padding:14px 24px;font-family:${FONT};font-size:15px;font-weight:700;line-height:1;color:#ffffff;text-decoration:none;border-radius:8px;">
+        ${escapeHtml(label)}
       </a>
     </td>
   </tr>
-</table>
-<p style="margin:14px 0 0;font-size:12px;line-height:1.6;color:${C.faint};">
-  Le bouton ne fonctionne pas&nbsp;? Copiez ce lien dans votre navigateur&nbsp;:<br>
-  <a href="${href}" style="color:${C.brandInk};word-break:break-all;">${href}</a>
-</p>`
+</table>${fallback}`
+}
+
+function quotedMessage(m: { from: string; text: string }): string {
+  return `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+  <tr><td style="background:${C.quote};border:1px solid ${C.rule};border-left:3px solid ${C.accent};border-radius:8px;padding:20px 22px;">
+    <p style="margin:0 0 10px;font-size:13px;line-height:1.4;font-weight:600;color:${C.muted};">${escapeHtml(m.from)} a écrit&nbsp;:</p>
+    <div style="margin:0;font-size:15px;line-height:1.65;color:${C.ink};white-space:pre-wrap;word-break:break-word;">${escapeHtml(m.text)}</div>
+  </td></tr>
+</table>`
 }
 
 function detailsTable(rows: EmailDetail[]): string {
   const cells = rows
     .map((r, i) => {
-      const border = i < rows.length - 1 ? `border-bottom:1px solid ${C.line};` : ''
+      const border = i < rows.length - 1 ? `border-bottom:1px solid ${C.rule};` : ''
       const value = r.href
-        ? `<a href="${escapeHtml(r.href)}" style="color:${C.brandInk};text-decoration:none;">${escapeHtml(r.value)}</a>`
+        ? `<a href="${escapeHtml(r.href)}" style="color:${C.accent};text-decoration:none;">${escapeHtml(r.value)}</a>`
         : escapeHtml(r.value)
       return `
   <tr>
-    <td style="padding:12px 16px;${border}font-size:13px;line-height:20px;color:${C.faint};width:38%;vertical-align:top;">${escapeHtml(r.label)}</td>
-    <td style="padding:12px 16px;${border}font-size:14px;line-height:20px;font-weight:600;color:${C.ink};vertical-align:top;">${value}</td>
+    <td style="padding:12px 16px;${border}font-size:13px;line-height:20px;color:${C.muted};width:34%;vertical-align:top;">${escapeHtml(r.label)}</td>
+    <td style="padding:12px 16px;${border}font-size:14px;line-height:20px;font-weight:600;color:${C.ink};vertical-align:top;word-break:break-word;">${value}</td>
   </tr>`
     })
     .join('')
 
   return `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-       style="border:1px solid ${C.line};border-radius:12px;border-collapse:separate;margin:0 0 28px;background:${C.surface};">
+       style="border:1px solid ${C.rule};border-radius:8px;border-collapse:separate;margin:0 0 28px;background:${C.surface};">
   ${cells}
 </table>`
 }
@@ -117,6 +142,9 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
   <meta name="supported-color-schemes" content="light">
   <title>${escapeHtml(p.title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    @media (max-width: 480px) { .fm-card { padding: 28px 22px 26px !important; } }
+  </style>
 </head>
 <body style="margin:0;padding:0;background:${C.page};font-family:${FONT};-webkit-font-smoothing:antialiased;">
 
@@ -135,7 +163,7 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
       <tr>
         <td style="vertical-align:middle;">
-          <img src="${EMAIL_ASSET_BASE_URL}/logo-mark.png" alt="" width="36" height="36"
+          <img src="${EMAIL_BASE_URL}/logo-mark.png" alt="" width="36" height="36"
                style="display:block;border:0;border-radius:10px;" />
         </td>
         <td style="vertical-align:middle;padding-left:10px;font-family:${FONT};font-size:19px;font-weight:800;letter-spacing:-0.4px;color:${C.ink};">
@@ -146,14 +174,11 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
   </td></tr>
 
   <!-- Carte -->
-  <tr><td style="background:${C.surface};border:1px solid ${C.line};border-radius:16px;">
+  <tr><td style="background:${C.surface};border:1px solid ${C.rule};border-radius:12px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr><td style="padding:40px 40px 36px;font-family:${FONT};">
+      <tr><td class="fm-card" style="padding:40px 40px 36px;font-family:${FONT};">
 
-        <p style="margin:0 0 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.18em;color:${C.brandInk};">
-          ${escapeHtml(p.eyebrow)}
-        </p>
-        <h1 style="margin:0 0 20px;font-size:26px;font-weight:800;line-height:1.25;letter-spacing:-0.5px;color:${C.ink};">
+        <h1 style="margin:0 0 16px;font-size:26px;font-weight:800;line-height:1.2;letter-spacing:-0.6px;color:${C.ink};">
           ${escapeHtml(p.heading)}
         </h1>
 
@@ -161,13 +186,14 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
           ${p.intro}
         </div>
 
+        ${p.message ? quotedMessage(p.message) : ''}
         ${p.details?.length ? detailsTable(p.details) : ''}
         ${p.cta ? button(p.cta.label, p.cta.url) : ''}
 
         ${
           p.notice
             ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;">
-          <tr><td style="background:${C.brandSoft};border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.6;color:${C.brandInk};">
+          <tr><td style="background:${C.page};border-radius:8px;padding:14px 16px;font-size:14px;line-height:1.6;color:${C.body};">
             ${p.notice}
           </td></tr>
         </table>`
@@ -176,7 +202,7 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
 
         ${
           p.footnote
-            ? `<p style="margin:28px 0 0;padding-top:20px;border-top:1px solid ${C.line};font-size:13px;line-height:1.6;color:${C.faint};">
+            ? `<p style="margin:28px 0 0;padding-top:20px;border-top:1px solid ${C.rule};font-size:13px;line-height:1.6;color:${C.muted};">
           ${p.footnote}
         </p>`
             : ''
@@ -186,10 +212,10 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
   </td></tr>
 
   <!-- Pied -->
-  <tr><td style="padding:24px 4px 0;font-family:${FONT};font-size:12px;line-height:1.7;color:${C.faint};">
-    <strong style="color:${C.body};">Flowmerce</strong> &middot; Conçu pour le commerce algérien<br>
+  <tr><td style="padding:24px 4px 0;font-family:${FONT};font-size:13px;line-height:1.7;color:${C.muted};">
+    <strong style="color:${C.body};">Flowmerce</strong>, conçu pour le commerce algérien.<br>
     Une question&nbsp;? Écrivez-nous à
-    <a href="mailto:contact@flowmerce-dz.com" style="color:${C.brandInk};text-decoration:none;">contact@flowmerce-dz.com</a><br>
+    <a href="mailto:contact@flowmerce-dz.com" style="color:${C.accent};text-decoration:none;">contact@flowmerce-dz.com</a><br>
     &copy; ${year} Flowmerce
   </td></tr>
 

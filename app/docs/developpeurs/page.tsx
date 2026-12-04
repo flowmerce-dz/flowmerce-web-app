@@ -1,13 +1,15 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/seo'
 import { SiteHeader } from '@/components/layout/SiteHeader'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DeveloperDocs } from '@/components/docs/DeveloperDocs'
 
-export const metadata: Metadata = {
-  title: 'Documentation développeur | Flowmerce',
+export const metadata: Metadata = pageMetadata({
+  title: "Documentation développeur",
   description:
     "Référence technique Flowmerce : authentification par clé API, endpoints de retour, formats de réponse et codes d'erreur.",
-}
+  path: "/docs/developpeurs",
+})
 
 // Coquille serveur. Le contenu reste un Client Component (onglets de scénario
 // et sélecteur de langage), mais l'en-tête a besoin de `auth()` côté serveur :

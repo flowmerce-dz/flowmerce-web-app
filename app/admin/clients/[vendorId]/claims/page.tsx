@@ -60,25 +60,25 @@ export default async function AdminVendorClaimsPage({
   });
 
   return (
-    <div className="min-h-screen bg-gray-50/60">
+    <div className="min-h-screen bg-paper-2">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
         <Link
           href={`/admin/clients/${vendor.id}`}
-          className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-700 transition-colors group"
+          className="inline-flex items-center gap-1.5 rounded text-sm text-muted hover:text-ink-2 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+          <ArrowLeft aria-hidden className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform motion-reduce:transition-none" />
           Retour à {vendor.companyName}
         </Link>
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-paper rounded-2xl border border-rule shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-rule flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-sm font-semibold text-gray-900">
+              <h1 className="text-sm font-semibold text-ink">
                 Toutes les réclamations
               </h1>
-              <p className="text-xs text-gray-400 mt-0.5">{vendor.companyName}</p>
+              <p className="text-xs text-muted mt-0.5">{vendor.companyName}</p>
             </div>
-            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full tabular-nums">
+            <span className="text-xs text-muted bg-paper-3 px-2 py-0.5 rounded-full tabular-nums">
               {total} au total
             </span>
           </div>

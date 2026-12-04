@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
@@ -15,11 +16,12 @@ import {
   UserPlus,
 } from "lucide-react";
 
-export const metadata: Metadata = {
-  title: "Documentation marchand | Flowmerce",
+export const metadata: Metadata = pageMetadata({
+  title: "Documentation marchand",
   description:
     "Mettre Flowmerce en place sans développeur : compte, politique de retour, mode de validation, seuil de fraude et traitement des réclamations.",
-};
+  path: "/docs",
+});
 
 const STROKE = 1.75;
 
@@ -208,7 +210,7 @@ export default function DocsMerchantPage() {
                               </span>{" "}
                               {s.title}
                             </h3>
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+                            <span className="text-[12px] text-faint">
                               {s.time}
                             </span>
                           </div>
@@ -269,24 +271,24 @@ export default function DocsMerchantPage() {
           </section>
 
           {/* CTA */}
-          <section className="rounded-block bg-deep px-6 py-12 text-center">
-            <h2 className="text-2xl font-extrabold tracking-[-0.02em] text-white mb-3">
+          <section className="rounded-block bg-ink px-6 py-12 text-center">
+            <h2 className="text-2xl font-extrabold tracking-[-0.02em] text-paper mb-3">
               Prêt à configurer votre boutique ?
             </h2>
-            <p className="text-[14px] text-white/70 leading-relaxed max-w-md mx-auto mb-7">
+            <p className="text-[14px] text-on-ink leading-relaxed max-w-md mx-auto mb-7">
               La politique de retour et le mode de validation se règlent en quelques
               minutes, avant même d’avoir branché quoi que ce soit.
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <Link
                 href="/liste-attente"
-                className={`inline-flex items-center justify-center rounded-control bg-white px-5 py-3 text-sm font-semibold text-deep transition-[background-color,transform] hover:bg-white/90 active:translate-y-px ${FOCUS}`}
+                className={`inline-flex items-center justify-center rounded-control bg-paper px-5 py-3 text-sm font-semibold text-ink transition-[background-color,transform] hover:bg-paper-3 active:translate-y-px ${FOCUS}`}
               >
                 Rejoindre la liste d’attente
               </Link>
               <Link
                 href="/docs/developpeurs"
-                className={`inline-flex items-center justify-center rounded-control border border-white/30 px-5 py-3 text-sm font-semibold text-white transition-[background-color,transform] hover:bg-white/10 active:translate-y-px ${FOCUS}`}
+                className={`inline-flex items-center justify-center rounded-control border border-rule-on-ink px-5 py-3 text-sm font-semibold text-paper transition-[background-color,transform] hover:bg-paper/10 active:translate-y-px ${FOCUS}`}
               >
                 Documentation technique
               </Link>

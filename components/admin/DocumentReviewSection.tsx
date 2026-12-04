@@ -106,16 +106,16 @@ export function DocumentReviewSection({
       {/* En-tête section */}
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-            <FileText size={13} className="text-gray-400" />
+          <p className="text-sm font-semibold text-ink flex items-center gap-2">
+            <FileText size={13} className="text-muted" />
             Révision des documents
           </p>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-muted mt-0.5">
             {accepted} accepté{accepted !== 1 ? "s" : ""}, {rejected} refusé{rejected !== 1 ? "s" : ""}, {pending} en attente
           </p>
         </div>
         {allRequestedAccepted && vendorStatus !== "APPROVED" && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-green-50 text-green-700 border border-green-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-success/8 text-success border border-success/25">
             <CheckCircle2 size={11} />
             Prêt pour approbation
           </span>
@@ -124,14 +124,14 @@ export function DocumentReviewSection({
 
       {/* Bannière approbation automatique */}
       {autoApprovedMsg && (
-        <div className="flex items-start gap-2 px-4 py-3 rounded-lg bg-green-50 border border-green-200 text-xs text-green-700 font-medium">
+        <div className="flex items-start gap-2 px-4 py-3 rounded-lg bg-success/8 border border-success/25 text-xs text-success font-medium">
           <CheckCircle2 size={13} className="shrink-0 mt-0.5" />
-          Tous les documents ont été acceptés — le compte vendeur a été automatiquement approuvé.
+          Tous les documents ont été acceptés : le compte vendeur a été approuvé automatiquement.
         </div>
       )}
 
       {documents.length === 0 ? (
-        <p className="text-xs text-gray-400 py-4 text-center">
+        <p className="text-xs text-muted py-4 text-center">
           Aucun document soumis pour le moment.
         </p>
       ) : (
@@ -140,7 +140,7 @@ export function DocumentReviewSection({
           {/* Documents demandés */}
           {requestedDocuments.length > 0 && (
             <>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <p className="text-xs font-semibold text-muted">
                 Documents demandés ({requestedDocs.length}/{requestedDocuments.length} soumis)
               </p>
 
@@ -149,18 +149,18 @@ export function DocumentReviewSection({
                 return (
                   <div
                     key={type}
-                    className="flex items-center gap-3 px-4 py-3 rounded-lg border border-dashed border-gray-200 bg-white"
+                    className="flex items-center gap-3 px-4 py-3 rounded-lg border border-dashed border-rule bg-paper"
                   >
-                    <div className="w-7 h-7 rounded-md bg-gray-100 flex items-center justify-center shrink-0">
-                      <TypeIcon size={13} className="text-gray-400" />
+                    <div className="w-7 h-7 rounded-md bg-paper-3 flex items-center justify-center shrink-0">
+                      <TypeIcon size={13} className="text-muted" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-gray-700">
+                      <p className="text-xs font-medium text-ink-2">
                         {DOCUMENT_TYPE_LABELS[type] ?? type}
                       </p>
-                      <p className="text-xs text-gray-400 mt-0.5">En attente de soumission</p>
+                      <p className="text-xs text-muted mt-0.5">En attente de soumission</p>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-gray-50 text-gray-500 border border-gray-200">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-paper-2 text-muted border border-rule">
                       <Clock size={10} />
                       Non soumis
                     </span>
@@ -188,7 +188,7 @@ export function DocumentReviewSection({
           {/* Documents additionnels */}
           {extraDocs.length > 0 && (
             <>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mt-2">
+              <p className="text-xs font-semibold text-muted mt-2">
                 Documents additionnels
               </p>
               {extraDocs.map((doc) => (
@@ -241,25 +241,25 @@ function DocumentCard({
   const TypeIcon = DOCUMENT_TYPE_ICONS[doc.type] ?? Paperclip;
 
   const statusConfig = {
-    PENDING:  { label: "En attente", Icon: Clock,         classes: "bg-amber-50 text-amber-700 border-amber-200",  card: "border-gray-200 bg-white"   },
-    ACCEPTED: { label: "Accepté",    Icon: CheckCircle2,  classes: "bg-green-50 text-green-700 border-green-200",  card: "border-green-200 bg-green-50/30" },
-    REJECTED: { label: "Refusé",     Icon: XCircle,       classes: "bg-red-50 text-red-700 border-red-200",        card: "border-red-200 bg-red-50/30"     },
+    PENDING:  { label: "En attente", Icon: Clock,         classes: "bg-warning/8 text-warning border-warning/25",  card: "border-rule bg-paper"   },
+    ACCEPTED: { label: "Accepté",    Icon: CheckCircle2,  classes: "bg-success/8 text-success border-success/25",  card: "border-success/25 bg-success/8" },
+    REJECTED: { label: "Refusé",     Icon: XCircle,       classes: "bg-error/8 text-error border-error/25",        card: "border-error/25 bg-error/8"     },
   }[doc.status];
 
   return (
     <div className={`rounded-lg border px-4 py-3 ${statusConfig.card}`}>
       <div className="flex items-start gap-3">
-        <div className="w-7 h-7 rounded-md bg-white border border-gray-200 flex items-center justify-center shrink-0 mt-0.5">
-          <TypeIcon size={13} className="text-gray-500" />
+        <div className="w-7 h-7 rounded-md bg-paper border border-rule flex items-center justify-center shrink-0 mt-0.5">
+          <TypeIcon size={13} className="text-muted" />
         </div>
 
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-gray-800">
+              <p className="text-xs font-semibold text-ink">
                 {DOCUMENT_TYPE_LABELS[doc.type] ?? doc.type}
               </p>
-              <p className="text-xs text-gray-400 mt-0.5 truncate max-w-xs">{doc.name}</p>
+              <p className="text-xs text-muted mt-0.5 truncate max-w-xs">{doc.name}</p>
             </div>
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border shrink-0 ${statusConfig.classes}`}>
               <statusConfig.Icon size={10} />
@@ -268,7 +268,7 @@ function DocumentCard({
           </div>
 
           {doc.status === "REJECTED" && doc.rejectionReason && (
-            <p className="text-xs text-red-600 mt-2 bg-red-50 border border-red-100 rounded px-2.5 py-1.5">
+            <p className="text-xs text-error mt-2 bg-error/8 border border-error/25 rounded px-2.5 py-1.5">
               <span className="font-semibold">Motif : </span>{doc.rejectionReason}
             </p>
           )}
@@ -281,17 +281,17 @@ function DocumentCard({
                 value={rejectReason}
                 onChange={(e) => onReasonChange(e.target.value)}
                 placeholder="Motif du refus (optionnel)"
-                className="w-full border border-red-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-red-300 bg-white"
+                className="w-full border border-error/25 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-error/25 bg-paper"
                 autoFocus
               />
               <div className="flex gap-2 mt-2">
                 <button
                   onClick={onConfirmReject}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-1 bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-700 disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1 bg-error text-paper px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-error-hover disabled:opacity-50 transition-colors"
                 >
                   {isLoading ? (
-                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-3 h-3 border-2 border-paper border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
                   ) : (
                     <X size={11} />
                   )}
@@ -299,7 +299,7 @@ function DocumentCard({
                 </button>
                 <button
                   onClick={onCancelReject}
-                  className="text-xs text-gray-500 hover:text-gray-700 px-3 py-1.5 transition-colors"
+                  className="text-xs text-muted hover:text-ink-2 px-3 py-1.5 transition-colors"
                 >
                   Annuler
                 </button>
@@ -314,7 +314,7 @@ function DocumentCard({
                 href={`/api/vendors/documents/view?id=${doc.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent-hover transition-colors"
               >
                 <Eye size={11} />
                 Voir le fichier
@@ -324,10 +324,10 @@ function DocumentCard({
                 <button
                   onClick={onAccept}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-1 bg-green-600 text-white px-2.5 py-1 rounded text-xs font-semibold hover:bg-green-700 disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1 bg-success text-paper px-2.5 py-1 rounded text-xs font-semibold hover:bg-success-hover disabled:opacity-50 transition-colors"
                 >
                   {isLoading ? (
-                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-3 h-3 border-2 border-paper border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
                   ) : (
                     <Check size={11} />
                   )}
@@ -339,7 +339,7 @@ function DocumentCard({
                 <button
                   onClick={onStartReject}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-1 bg-red-50 text-red-700 px-2.5 py-1 rounded text-xs font-semibold hover:bg-red-100 disabled:opacity-50 transition-colors border border-red-200"
+                  className="inline-flex items-center gap-1 bg-error/8 text-error px-2.5 py-1 rounded text-xs font-semibold hover:bg-error/15 disabled:opacity-50 transition-colors border border-error/25"
                 >
                   <X size={11} />
                   Refuser
@@ -350,7 +350,7 @@ function DocumentCard({
                 <button
                   onClick={onStartReject}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 transition-colors"
+                  className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink-2 transition-colors"
                 >
                   <RotateCcw size={11} />
                   Revoir

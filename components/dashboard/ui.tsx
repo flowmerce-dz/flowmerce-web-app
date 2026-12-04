@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
  * mise en page) ne s'appliquent pas ici. Ce qui s'applique, et que ce fichier
  * fait respecter mécaniquement :
  *
- *   · Verrou de couleur   — un seul accent, l'indigo de marque. Les autres
+ *   · Verrou de couleur   — un seul accent, le bleu du logo. Les autres
  *                           couleurs ne sortent que d'une échelle sémantique
  *                           fermée : statut de réclamation et niveau de risque.
  *   · Verrou de forme     — contrôles 10px, cartes 16px, pastilles pleines.
@@ -93,9 +93,9 @@ type Tone = "neutral" | "brand" | "positive" | "warning" | "danger";
 const TONE_TEXT: Record<Tone, string> = {
   neutral: "text-ink",
   brand: "text-brand-ink",
-  positive: "text-green-700",
-  warning: "text-amber-700",
-  danger: "text-red-700",
+  positive: "text-success",
+  warning: "text-warning",
+  danger: "text-error",
 };
 
 export function StatTile({
@@ -103,20 +103,17 @@ export function StatTile({
   value,
   tone = "neutral",
   hint,
-  icon: Icon,
 }: {
   label: string;
   value: React.ReactNode;
   tone?: Tone;
   hint?: string;
+  /** Accepté pour compatibilité ; l'icône décorative n'est plus rendue. */
   icon?: LucideIcon;
 }) {
   return (
     <div className="rounded-card border border-line bg-surface p-5">
-      <div className="flex items-center gap-1.5">
-        {Icon && <Icon size={13} strokeWidth={1.75} className="text-faint" aria-hidden />}
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-faint">{label}</p>
-      </div>
+      <p className="text-[12px] font-medium text-body">{label}</p>
       <p className={`mt-2.5 text-[22px] font-bold leading-none tabular-nums ${TONE_TEXT[tone]}`}>{value}</p>
       {hint && <p className="mt-2 text-[12px] text-body">{hint}</p>}
     </div>
@@ -126,10 +123,10 @@ export function StatTile({
 // ── Échelles sémantiques verrouillées ────────────────────────────────────────
 
 const CLAIM_STATUS_TONE: Record<string, string> = {
-  PENDING: "bg-amber-50 text-amber-800",
-  APPROVED: "bg-green-50 text-green-800",
-  REJECTED: "bg-red-50 text-red-800",
-  IN_PROGRESS: "bg-blue-50 text-blue-800",
+  PENDING: "bg-warning-soft text-warning",
+  APPROVED: "bg-success-soft text-success",
+  REJECTED: "bg-error-soft text-error",
+  IN_PROGRESS: "bg-brand-soft text-brand-ink",
 };
 
 export function StatusBadge({ status, label }: { status: string; label: string }) {
@@ -159,10 +156,10 @@ export function riskBand(score: number | null) {
 
 export function RiskBadge({ score }: { score: number | null }) {
   const band = riskBand(score);
-  if (!band) return <span className="text-[12px] text-faint">—</span>;
+  if (!band) return <span className="text-[12px] text-faint">Non calculé</span>;
   return (
     <span className={`text-[12px] font-semibold tabular-nums ${band.text}`}>
-      {score} · {band.label}
+      {score} <span className="font-medium">{band.label}</span>
     </span>
   );
 }
@@ -171,8 +168,8 @@ export function RiskBadge({ score }: { score: number | null }) {
 
 const NOTICE_TONE: Record<"info" | "warning" | "danger", string> = {
   info: "bg-brand-soft text-ink",
-  warning: "bg-amber-50 text-amber-900",
-  danger: "bg-red-50 text-red-900",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-error-soft text-error",
 };
 
 export function Notice({
@@ -233,7 +230,7 @@ export function EmptyState({
 
 /** Squelette de chargement, calé sur la forme du contenu attendu. */
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-control bg-page ${className}`} />;
+  return <div className={`animate-pulse motion-reduce:animate-none rounded-control bg-page ${className}`} />;
 }
 
 // ── Pagination ───────────────────────────────────────────────────────────────
@@ -384,7 +381,7 @@ export function Pagination({
                   className={`inline-flex min-w-8 justify-center rounded-control px-2 py-1.5 text-[12px] font-semibold tabular-nums transition-colors ${FOCUS} ${
                     p === page
                       ? "bg-brand text-on-brand"
-                      : "text-body hover:bg-page hover:text-ink"
+                      : "text-body hover:bg-page active:bg-line hover:text-ink"
                   }`}
                 >
                   {p}
@@ -432,19 +429,14 @@ export function NavCard({
   return (
     <Link
       href={href}
-      className={`group flex items-center gap-3.5 rounded-card border border-line bg-surface p-5 transition-colors hover:border-brand/40 ${FOCUS}`}
+      className={`group flex items-center gap-3.5 rounded-card border border-line bg-surface p-5 transition-colors hover:border-brand/40 active:bg-page ${FOCUS}`}
     >
-      <span
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand-ink"
-      >
-        <Icon size={16} strokeWidth={1.75} />
-      </span>
+      <Icon size={18} strokeWidth={1.75} aria-hidden className="shrink-0 text-brand-ink" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="text-[13px] font-semibold text-ink">{title}</span>
           {badge !== undefined && badge > 0 && (
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold tabular-nums text-white">
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-warning-fill px-1.5 text-[11px] font-bold tabular-nums text-on-brand">
               {badge}
             </span>
           )}

@@ -5,8 +5,8 @@
 // Part de chaque produit dans les retours : les produits les plus retournés,
 // puis « Autres produits ».
 //
-// Couleurs : le tableau de bord n'a qu'un accent (l'indigo de marque, cf.
-// components/dashboard/ui.tsx). Les parts sont donc des nuances d'indigo, du
+// Couleurs : le tableau de bord n'a qu'un accent (le bleu du logo, cf.
+// components/dashboard/ui.tsx). Les parts sont donc des nuances de ce bleu, du
 // plus foncé (le plus retourné) au plus clair, validées comme rampe ordinale
 // (luminosité monotone, écarts visibles, extrémité claire ≥ 2:1 sur le blanc).
 // « Autres » est un gris neutre. Une nuance seule ne suffit pas à identifier
@@ -14,8 +14,9 @@
 
 import { useState } from 'react'
 
-export const RANK_COLORS = ['#312e81', '#4f46e5', '#818cf8', '#9fa8fa'] as const
-export const OTHER_COLOR = '#c3c9d8'
+// Rampe du bleu de marque, du plus retourné au moins retourné (jetons de globals.css).
+export const RANK_COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)'] as const
+export const OTHER_COLOR = 'var(--color-chart-other)'
 
 export function segmentColor(rank: number | null): string {
   return rank !== null && rank <= RANK_COLORS.length ? RANK_COLORS[rank - 1] : OTHER_COLOR
@@ -95,7 +96,7 @@ export function ReturnsDonut({
               cy={CENTER}
               r={OUTER - THICKNESS / 2}
               fill="none"
-              stroke={segmentColor(arcs[0].rank)}
+              style={{ stroke: segmentColor(arcs[0].rank) }}
               strokeWidth={THICKNESS}
               onMouseEnter={() => setActive(arcs[0].key)}
             />
@@ -104,9 +105,8 @@ export function ReturnsDonut({
               <path
                 key={a.key}
                 d={arcPath(a.start, a.end)}
-                fill={segmentColor(a.rank)}
+                style={{ fill: segmentColor(a.rank), stroke: 'var(--color-surface)' }}
                 // Liseré de la couleur du fond : sépare deux parts voisines.
-                stroke="#ffffff"
                 strokeWidth={2}
                 strokeLinejoin="round"
                 opacity={active && active !== a.key ? 0.35 : 1}

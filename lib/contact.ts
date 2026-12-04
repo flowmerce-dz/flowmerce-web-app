@@ -8,7 +8,7 @@
 
 export const CONTACT = {
   whatsapp: "+213 6 70 66 87 90",
-  email: "contact@flowmerce.com",
+  email: "contact@flowmerce-dz.com",
 };
 
 /**
@@ -29,6 +29,7 @@ export const whatsappUrl: string | null = (() => {
  * inexistante.
  */
 export const SOCIALS: { name: string; url: string }[] = [
+  { name: "LinkedIn", url: "https://www.linkedin.com/company/flowmerce-dz/" },
   { name: "Instagram", url: "" }, // ex. "https://instagram.com/flowmerce"
   { name: "Facebook", url: "" }, // ex. "https://facebook.com/flowmerce"
   { name: "TikTok", url: "" }, // ex. "https://tiktok.com/@flowmerce"

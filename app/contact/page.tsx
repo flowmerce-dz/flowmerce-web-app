@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { ContactForm } from "@/components/contact/ContactForm";
@@ -6,11 +7,12 @@ import { SiteFooter } from "@/components/layout/SiteFooter";
 import { CONTACT, whatsappUrl } from "@/lib/contact";
 import { Mail, MessageCircle } from "lucide-react";
 
-export const metadata: Metadata = {
-  title: "Contact | Flowmerce",
+export const metadata: Metadata = pageMetadata({
+  title: "Contact",
   description:
-    "Une question sur Flowmerce, le réseau anti-fraude ou l’intégration API ? Écrivez-nous.",
-};
+    "Une question sur Flowmerce, le réseau anti-fraude ou l’intégration API ? Écrivez-nous par formulaire, email ou WhatsApp : réponse sous un jour ouvré.",
+  path: "/contact",
+});
 
 const STROKE = 1.75;
 
