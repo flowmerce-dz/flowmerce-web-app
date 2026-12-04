@@ -471,15 +471,15 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
 
   // Bouton « Suivre sur Telegram » de l'écran de confirmation (formulaire
   // hébergé, ou formulaire de la boutique pour l'API) : lien à usage unique,
-  // limité à CETTE réclamation (voir lib/telegram/links.ts). Absent pour une
-  // demande refusée d'office, si Telegram n'est pas configuré ou si sa
-  // création échoue.
-  const telegramUrl = result.claim.policyRejected
-    ? null
-    : await createClaimLinkUrl(result.claim.id).catch((e) => {
-        log.error('return_submission.telegram_link_error', { err: e instanceof Error ? e.name : 'unknown' })
-        return null
-      })
+  // limité à CETTE réclamation (voir lib/telegram/links.ts). Toujours proposé,
+  // même quand la décision est déjà prise (refus d'office, décision
+  // automatique du modèle) : le client la reçoit en rejoignant le bot client.
+  // Absent seulement si le bot client n'est pas configuré ou si la création
+  // du lien échoue.
+  const telegramUrl = await createClaimLinkUrl(result.claim.id).catch((e) => {
+    log.error('return_submission.telegram_link_error', { err: e instanceof Error ? e.name : 'unknown' })
+    return null
+  })
 
   if (isMerchant) {
     return NextResponse.json(

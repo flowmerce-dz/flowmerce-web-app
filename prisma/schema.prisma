@@ -398,7 +398,7 @@ enum DecisionSource {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Telegram (@FlowmerceBot) et journal des notifications
+// Telegram (bot marchand + bot client) et journal des notifications
 // ─────────────────────────────────────────────────────────────
 // Un bot Telegram ne peut écrire qu'à une conversation qui l'a démarré : la
 // liaison passe par un lien t.me/<bot>?start=<jeton>, jeton créé ici pour une

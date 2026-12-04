@@ -31,7 +31,7 @@ export default async function NotificationsPage() {
   const vendor = session?.user?.id
     ? await prisma.vendor.findUnique({ where: { userId: session.user.id }, select: { id: true } })
     : null;
-  const configured = isTelegramConfigured();
+  const configured = isTelegramConfigured("vendor");
   const links = vendor && configured ? await listVendorLinks(vendor.id) : [];
   const now = Date.now();
 

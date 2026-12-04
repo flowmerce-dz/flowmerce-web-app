@@ -1,6 +1,12 @@
 // lib/services/notification.ts — Flowmerce
 //
-// Notification client lors d'une décision sur une réclamation.
+// Notifications client d'une réclamation :
+//   · décision immédiate (refus d'office, décision automatique du modèle) :
+//     la décision est envoyée tout de suite ;
+//   · sinon : « en cours de traitement » à la soumission (statut PENDING) ;
+//   · « en cours d'examen » quand le marchand passe la réclamation en cours
+//     (statut IN_PROGRESS) ;
+//   · la décision finale quand le vendeur (ou le modèle, en reprise) la prend.
 // Icônes SVG Lucide inline · Logo sans fond noir
 //
 // Envoi via le transport partagé de `lib/email.ts`.
@@ -19,11 +25,11 @@ import {
 } from '@/lib/whatsapp/claim-templates'
 import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
 import { logNotification } from '@/lib/services/notification-log'
-import { telegramNotifyCustomerDecision } from '@/lib/telegram/notify'
+import { telegramNotifyCustomerDecision, telegramNotifyCustomerStatus } from '@/lib/telegram/notify'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type NotificationStatus = 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
+type NotificationStatus = 'APPROVED' | 'REJECTED' | 'IN_PROGRESS' | 'PENDING'
 
 export interface NotificationPayload {
   /** Réclamation concernée : journal des notifications et envoi Telegram. */
@@ -99,20 +105,47 @@ const DECISION_CONFIG: Record<string, {
     bg:       '#f0fdf4',
     bodyText: 'Votre demande de retour a été examinée et <strong style="color:#16a34a">approuvée</strong>. Notre équipe vous contactera prochainement pour la suite du traitement.',
   },
-  IN_PROGRESS: {
+  // Soumission sans décision immédiate.
+  PENDING: {
     label:    'En cours de traitement',
     iconKey:  'clock',
     accent:   '#6366f1',
     bg:       '#eef2ff',
-    bodyText: "Votre demande est en cours de traitement par notre équipe. Nous vous tiendrons informé de l'avancement dès que possible.",
+    bodyText: "Votre demande de retour a bien été reçue et est en cours de traitement. Nous vous informerons dès qu'une décision sera prise.",
   },
+  // Le marchand a passé la réclamation « en cours ».
+  IN_PROGRESS: {
+    label:    "En cours d'examen",
+    iconKey:  'clock',
+    accent:   '#6366f1',
+    bg:       '#eef2ff',
+    bodyText: "La boutique examine actuellement votre demande de retour. Nous vous informerons dès qu'une décision sera prise.",
+  },
+}
+
+/** Changement de statut sans décision (PENDING, IN_PROGRESS). */
+function isStatusUpdate(p: NotificationPayload): boolean {
+  return p.status !== 'APPROVED' && p.status !== 'REJECTED'
+}
+
+/** Configuration affichée : le statut seul tant qu'aucune décision n'est rendue. */
+function configFor(p: NotificationPayload) {
+  const key = isStatusUpdate(p) ? p.status : (p.aiDecision ?? p.status)
+  return DECISION_CONFIG[key] ?? DECISION_CONFIG['IN_PROGRESS']
+}
+
+/** Type d'envoi dans le journal des notifications. */
+function notificationKind(p: NotificationPayload): 'CLAIM_RECEIVED' | 'DECISION' {
+  return isStatusUpdate(p) ? 'CLAIM_RECEIVED' : 'DECISION'
 }
 
 // ── Builder HTML ──────────────────────────────────────────────────────────────
 
 function buildEmailHtml(p: NotificationPayload): string {
-  const key = p.aiDecision ?? p.status
-  const cfg = DECISION_CONFIG[key] ?? DECISION_CONFIG['IN_PROGRESS']
+  const cfg          = configFor(p)
+  const statusUpdate = isStatusUpdate(p)
+  const heading      = statusUpdate ? 'Suivi de votre réclamation' : 'Décision sur votre réclamation'
+  const badgeLabel   = statusUpdate ? 'Statut' : 'Décision'
 
   // Valeurs dynamiques échappées avant insertion dans le HTML.
   const customerName = escapeHtml(p.customerName)
@@ -143,7 +176,7 @@ function buildEmailHtml(p: NotificationPayload): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <title>Décision sur votre retour</title>
+  <title>${heading}</title>
 </head>
 <body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 
@@ -175,7 +208,7 @@ function buildEmailHtml(p: NotificationPayload): string {
 
         <!-- Titre -->
         <p style="margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;font-weight:600;">
-          Décision sur votre réclamation
+          ${heading}
         </p>
         <p style="margin:0 0 28px;font-size:22px;font-weight:700;color:#0f172a;line-height:1.3;">
           Commande #${orderId}
@@ -190,7 +223,7 @@ function buildEmailHtml(p: NotificationPayload): string {
           style="background:${cfg.bg};border:1.5px solid ${cfg.accent}28;border-radius:12px;margin:0 0 24px;">
           <tr><td style="padding:24px;text-align:center;">
             ${decisionIcon}
-            <p style="margin:0 0 3px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;font-weight:600;">Décision</p>
+            <p style="margin:0 0 3px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;font-weight:600;">${badgeLabel}</p>
             <p style="margin:0;font-size:18px;font-weight:700;color:${cfg.accent};">${cfg.label}</p>
           </td></tr>
         </table>
@@ -243,10 +276,13 @@ function buildEmailHtml(p: NotificationPayload): string {
  * En cas d'échec, l'erreur est loguée par `sendEmail` puis relancée.
  */
 async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
-  const cfg     = DECISION_CONFIG[p.aiDecision ?? p.status] ?? DECISION_CONFIG['IN_PROGRESS']
-  const subject = p.aiDecision
-    ? `${cfg.label} — Commande #${p.orderId}`
+  const cfg     = configFor(p)
+  const subject =
+    p.status === 'PENDING'     ? `Votre demande de retour est en cours de traitement — Commande #${p.orderId}`
+    : p.status === 'IN_PROGRESS' ? `Votre demande de retour est en cours d'examen — Commande #${p.orderId}`
+    : p.aiDecision             ? `${cfg.label} — Commande #${p.orderId}`
     : `Mise à jour de votre retour — Commande #${p.orderId}`
+  const kind = notificationKind(p)
 
   try {
     await sendEmail({
@@ -256,11 +292,11 @@ async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
     })
   } catch (err) {
     await logNotification({
-      claimId: p.claimId, channel: 'EMAIL', kind: 'DECISION', recipient: 'CUSTOMER', ok: false, error: 'send_failed',
+      claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: false, error: 'send_failed',
     })
     throw err
   }
-  await logNotification({ claimId: p.claimId, channel: 'EMAIL', kind: 'DECISION', recipient: 'CUSTOMER', ok: true })
+  await logNotification({ claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: true })
 
   log.info('notification.email_sent', {
     decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
@@ -301,9 +337,22 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
 // ── Telegram ──────────────────────────────────────────────────────────────────
 // Seulement aux conversations reliées à cette réclamation depuis le
 // formulaire de retour (lib/telegram/links.ts). Ne dépend pas des autres canaux.
+// « En cours de traitement » (PENDING) part à la soumission, avant que le
+// client ait pu rejoindre le bot : il le découvre en le rejoignant, avec la
+// bienvenue (lib/telegram/notify.ts, telegramWelcomeCustomer).
 
 async function sendDecisionTelegram(p: NotificationPayload): Promise<void> {
-  if (!p.claimId || (p.status !== 'APPROVED' && p.status !== 'REJECTED')) return
+  if (!p.claimId) return
+  if (p.status === 'IN_PROGRESS') {
+    await telegramNotifyCustomerStatus({
+      claimId:      p.claimId,
+      customerName: p.customerName,
+      orderId:      p.orderId,
+      status:       'IN_PROGRESS',
+    })
+    return
+  }
+  if (p.status !== 'APPROVED' && p.status !== 'REJECTED') return
   await telegramNotifyCustomerDecision({
     claimId:      p.claimId,
     customerName: p.customerName,
@@ -317,8 +366,8 @@ async function sendDecisionTelegram(p: NotificationPayload): Promise<void> {
 // ── Entrée publique ───────────────────────────────────────────────────────────
 
 /**
- * Notifie le client d'une décision : e-mail, WhatsApp et Telegram en
- * parallèle, sans dépendance entre eux. Ne lève jamais : un échec e-mail est
+ * Notifie le client (statut ou décision) : e-mail, WhatsApp et Telegram
+ * en parallèle, sans dépendance entre eux. Ne lève jamais : un échec e-mail est
  * déjà logué par `sendEmail`, un échec WhatsApp ou Telegram l'est ici.
  */
 export async function notifyCustomer(payload: NotificationPayload): Promise<void> {

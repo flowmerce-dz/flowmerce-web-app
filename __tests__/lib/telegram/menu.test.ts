@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
   answer:    vi.fn(),
 }))
 
-vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.flowmerce.dz', TELEGRAM_BOT_USERNAME: 'FlowmerceBot' } }))
+vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.flowmerce.dz', TELEGRAM_VENDOR_BOT_USERNAME: 'FlowmerceMerchantBot' } }))
 vi.mock('@/lib/prisma', () => ({ prisma: m.prisma }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/telegram/client', async (importOriginal) => ({
@@ -24,6 +24,7 @@ vi.mock('@/lib/telegram/client', async (importOriginal) => ({
 
 import { handleCallbackQuery, handleVendorSearch } from '@/lib/telegram/menu'
 import { hashToken } from '@/lib/telegram/crypto'
+import type { TelegramBot } from '@/lib/telegram/client'
 
 const now = new Date()
 function link(over: Record<string, unknown>) {
@@ -36,8 +37,8 @@ function link(over: Record<string, unknown>) {
 const vendorLink   = link({ id: 'lv', role: 'VENDOR', userId: 'u1', vendorId: 'vendor-1' })
 const claimLink    = link({ id: 'lc', claimId: 'claim-mine' })
 
-function press(data: string, language_code = 'fr') {
-  return handleCallbackQuery({
+function press(data: string, language_code = 'fr', bot: TelegramBot = 'vendor') {
+  return handleCallbackQuery(bot, {
     id: 'cb', from: { id: 555, language_code }, data,
     message: { message_id: 42, chat: { id: 555, type: 'private' } },
   })
@@ -58,18 +59,24 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([])
     await press('vp:0')
     expect(m.edit).not.toHaveBeenCalled()
-    expect(m.answer).toHaveBeenCalledWith('cb', 'Cette réclamation n’est pas disponible.')
+    expect(m.answer).toHaveBeenCalledWith('vendor', 'cb', 'Cette réclamation n’est pas disponible.')
   })
 
-  it('liaisons relues ACTIVES uniquement, pour CETTE conversation', async () => {
+  it('liaisons relues ACTIVES uniquement, pour CETTE conversation et le rôle de CE bot', async () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([vendorLink])
     await press('h')
-    expect(m.prisma.telegramLink.findMany.mock.calls[0][0].where).toEqual({ chatId: '555', revokedAt: null })
+    expect(m.prisma.telegramLink.findMany.mock.calls[0][0].where).toEqual({ chatId: '555', role: 'VENDOR', revokedAt: null })
+    expect(m.edit.mock.calls[0][0]).toMatchObject({ bot: 'vendor' })
+
+    m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
+    await press('h', 'fr', 'customer')
+    expect(m.prisma.telegramLink.findMany.mock.calls[1][0].where).toEqual({ chatId: '555', role: 'CUSTOMER', revokedAt: null })
+    expect(m.edit.mock.calls[1][0]).toMatchObject({ bot: 'customer' })
   })
 
   it('client : une réclamation hors de ses liaisons n’est jamais affichée (bouton fabriqué)', async () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
-    await press('cd:claim-of-someone-else:0')
+    await press('cd:claim-of-someone-else:0', 'fr', 'customer')
     expect(m.prisma.claim.findUnique).not.toHaveBeenCalled()
     expect(edited().text).toBe('Cette réclamation n’est pas disponible.')
   })
@@ -82,7 +89,7 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
       prediction: null, vendor: { companyName: 'Boutique X' },
       decisionEvents: [{ createdAt: new Date('2026-12-03T10:00:00Z'), newStatus: 'APPROVED' }],
     })
-    await press('cd:claim-mine:0', 'en')
+    await press('cd:claim-mine:0', 'en', 'customer')
     const { text } = edited()
     expect(text).toContain('<b>CMD-1</b>')
     expect(text).not.toContain('#CMD-1')
@@ -104,14 +111,14 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
 
   it('un client sans liaison vendeur n’accède à aucun écran vendeur', async () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
-    for (const data of ['vp:0', 'vs:w', 'vg', 'vz:1h', 'vm']) await press(data)
+    for (const data of ['vp:0', 'vs:w', 'vg', 'vz:1h', 'vm']) await press(data, 'fr', 'customer')
     expect(m.edit).not.toHaveBeenCalled()
     expect(m.prisma.telegramLink.updateMany).not.toHaveBeenCalled()
   })
 
   it('code trop long ou d’une autre conversation que privée : ignoré', async () => {
-    await handleCallbackQuery({ id: 'cb', from: { id: 1 }, data: 'x'.repeat(65), message: { message_id: 1, chat: { id: 1, type: 'private' } } })
-    await handleCallbackQuery({ id: 'cb', from: { id: 1 }, data: 'h', message: { message_id: 1, chat: { id: -100, type: 'group' } } })
+    await handleCallbackQuery('vendor', { id: 'cb', from: { id: 1 }, data: 'x'.repeat(65), message: { message_id: 1, chat: { id: 1, type: 'private' } } })
+    await handleCallbackQuery('vendor', { id: 'cb', from: { id: 1 }, data: 'h', message: { message_id: 1, chat: { id: -100, type: 'group' } } })
     expect(m.prisma.telegramLink.findMany).not.toHaveBeenCalled()
     expect(m.answer).toHaveBeenCalledTimes(2)
   })
@@ -120,10 +127,11 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([vendorLink])
     await press('m')
     expect(m.prisma.claimNotificationLog.updateMany).toHaveBeenCalledWith({
-      where: { channel: 'TELEGRAM', telegramChatHash: hashToken('tg:555'), providerMessageId: '42', openedAt: null },
+      where: { channel: 'TELEGRAM', recipient: 'VENDOR', telegramChatHash: hashToken('tg:555'), providerMessageId: '42', openedAt: null },
       data:  { openedAt: expect.any(Date) },
     })
     expect(m.send).toHaveBeenCalledTimes(1)
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'vendor', chatId: '555' })
     expect(m.edit).not.toHaveBeenCalled()
   })
 
@@ -136,6 +144,15 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([{ ...vendorLink, language: 'en' }])
     await press('h', 'ar')
     expect(edited().text).toContain('Flowmerce menu')
+  })
+
+  it('langue choisie 🌐 : enregistrée sur les liaisons de CE bot seulement', async () => {
+    m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
+    await press('lg:en', 'fr', 'customer')
+    expect(m.prisma.telegramLink.updateMany.mock.calls[0][0]).toEqual({
+      where: { chatId: '555', role: 'CUSTOMER', revokedAt: null },
+      data:  { language: 'en' },
+    })
   })
 
   it('pause « jusqu’à demain 8 h » : liaisons vendeur de la conversation, 8 h heure d’Alger', async () => {
@@ -173,6 +190,8 @@ describe('recherche par numéro de commande', () => {
     expect(m.prisma.claim.findFirst.mock.calls[0][0].where).toEqual({
       vendorId: 'vendor-1', policyRejected: false, orderId: { equals: 'cmd-10482', mode: 'insensitive' },
     })
+    expect(m.prisma.telegramLink.findMany.mock.calls[0][0].where).toMatchObject({ role: 'VENDOR' })
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'vendor' })
     expect(m.send.mock.calls[0][0].text).toContain('Aucune réclamation trouvée')
   })
 

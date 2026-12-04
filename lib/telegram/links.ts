@@ -6,16 +6,19 @@
 // t.me/<bot>?start=<jeton> transmet un jeton que SEUL ce module crée, et
 // uniquement pour une personne déjà authentifiée :
 //
-//   · vendeur → session du tableau de bord : notifications de sa boutique ;
+//   · vendeur → session du tableau de bord : notifications de sa boutique,
+//               sur le bot marchand ;
 //   · client  → soumission du formulaire de retour : CETTE réclamation
-//               seulement — avoir le lien du formulaire ne prouve pas la
-//               possession de l'adresse ou du numéro.
+//               seulement, sur le bot client — avoir le lien du formulaire ne
+//               prouve pas la possession de l'adresse ou du numéro.
 //
 // Sécurité :
 //   · jeton aléatoire (32 octets), stocké haché, usage unique, 30 minutes ;
+//   · un jeton n'est accepté que par le bot de son rôle ;
 //   · le bot n'accepte jamais un numéro ou une adresse tapés à la main ;
-//   · e-mail d'alerte à chaque nouvelle liaison quand une adresse est connue ;
-//   · liaison désactivée par /stop, par le blocage du bot, ou depuis Flowmerce ;
+//   · e-mail d'alerte au vendeur à chaque nouvelle liaison de sa boutique ;
+//   · liaison désactivée par /stop, par le blocage du bot, ou depuis Flowmerce
+//     — sur le seul bot concerné ;
 //   · liaison client inutilisée après 180 jours sans activité.
 
 import type { TelegramLink, TelegramLinkRole } from '@prisma/client'
@@ -24,7 +27,10 @@ import { log } from '@/lib/logger'
 import { env } from '@/lib/env'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { generateLinkToken, hashToken } from './crypto'
-import { isTelegramConfigured, telegramStartUrl } from './client'
+import { isTelegramConfigured, telegramStartUrl, type TelegramBot } from './client'
+
+/** Rôle des liaisons portées par chaque bot. */
+export const BOT_ROLE: Record<TelegramBot, TelegramLinkRole> = { vendor: 'VENDOR', customer: 'CUSTOMER' }
 
 export const LINK_TOKEN_TTL_MS      = 30 * 60_000
 export const CUSTOMER_LINK_IDLE_MS  = 180 * 24 * 3_600_000
@@ -46,7 +52,8 @@ function scopeData(s: Scope) {
 // ── Jetons du lien « Démarrer » ──────────────────────────────────────────────
 
 async function createLinkToken(scope: Scope): Promise<string | null> {
-  if (!isTelegramConfigured()) return null
+  const bot: TelegramBot = scope.role === 'VENDOR' ? 'vendor' : 'customer'
+  if (!isTelegramConfigured(bot)) return null
   const token = generateLinkToken()
   await prisma.telegramLinkToken.create({
     data: {
@@ -55,15 +62,15 @@ async function createLinkToken(scope: Scope): Promise<string | null> {
       expiresAt: new Date(Date.now() + LINK_TOKEN_TTL_MS),
     },
   })
-  return telegramStartUrl(token)
+  return telegramStartUrl(bot, token)
 }
 
-/** Lien t.me pour le vendeur connecté. Null si Telegram n'est pas configuré. */
+/** Lien t.me (bot marchand) pour le vendeur connecté. Null si ce bot n'est pas configuré. */
 export function createVendorLinkUrl(userId: string, vendorId: string): Promise<string | null> {
   return createLinkToken({ role: 'VENDOR', userId, vendorId })
 }
 
-/** Lien t.me remis au client juste après la soumission du formulaire de retour. */
+/** Lien t.me (bot client) remis au client juste après la soumission du formulaire de retour. */
 export function createClaimLinkUrl(claimId: string): Promise<string | null> {
   return createLinkToken({ role: 'CUSTOMER', claimId })
 }
@@ -76,10 +83,13 @@ export type ConsumeResult =
 
 /**
  * Relie la conversation au périmètre du jeton. Usage unique, même si deux
- * « Démarrer » arrivent en parallèle. Un jeton vendeur n'est accepté que si
- * l'utilisateur possède toujours la boutique.
+ * « Démarrer » arrivent en parallèle. Un jeton n'est accepté que par le bot de
+ * son rôle (vérifié avant de le consommer : collé dans l'autre bot, il reste
+ * utilisable), et un jeton vendeur que si l'utilisateur possède toujours la
+ * boutique.
  */
 export async function consumeLinkToken(
+  bot: TelegramBot,
   rawToken: string,
   chat: { chatId: string; telegramName: string | null },
 ): Promise<ConsumeResult> {
@@ -87,6 +97,7 @@ export async function consumeLinkToken(
 
   const token = await prisma.telegramLinkToken.findUnique({ where: { tokenHash: hashToken(rawToken) } })
   if (!token || token.usedAt || token.expiresAt.getTime() <= Date.now()) return { ok: false, code: 'invalid_link' }
+  if (token.role !== BOT_ROLE[bot]) return { ok: false, code: 'invalid_link' }
 
   const consumed = await prisma.telegramLinkToken.updateMany({
     where: { id: token.id, usedAt: null },
@@ -131,13 +142,16 @@ export async function consumeLinkToken(
 
 // ── Désactivation ────────────────────────────────────────────────────────────
 
-/** /stop, bot bloqué, conversation introuvable : toutes les liaisons de la conversation. */
-export async function revokeChat(chatId: string): Promise<number> {
+/**
+ * /stop, bot bloqué, conversation introuvable : toutes les liaisons de la
+ * conversation sur CE bot. Celles de l'autre bot ne sont pas concernées.
+ */
+export async function revokeChat(bot: TelegramBot, chatId: string): Promise<number> {
   const r = await prisma.telegramLink.updateMany({
-    where: { chatId, revokedAt: null },
+    where: { chatId, role: BOT_ROLE[bot], revokedAt: null },
     data:  { revokedAt: new Date() },
   })
-  if (r.count > 0) log.info('telegram.chat_revoked', { count: r.count })
+  if (r.count > 0) log.info('telegram.chat_revoked', { bot, count: r.count })
   return r.count
 }
 
@@ -227,34 +241,24 @@ function normalizeEmail(raw: string | null | undefined): string | null {
   return v && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null
 }
 
-/** Adresse à prévenir : celle du compte vendeur, ou celle de la réclamation. */
+/** Adresse à prévenir : celle du compte vendeur. */
 async function alertAddress(link: TelegramLink): Promise<string | null> {
-  if (link.role === 'VENDOR' && link.userId) {
-    const user = await prisma.user.findUnique({ where: { id: link.userId }, select: { email: true } })
-    return normalizeEmail(user?.email)
-  }
-  if (link.claimId) {
-    const claim = await prisma.claim.findUnique({ where: { id: link.claimId }, select: { customerEmail: true } })
-    return normalizeEmail(claim?.customerEmail)
-  }
-  return null
+  if (link.role !== 'VENDOR' || !link.userId) return null
+  const user = await prisma.user.findUnique({ where: { id: link.userId }, select: { email: true } })
+  return normalizeEmail(user?.email)
 }
 
 /**
- * « Un compte Telegram a été relié » : permet de repérer une liaison faite à
- * l'insu du propriétaire. Au mieux : ne lève jamais.
- *
- * Vendeur : lien vers /dashboard/notifications. Client : il n'a pas d'espace
- * Flowmerce, l'e-mail lui indique d'envoyer /stop au bot.
+ * « Un compte Telegram a été relié » : permet au vendeur de repérer une
+ * liaison faite à son insu, avec le lien pour la retirer. Au mieux : ne lève
+ * jamais. Pas d'alerte au client : il ne reçoit rien quand il rejoint le bot.
  */
 export async function sendLinkAlertEmail(link: TelegramLink): Promise<void> {
   try {
     const to = await alertAddress(link)
     if (!to) return
 
-    const manage = link.role === 'VENDOR'
-      ? `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/notifications`
-      : null
+    const manage = `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/notifications`
     const name   = link.telegramName ? ` (${link.telegramName})` : ''
 
     const paragraphs = [
@@ -262,37 +266,29 @@ export async function sendLinkAlertEmail(link: TelegramLink): Promise<void> {
         dir: 'rtl',
         lines: [
           `تم ربط حساب Telegram${name} بإشعارات Flowmerce الخاصة بكم.`,
-          manage
-            ? 'إذا لم تقوموا بذلك، قوموا بإلغاء الربط من:'
-            : 'إذا لم تقوموا بذلك، أرسلوا /stop إلى البوت لإلغاء الربط.',
+          'إذا لم تقوموا بذلك، قوموا بإلغاء الربط من:',
         ],
       },
       {
         dir: 'ltr',
         lines: [
           `A Telegram account${name} was connected to your Flowmerce notifications.`,
-          manage
-            ? `If this wasn't you, disconnect it from:`
-            : `If this wasn't you, send /stop to the bot to disconnect it.`,
+          `If this wasn't you, disconnect it from:`,
         ],
       },
       {
         dir: 'ltr',
         lines: [
           `Un compte Telegram${name} a été relié à vos notifications Flowmerce.`,
-          manage
-            ? `Si ce n'est pas vous, déconnectez-le depuis :`
-            : `Si ce n'est pas vous, envoyez /stop au bot pour le déconnecter.`,
+          `Si ce n'est pas vous, déconnectez-le depuis :`,
         ],
       },
     ]
 
     const text = paragraphs
-      .map((p) => [...p.lines, ...(manage ? [manage] : [])].join('\n'))
+      .map((p) => [...p.lines, manage].join('\n'))
       .join('\n\n')
-    const manageHtml = manage
-      ? `<p style="margin:0;"><a href="${escapeHtml(manage)}" style="color:#2563eb;">${escapeHtml(manage)}</a></p>`
-      : ''
+    const manageHtml = `<p style="margin:0;"><a href="${escapeHtml(manage)}" style="color:#2563eb;">${escapeHtml(manage)}</a></p>`
     const html = `<!DOCTYPE html>
 <html lang="fr"><body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:8px;">

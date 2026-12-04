@@ -1,6 +1,12 @@
 // lib/telegram/client.ts — Flowmerce
 //
-// Envoi de messages par l'API Bot de Telegram (@FlowmerceBot).
+// Envoi de messages par l'API Bot de Telegram.
+//
+// Deux bots distincts, chacun avec son jeton, son identifiant et son webhook :
+//   · 'vendor'   — bot des marchands (nouvelles réclamations, menu, résumé) ;
+//   · 'customer' — bot des clients (décision de leur réclamation).
+// Chaque appel désigne son bot : une conversation n'est jamais écrite par
+// l'autre (elle ne l'a pas démarré, Telegram refuserait).
 //
 // Infrastructure commune, comme lib/whatsapp/client.ts : ce module ne connaît
 // ni les réclamations ni les liaisons, seulement « tel texte, à telle
@@ -22,6 +28,32 @@ import { log } from '@/lib/logger'
 const API_URL    = 'https://api.telegram.org'
 const TIMEOUT_MS = 10_000
 
+export type TelegramBot = 'vendor' | 'customer'
+
+export function isTelegramBot(value: string): value is TelegramBot {
+  return value === 'vendor' || value === 'customer'
+}
+
+interface BotConfig {
+  token:    string | undefined
+  username: string | undefined
+  secret:   string | undefined
+}
+
+export function telegramBotConfig(bot: TelegramBot): BotConfig {
+  return bot === 'vendor'
+    ? {
+        token:    env.TELEGRAM_VENDOR_BOT_TOKEN,
+        username: env.TELEGRAM_VENDOR_BOT_USERNAME,
+        secret:   env.TELEGRAM_VENDOR_WEBHOOK_SECRET,
+      }
+    : {
+        token:    env.TELEGRAM_CUSTOMER_BOT_TOKEN,
+        username: env.TELEGRAM_CUSTOMER_BOT_USERNAME,
+        secret:   env.TELEGRAM_CUSTOMER_WEBHOOK_SECRET,
+      }
+}
+
 /**
  * Bouton-lien (`url`) ou bouton d'action (`callback`, renvoyé au webhook).
  * `callback` : 64 octets au plus, jamais de donnée personnelle — un code
@@ -32,6 +64,8 @@ export type TelegramButton =
   | { text: string; callback: string }
 
 export interface TelegramMessage {
+  /** Bot qui écrit : celui que la conversation a démarré. */
+  bot:       TelegramBot
   chatId:    string
   /** HTML Telegram (<b>, <i>, <code>) ; valeurs variables déjà échappées. */
   text:      string
@@ -50,13 +84,14 @@ export type TelegramSendResult =
   | { ok: true;  messageId: string }
   | { ok: false; error: string; blocked: boolean }
 
-export function isTelegramConfigured(): boolean {
-  return Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_USERNAME && env.TELEGRAM_WEBHOOK_SECRET)
+export function isTelegramConfigured(bot: TelegramBot): boolean {
+  const c = telegramBotConfig(bot)
+  return Boolean(c.token && c.username && c.secret)
 }
 
 /** Lien t.me qui ouvre le bot et lui transmet `payload` au « Démarrer ». */
-export function telegramStartUrl(payload: string): string {
-  return `https://t.me/${env.TELEGRAM_BOT_USERNAME}?start=${payload}`
+export function telegramStartUrl(bot: TelegramBot, payload: string): string {
+  return `https://t.me/${telegramBotConfig(bot).username}?start=${payload}`
 }
 
 export function escapeTelegramHtml(value: string): string {
@@ -97,10 +132,11 @@ function rowsOf(msg: { buttons?: TelegramButton[]; keyboard?: TelegramButton[][]
 }
 
 async function callTelegram(
+  bot: TelegramBot,
   method: string,
   body: Record<string, unknown>,
 ): Promise<{ ok: boolean; status: number; result?: unknown; errorCode?: number; description?: string }> {
-  const res = await fetch(`${API_URL}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+  const res = await fetch(`${API_URL}/bot${telegramBotConfig(bot).token}/${method}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
     body:    JSON.stringify(body),
@@ -119,10 +155,10 @@ async function callTelegram(
 }
 
 export async function sendTelegramMessage(msg: TelegramMessage): Promise<TelegramSendResult> {
-  if (!isTelegramConfigured()) return { ok: false, error: 'not_configured', blocked: false }
+  if (!isTelegramConfigured(msg.bot)) return { ok: false, error: 'not_configured', blocked: false }
 
   try {
-    const res = await callTelegram('sendMessage', {
+    const res = await callTelegram(msg.bot, 'sendMessage', {
       chat_id:              msg.chatId,
       text:                 msg.text,
       parse_mode:           'HTML',
@@ -159,9 +195,9 @@ export async function sendTelegramMessage(msg: TelegramMessage): Promise<Telegra
 export async function editTelegramMessage(
   msg: TelegramMessage & { messageId: number },
 ): Promise<TelegramSendResult> {
-  if (!isTelegramConfigured()) return { ok: false, error: 'not_configured', blocked: false }
+  if (!isTelegramConfigured(msg.bot)) return { ok: false, error: 'not_configured', blocked: false }
   try {
-    const res = await callTelegram('editMessageText', {
+    const res = await callTelegram(msg.bot, 'editMessageText', {
       chat_id:              msg.chatId,
       message_id:           msg.messageId,
       text:                 msg.text,
@@ -185,10 +221,10 @@ export async function editTelegramMessage(
 }
 
 /** Arrête l'indicateur de chargement du bouton ; `text` : bulle brève facultative. */
-export async function answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
-  if (!isTelegramConfigured()) return
+export async function answerCallbackQuery(bot: TelegramBot, callbackQueryId: string, text?: string): Promise<void> {
+  if (!isTelegramConfigured(bot)) return
   try {
-    await callTelegram('answerCallbackQuery', {
+    await callTelegram(bot, 'answerCallbackQuery', {
       callback_query_id: callbackQueryId,
       ...(text ? { text: text.slice(0, 200) } : {}),
     })
@@ -201,10 +237,10 @@ export async function answerCallbackQuery(callbackQueryId: string, text?: string
  * Appel libre de l'API Bot (déclaration du webhook, menu de commandes…).
  * Même garantie : le jeton n'apparaît dans aucun journal.
  */
-export async function telegramApi(method: string, body: Record<string, unknown> = {}) {
-  if (!isTelegramConfigured()) return { ok: false as const, description: 'not_configured' }
+export async function telegramApi(bot: TelegramBot, method: string, body: Record<string, unknown> = {}) {
+  if (!isTelegramConfigured(bot)) return { ok: false as const, description: 'not_configured' }
   try {
-    const res = await callTelegram(method, body)
+    const res = await callTelegram(bot, method, body)
     return res.ok
       ? { ok: true as const, result: res.result }
       : { ok: false as const, description: res.description ?? `http_${res.status}` }

@@ -407,13 +407,33 @@ describe('POST /api/v1/returns', () => {
 describe('POST /api/v1/returns — lien « Suivre sur Telegram »', () => {
   it('201 : lien de CETTE réclamation transmis à la boutique pour son écran de confirmation', async () => {
     authOk()
-    mockClaimLink.mockResolvedValueOnce('https://t.me/FlowmerceBot?start=fmg_abc')
+    mockClaimLink.mockResolvedValueOnce('https://t.me/FlowmerceRetoursBot?start=fmg_abc')
     const res  = await callPost(validBody())
     const body = await res.json()
     expect(res.status).toBe(201)
-    expect(body).toMatchObject({ claim_id: 'claim_1', telegramUrl: 'https://t.me/FlowmerceBot?start=fmg_abc' })
+    expect(body).toMatchObject({ claim_id: 'claim_1', telegramUrl: 'https://t.me/FlowmerceRetoursBot?start=fmg_abc' })
     expect(mockClaimLink).toHaveBeenCalledWith('claim_1')
   })
+
+  it.each([['autoApproved'], ['autoRejected']])(
+    'décision automatique déjà prise (%s) : lien Telegram proposé quand même',
+    async (flag) => {
+      authOk()
+      mockIngestClaim.mockResolvedValueOnce({
+        ok: true,
+        claim: {
+          id: 'claim_1', status: flag === 'autoApproved' ? 'APPROVED' : 'REJECTED', type: 'REFUND', createdAt: new Date(),
+          aiDecision: 'Refund', fraudScore: 0, autoApproved: flag === 'autoApproved', autoRejected: flag === 'autoRejected',
+        },
+        customerPastReturns: 0,
+      })
+      mockClaimLink.mockResolvedValueOnce('https://t.me/FlowmerceRetoursBot?start=fmg_abc')
+      const res = await callPost(validBody())
+      expect(res.status).toBe(201)
+      expect(await res.json()).toMatchObject({ telegramUrl: 'https://t.me/FlowmerceRetoursBot?start=fmg_abc' })
+      expect(mockClaimLink).toHaveBeenCalledWith('claim_1')
+    },
+  )
 
   it('Telegram non configuré : aucun champ telegramUrl', async () => {
     authOk()

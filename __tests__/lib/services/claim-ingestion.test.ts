@@ -439,8 +439,10 @@ describe('ingestClaim', () => {
       // Ni mlFailed ni mlAttempts écrits, aucune transition de statut.
       expect(mockPrisma.claim.update).not.toHaveBeenCalled()
       expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
-      // Aucun email à la création : il part quand le marchand tranche.
-      expect(notifyCustomer).not.toHaveBeenCalled()
+      // Pas de décision à la création : le client est prévenu que sa demande
+      // est en cours de traitement ; la décision partira quand le marchand tranchera.
+      expect(notifyCustomer).toHaveBeenCalledTimes(1)
+      expect(notifyCustomer).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING', aiDecision: null }))
       expect(result.ok).toBe(true)
       if (result.ok) {
         expect(result.claim.status).toBe('PENDING')

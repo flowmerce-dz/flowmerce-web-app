@@ -18,7 +18,7 @@ import {
   reasonLabel,
   type Label,
 } from '@/lib/whatsapp/claim-templates'
-import { escapeTelegramHtml as esc, type TelegramButton } from './client'
+import { escapeTelegramHtml as esc, type TelegramBot, type TelegramButton } from './client'
 
 export interface BuiltMessage {
   text:      string
@@ -123,49 +123,13 @@ export function vendorNewClaimMessage(c: {
   return { text, buttons: [{ text: 'مراجعة · Review · Examiner', url: c.claimUrl }, MENU_BUTTON] }
 }
 
-// ── Client : réclamation reçue ───────────────────────────────────────────────
+// ── Client : salutation ──────────────────────────────────────────────────────
 
-const RECEIVED = {
-  hello:   { ar: 'مرحباً',                      en: 'Hello',     fr: 'Bonjour' },
-  product: { ar: 'المنتج',                      en: 'Product',   fr: 'Produit' },
-  reason:  { ar: 'السبب',                       en: 'Reason',    fr: 'Motif' },
-  next:    {
-    ar: 'سنرسل لكم القرار هنا فور صدوره.',
-    en: 'We will send you the decision here as soon as it is made.',
-    fr: 'Nous vous enverrons la décision ici dès qu’elle sera prise.',
-  },
-} satisfies Record<string, Label>
+const HELLO: Label = { ar: 'مرحباً', en: 'Hello', fr: 'Bonjour' }
 
 function greeting(lang: Lang, name: string): string {
   // Virgule arabe « ، » pour le bloc arabe.
-  return `${RECEIVED.hello[lang]} ${esc(firstName(name))}${lang === 'ar' ? '،' : ','}`
-}
-
-export function customerClaimReceivedMessage(c: {
-  shop:          string | null
-  orderId:       string
-  customerName:  string
-  productName?:  string | null
-  returnReason?: string | null
-  type?:         ClaimTypeValue | null
-}): BuiltMessage {
-  const reason = c.returnReason?.trim() || c.type ? reasonLabel(c.returnReason, c.type ?? null) : null
-  const order  = `<b>${esc(c.orderId)}</b>`
-  const intro: Label = {
-    ar: `تم استلام مطالبتكم للطلب ${order}.`,
-    en: `Your claim for order ${order} has been received.`,
-    fr: `Votre réclamation pour la commande ${order} a bien été reçue.`,
-  }
-
-  const text = blocks((lang) => [
-    greeting(lang, c.customerName),
-    `📩 ${intro[lang]}`,
-    c.productName?.trim() ? `${RECEIVED.product[lang]}${sep(lang)}${esc(c.productName.trim())}` : null,
-    reason ? `${RECEIVED.reason[lang]}${sep(lang)}${esc(reason[lang])}` : null,
-    RECEIVED.next[lang],
-  ]) + `\n\n${signature(c.shop)}\n${STOP_HINT}`
-
-  return { text, buttons: [MENU_BUTTON] }
+  return `${HELLO[lang]} ${esc(firstName(name))}${lang === 'ar' ? '،' : ','}`
 }
 
 // ── Client : décision ────────────────────────────────────────────────────────
@@ -265,6 +229,72 @@ export function customerDecisionMessage(c: {
   return { text, buttons: [MENU_BUTTON] }
 }
 
+// ── Client : statut de la demande (sans décision) ────────────────────────────
+
+/**
+ * Statut d'une demande pas encore tranchée :
+ *   PENDING     — reçue, en cours de traitement (aucune décision immédiate) ;
+ *   IN_PROGRESS — le marchand l'a passée « en cours d'examen ».
+ */
+export type CustomerOpenStatus = 'PENDING' | 'IN_PROGRESS'
+
+const STATUS_TEXT: Record<CustomerOpenStatus, { emoji: string; title: Label }> = {
+  PENDING: {
+    emoji: '📥',
+    title: { ar: 'قيد المعالجة', en: 'Being processed', fr: 'En cours de traitement' },
+  },
+  IN_PROGRESS: {
+    emoji: '🔎',
+    title: { ar: 'قيد الدراسة من طرف المتجر', en: 'Under review by the shop', fr: 'En cours d’examen par la boutique' },
+  },
+}
+
+const STATUS_WORD: Label = { ar: 'الحالة', en: 'Status', fr: 'Statut' }
+
+const STATUS_NEXT: Label = {
+  ar: 'سنرسل لكم القرار هنا فور صدوره.',
+  en: 'We will send you the decision here as soon as it is made.',
+  fr: 'Nous vous enverrons la décision ici dès qu’elle sera prise.',
+}
+
+/**
+ * `welcome` : le client vient de rejoindre le bot client (bienvenue + statut).
+ * Sinon : le statut de sa demande vient de changer.
+ */
+export function customerStatusMessage(c: {
+  shop:         string | null
+  orderId:      string
+  customerName: string
+  status:       CustomerOpenStatus
+  welcome?:     boolean
+}): BuiltMessage {
+  const s     = STATUS_TEXT[c.status]
+  const order = `<b>${esc(c.orderId)}</b>`
+  const intro: Label = c.welcome
+    ? {
+        ar: `👋 مرحباً بكم! ستتابعون هنا طلب الإرجاع الخاص بالطلبية ${order}.`,
+        en: `👋 Welcome! You will follow your return request for order ${order} here.`,
+        fr: `👋 Bienvenue ! Vous suivrez ici votre demande de retour pour la commande ${order}.`,
+      }
+    : {
+        ar: `تم تحديث حالة طلب الإرجاع الخاص بالطلبية ${order}.`,
+        en: `The status of your return request for order ${order} has been updated.`,
+        fr: `Le statut de votre demande de retour pour la commande ${order} a été mis à jour.`,
+      }
+
+  const text = blocks((lang) => [
+    greeting(lang, c.customerName),
+    intro[lang],
+    `${s.emoji} <b>${STATUS_WORD[lang]}${sep(lang)}${s.title[lang]}</b>`,
+    STATUS_NEXT[lang],
+  ]) + `
+
+${signature(c.shop)}${c.welcome ? `
+${STOP_HINT}` : ''}`
+
+  return { text, buttons: [MENU_BUTTON] }
+}
+
 // ── Vendeur : résumé du matin ────────────────────────────────────────────────
 
 export function vendorDailySummaryMessage(c: {
@@ -322,35 +352,56 @@ export function vendorLinkedMessage(shop: string | null): BuiltMessage {
   return { text, buttons: [MENU_BUTTON] }
 }
 
-export function invalidLinkMessage(): BuiltMessage {
+export function invalidLinkMessage(bot: TelegramBot): BuiltMessage {
+  const where: Label = bot === 'vendor'
+    ? {
+        ar: 'اطلبوا رابطاً جديداً من لوحة تحكم Flowmerce (الإشعارات).',
+        en: 'Get a new link from your Flowmerce dashboard (Notifications).',
+        fr: 'Obtenez un nouveau lien depuis votre tableau de bord Flowmerce (Notifications).',
+      }
+    : {
+        ar: 'يُعرض الرابط بعد إرسال طلب الإرجاع، وهو صالح لمدة 30 دقيقة.',
+        en: 'The link is shown after you submit your return request and is valid for 30 minutes.',
+        fr: 'Le lien s’affiche après l’envoi de votre demande de retour et reste valable 30 minutes.',
+      }
   const text = blocks((lang) => [
     {
       ar: '⚠️ هذا الرابط غير صالح أو انتهت صلاحيته.',
       en: '⚠️ This link is invalid or has expired.',
       fr: '⚠️ Ce lien est invalide ou a expiré.',
     }[lang],
-    {
-      ar: 'اطلبوا رابطاً جديداً من نموذج الإرجاع أو من لوحة تحكم Flowmerce.',
-      en: 'Get a new link from the return form or your Flowmerce dashboard.',
-      fr: 'Obtenez un nouveau lien depuis le formulaire de retour ou votre tableau de bord Flowmerce.',
-    }[lang],
+    where[lang],
   ])
   return { text }
 }
 
-export function welcomeMessage(): BuiltMessage {
-  const text = blocks((lang) => [
-    {
-      ar: '👋 يرسل Flowmerce هنا إشعارات مطالبات الإرجاع.',
-      en: '👋 Flowmerce sends return claim notifications here.',
-      fr: '👋 Flowmerce envoie ici les notifications des réclamations de retour.',
-    }[lang],
-    {
-      ar: 'لتفعيلها، استخدموا زر Telegram في نموذج الإرجاع أو في لوحة تحكم Flowmerce.',
-      en: 'To enable them, use the Telegram button on the return form or in your Flowmerce dashboard.',
-      fr: 'Pour les activer, utilisez le bouton Telegram du formulaire de retour ou de votre tableau de bord Flowmerce.',
-    }[lang],
-  ])
+export function welcomeMessage(bot: TelegramBot): BuiltMessage {
+  const lines: [Label, Label] = bot === 'vendor'
+    ? [
+        {
+          ar: '👋 يرسل Flowmerce هنا إشعارات المطالبات الجديدة لمتجركم.',
+          en: '👋 Flowmerce sends your shop’s new claim notifications here.',
+          fr: '👋 Flowmerce envoie ici les nouvelles réclamations de votre boutique.',
+        },
+        {
+          ar: 'لتفعيلها، استخدموا زر Telegram في لوحة تحكم Flowmerce (الإشعارات).',
+          en: 'To enable them, use the Telegram button in your Flowmerce dashboard (Notifications).',
+          fr: 'Pour les activer, utilisez le bouton Telegram de votre tableau de bord Flowmerce (Notifications).',
+        },
+      ]
+    : [
+        {
+          ar: '👋 يرسل Flowmerce هنا قرار طلب الإرجاع الخاص بكم.',
+          en: '👋 Flowmerce sends the decision on your return request here.',
+          fr: '👋 Flowmerce envoie ici la décision sur votre demande de retour.',
+        },
+        {
+          ar: 'لتفعيله، استخدموا زر « متابعة على Telegram » بعد إرسال طلبكم.',
+          en: 'To enable it, use the “Follow on Telegram” button after submitting your request.',
+          fr: 'Pour l’activer, utilisez le bouton « Suivre sur Telegram » après l’envoi de votre demande.',
+        },
+      ]
+  const text = blocks((lang) => lines.map((l) => l[lang]))
   return { text }
 }
 

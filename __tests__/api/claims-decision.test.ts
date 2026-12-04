@@ -168,6 +168,26 @@ describe('PATCH /api/claims/[claimId]', () => {
   })
 })
 
+describe('passage « en cours » par le marchand', () => {
+  it('client notifié du statut, sans annoncer la recommandation du modèle', async () => {
+    const { PATCH } = await import('@/app/api/claims/[claimId]/route')
+    const res = await PATCH(patch({ status: 'IN_PROGRESS' }), { params })
+
+    expect(res.status).toBe(200)
+    expect(mockNotify).toHaveBeenCalledTimes(1)
+    expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+      claimId: 'claim-1', status: 'IN_PROGRESS', aiDecision: null, note: null,
+    }))
+  })
+
+  it('la décision qui suit est notifiée à son tour', async () => {
+    mockPrisma.claim.findUnique.mockResolvedValue({ ...claimAvecReco, status: 'IN_PROGRESS' })
+    const { PATCH } = await import('@/app/api/claims/[claimId]/route')
+    await PATCH(patch({ status: 'APPROVED', aiDecision: 'Exchange' }), { params })
+    expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({ status: 'APPROVED', aiDecision: 'Exchange' }))
+  })
+})
+
 describe('intégrité des décisions (audit RedStone RS-01)', () => {
   it('refuse de renverser une réclamation approuvée', async () => {
     mockPrisma.claim.findUnique.mockResolvedValue({ ...claimAvecReco, status: 'APPROVED' })

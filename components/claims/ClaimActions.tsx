@@ -2,8 +2,11 @@
 
 // components/claims/ClaimActions.tsx — Flowmerce
 //
-// Action unique sur une réclamation : « Approuver » ouvre une modale où le
-// vendeur choisit la décision effective avant envoi au client.
+// Actions sur une réclamation :
+//   · « Approuver » ouvre une modale où le vendeur choisit la décision
+//     effective avant envoi au client ;
+//   · « En cours », à côté, passe la réclamation en cours d'examen sans
+//     décider — le client en est notifié (e-mail, Telegram s'il est relié).
 //
 // Le vendeur tranche parmi 4 décisions — les 3 classes ML + Remboursement.
 // Le ML ne peut jamais recommander un remboursement (contrat 3 classes), mais
@@ -16,7 +19,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { X, CheckCircle, AlertTriangle } from "lucide-react";
+import { X, CheckCircle, AlertTriangle, Clock } from "lucide-react";
 import { VENDOR_DECISION_LABELS, type VendorDecision } from "@/lib/constants";
 
 type Props = {
@@ -58,6 +61,8 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
   const [resolution, setResolution] = useState<VendorDecision | "">(defaultResolution());
   const [note,       setNote]       = useState("");
   const [error,      setError]      = useState<string | null>(null);
+  // Erreur du bouton « En cours » (hors modale).
+  const [rowError,   setRowError]   = useState<string | null>(null);
 
   const confidence = aiScore != null ? Math.round(aiScore * 100) : null;
   const canAct     = currentStatus !== "APPROVED" && currentStatus !== "REJECTED";
@@ -65,8 +70,8 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
   // Le ML a recommandé autre chose que ce que le client demande.
   const diverges = !!aiDecision && !!requested && aiDecision !== requested;
 
-  const submit = async (status: "APPROVED" | "REJECTED" | "IN_PROGRESS") => {
-    if (status !== "IN_PROGRESS" && !resolution) return;
+  const submit = async (status: "APPROVED" | "REJECTED") => {
+    if (!resolution) return;
     setLoading(true);
     setError(null);
 
@@ -75,7 +80,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         status,
-        ...(status !== "IN_PROGRESS" ? { aiDecision: resolution } : {}),
+        aiDecision: resolution,
         ...(note.trim() ? { note: note.trim() } : {}),
       }),
     }).catch(() => null);
@@ -93,6 +98,27 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
     router.refresh();
   };
 
+  // Passage « en cours d'examen », sans décision ni note.
+  const markInProgress = async () => {
+    setLoading(true);
+    setRowError(null);
+
+    const res = await fetch(`/api/claims/${claimId}`, {
+      method:  "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ status: "IN_PROGRESS" }),
+    }).catch(() => null);
+
+    setLoading(false);
+
+    if (!res?.ok) {
+      const detail = await res?.json().catch(() => null);
+      setRowError(detail?.error ?? "L'enregistrement a échoué. Réessayez.");
+      return;
+    }
+    router.refresh();
+  };
+
   if (!canAct) {
     return <span className="text-xs text-faint italic">Traitée</span>;
   }
@@ -103,14 +129,30 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
 
   return (
     <>
-      <button
-        onClick={() => { setResolution(defaultResolution()); setNote(""); setError(null); setOpen(true); }}
-        disabled={loading}
-        className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-success hover:bg-success-hover text-on-brand flex items-center gap-1 w-fit"
-      >
-        <CheckCircle className="w-3 h-3" />
-        Approuver
-      </button>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => { setResolution(defaultResolution()); setNote(""); setError(null); setOpen(true); }}
+            disabled={loading}
+            className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-success hover:bg-success-hover text-on-brand flex items-center gap-1 w-fit"
+          >
+            <CheckCircle className="w-3 h-3" />
+            Approuver
+          </button>
+          {currentStatus !== "IN_PROGRESS" && (
+            <button
+              onClick={markInProgress}
+              disabled={loading}
+              title="Passer la réclamation en cours d'examen, sans décider. Le client est notifié."
+              className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 border border-line bg-surface text-body hover:bg-page hover:text-ink flex items-center gap-1 w-fit whitespace-nowrap"
+            >
+              <Clock className="w-3 h-3" />
+              En cours
+            </button>
+          )}
+        </div>
+        {rowError && <p className="text-xs text-error">{rowError}</p>}
+      </div>
 
       {/* `overflow-y-auto` + `items-start` : centrée sans défilement propre, la
           modale devenait inatteignable dès que son contenu dépassait la hauteur
@@ -239,18 +281,6 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                       : "Valider & notifier le client"}
                 </button>
               </div>
-
-              {/* Seul accès restant à IN_PROGRESS depuis que la carte n'expose
-                  plus qu'un bouton. */}
-              {currentStatus !== "IN_PROGRESS" && (
-                <button
-                  onClick={() => submit("IN_PROGRESS")}
-                  disabled={loading}
-                  className="w-full whitespace-nowrap text-xs text-body hover:text-ink active:text-brand-ink py-1 transition-colors disabled:opacity-50"
-                >
-                  Marquer « en cours » sans décider
-                </button>
-              )}
             </div>
           </div>
         </div>

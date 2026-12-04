@@ -10,9 +10,12 @@ const { mockLog, sendMail, mockPrisma, sendWhatsAppTemplate, isWhatsAppConfigure
 
 vi.mock('@/lib/env', () => ({ env: { GMAIL_USER: 'flowmerce@gmail.com', GMAIL_APP_PASSWORD: 'x'.repeat(16) } }))
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
-const { telegramDecision, logNotification } = vi.hoisted(() => ({ telegramDecision: vi.fn(), logNotification: vi.fn() }))
+const { telegramDecision, telegramStatus, logNotification } = vi.hoisted(() => ({
+  telegramDecision: vi.fn(), telegramStatus: vi.fn(), logNotification: vi.fn(),
+}))
 vi.mock('@/lib/telegram/notify', () => ({
   telegramNotifyCustomerDecision: (...a: unknown[]) => telegramDecision(...a),
+  telegramNotifyCustomerStatus:   (...a: unknown[]) => telegramStatus(...a),
 }))
 vi.mock('@/lib/services/notification-log', () => ({ logNotification: (...a: unknown[]) => logNotification(...a) }))
 // Sur main, l'e-mail passe directement par nodemailer (pas de lib/mailer).
@@ -176,10 +179,30 @@ describe('notifyCustomer — Telegram et journal des notifications', () => {
     })
   })
 
-  it('« en cours » ou réclamation inconnue : pas de message Telegram', async () => {
-    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'IN_PROGRESS' })
+  it('passage « en cours » par le marchand : statut sur Telegram, jamais de décision', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'IN_PROGRESS', aiDecision: null })
+    expect(telegramStatus).toHaveBeenCalledWith({
+      claimId: 'claim-1', customerName: 'Karim Benali', orderId: 'CMD-10234', status: 'IN_PROGRESS',
+    })
+    expect(telegramDecision).not.toHaveBeenCalled()
+  })
+
+  it('soumission (PENDING) ou réclamation inconnue : pas de message Telegram', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'PENDING', aiDecision: null })
     await notifyCustomer(decisionPayload)
     expect(telegramDecision).not.toHaveBeenCalled()
+    expect(telegramStatus).not.toHaveBeenCalled()
+  })
+
+  it('e-mails de statut : « en cours de traitement » à la soumission, « en cours d’examen » ensuite, journalisés hors décision', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'PENDING', aiDecision: null })
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1', status: 'IN_PROGRESS', aiDecision: null })
+    expect(sendMail.mock.calls[0][0].subject).toBe('Votre demande de retour est en cours de traitement — Commande #CMD-10234')
+    expect(sendMail.mock.calls[1][0].subject).toBe('Votre demande de retour est en cours d’examen — Commande #CMD-10234'.replace('’', "'"))
+    expect(sendMail.mock.calls[1][0].html).toContain('Statut')
+    expect(sendMail.mock.calls[1][0].html).not.toContain('Échange accordé')
+    expect(logNotification).toHaveBeenCalledWith(expect.objectContaining({ channel: 'EMAIL', kind: 'CLAIM_RECEIVED' }))
+    expect(sendWhatsAppTemplate).not.toHaveBeenCalled()
   })
 
   it('un échec Telegram ne bloque ni l’e-mail ni WhatsApp', async () => {

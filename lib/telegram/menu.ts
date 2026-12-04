@@ -1,7 +1,9 @@
 // lib/telegram/menu.ts — Flowmerce
 //
-// Menu interactif du bot : écrans du client (📦 Mes retours, fiche de suivi)
-// et du vendeur (📥 En attente, 📊 Résumé, 🔍 recherche, ⚙️ Réglages).
+// Menus interactifs des deux bots : bot client (📦 Mes retours, fiche de
+// suivi) et bot marchand (📥 En attente, 📊 Résumé, 🔍 recherche, ⚙️ Réglages).
+// Chaque bot ne charge que les liaisons de son rôle : le bot marchand n'a
+// jamais d'écran client, et inversement.
 //
 // Sécurité — le cœur de ce module :
 //   · l'identité est la conversation Telegram (chat.id, fournie par
@@ -29,10 +31,11 @@ import {
   editTelegramMessage,
   escapeTelegramHtml as esc,
   sendTelegramMessage,
+  type TelegramBot,
   type TelegramButton,
 } from './client'
 import { BOT_LANGS, BOT_TEXT, LANGUAGE_NAMES, isBotLang, resolveLang, type BotLang } from './i18n'
-import { CUSTOMER_LINK_IDLE_MS, revokeChat, telegramChatHash } from './links'
+import { BOT_ROLE, CUSTOMER_LINK_IDLE_MS, revokeChat, telegramChatHash } from './links'
 import { MENU_CALLBACK, decisionTitle, formatTelegramDate } from './messages'
 import { appUrl } from './notify'
 import {
@@ -57,6 +60,8 @@ export interface Screen {
 // ── Contexte de la conversation ──────────────────────────────────────────────
 
 export interface ChatContext {
+  /** Bot de la conversation : il ne voit que les liaisons de son rôle. */
+  bot:      TelegramBot
   chatId:   string
   lang:     BotLang
   links:    TelegramLink[]
@@ -65,10 +70,14 @@ export interface ChatContext {
   customer: TelegramLink[]
 }
 
-/** Liaisons ACTIVES de la conversation, relues à chaque message ou appui. */
-export async function loadChatContext(chatId: string, telegramLanguageCode?: string | null): Promise<ChatContext> {
+/** Liaisons ACTIVES de la conversation sur ce bot, relues à chaque message ou appui. */
+export async function loadChatContext(
+  bot: TelegramBot,
+  chatId: string,
+  telegramLanguageCode?: string | null,
+): Promise<ChatContext> {
   const links = await prisma.telegramLink.findMany({
-    where:   { chatId, revokedAt: null },
+    where:   { chatId, role: BOT_ROLE[bot], revokedAt: null },
     orderBy: { createdAt: 'desc' },
   })
   const idleLimit = Date.now() - CUSTOMER_LINK_IDLE_MS
@@ -82,7 +91,7 @@ export async function loadChatContext(chatId: string, telegramLanguageCode?: str
   }
 
   const override = links.find((l) => l.language)?.language
-  return { chatId, lang: resolveLang(override, telegramLanguageCode), links, vendor, customer }
+  return { bot, chatId, lang: resolveLang(override, telegramLanguageCode), links, vendor, customer }
 }
 
 /** Réclamations visibles par le client de cette conversation : une par liaison faite depuis le formulaire. */
@@ -415,14 +424,21 @@ async function toggleMorning(ctx: ChatContext): Promise<void> {
 
 async function setLanguage(ctx: ChatContext, value: string): Promise<void> {
   const language = isBotLang(value) ? value : null
-  await prisma.telegramLink.updateMany({ where: { chatId: ctx.chatId, revokedAt: null }, data: { language } })
+  await prisma.telegramLink.updateMany({
+    where: { chatId: ctx.chatId, role: BOT_ROLE[ctx.bot], revokedAt: null },
+    data:  { language },
+  })
 }
 
 /** Appui sur « Menu » d'une notification : la notification est marquée « ouverte ». */
-async function markOpened(chatId: string, messageId: number): Promise<void> {
+// Une même personne peut avoir rejoint les deux bots : même chat.id, mais
+// numérotation des messages propre à chaque bot. Le destinataire (VENDOR /
+// CUSTOMER) désigne le bon journal.
+async function markOpened(bot: TelegramBot, chatId: string, messageId: number): Promise<void> {
   await prisma.claimNotificationLog.updateMany({
     where: {
       channel:           'TELEGRAM',
+      recipient:         BOT_ROLE[bot],
       telegramChatHash:  telegramChatHash(chatId),
       providerMessageId: String(messageId),
       openedAt:          null,
@@ -435,7 +451,7 @@ async function markOpened(chatId: string, messageId: number): Promise<void> {
 async function screenFor(ctx: ChatContext, data: string, languageCode: string | null | undefined): Promise<Screen | null> {
   const [code, a, b] = data.split(':')
   // Après un réglage : liaisons relues, pour afficher l'état réellement enregistré.
-  const reload = () => loadChatContext(ctx.chatId, languageCode)
+  const reload = () => loadChatContext(ctx.bot, ctx.chatId, languageCode)
   switch (code) {
     case 'h':  return homeScreen(ctx)
     case 'lg':
@@ -464,22 +480,22 @@ async function screenFor(ctx: ChatContext, data: string, languageCode: string | 
 
 // ── Points d'entrée (webhook) ────────────────────────────────────────────────
 
-async function send(chatId: string, screen: Screen): Promise<void> {
-  const res = await sendTelegramMessage({ chatId, text: screen.text, keyboard: screen.keyboard })
-  if (!res.ok && res.blocked) await revokeChat(chatId)
+async function send(bot: TelegramBot, chatId: string, screen: Screen): Promise<void> {
+  const res = await sendTelegramMessage({ bot, chatId, text: screen.text, keyboard: screen.keyboard })
+  if (!res.ok && res.blocked) await revokeChat(bot, chatId)
 }
 
 /** /menu, ou /start d'une conversation déjà reliée. */
-export async function sendHome(chatId: string, telegramLanguageCode?: string | null): Promise<void> {
-  await send(chatId, homeScreen(await loadChatContext(chatId, telegramLanguageCode)))
+export async function sendHome(bot: TelegramBot, chatId: string, telegramLanguageCode?: string | null): Promise<void> {
+  await send(bot, chatId, homeScreen(await loadChatContext(bot, chatId, telegramLanguageCode)))
 }
 
 /**
- * Texte libre d'un vendeur : recherche d'un numéro de commande dans SA
- * boutique. Renvoie false si la conversation n'a pas de liaison vendeur.
+ * Texte libre d'un vendeur (bot marchand) : recherche d'un numéro de commande
+ * dans SA boutique. Renvoie false si la conversation n'a pas de liaison vendeur.
  */
 export async function handleVendorSearch(chatId: string, text: string, telegramLanguageCode?: string | null): Promise<boolean> {
-  const ctx = await loadChatContext(chatId, telegramLanguageCode)
+  const ctx = await loadChatContext('vendor', chatId, telegramLanguageCode)
   if (!ctx.vendor) return false
 
   const query = text.trim().replace(/^#/, '').slice(0, SEARCH_MAX)
@@ -492,10 +508,10 @@ export async function handleVendorSearch(chatId: string, text: string, telegramL
     : null
 
   if (claim) {
-    await send(chatId, await vendorDetailScreen(ctx, claim.id, null))
+    await send('vendor', chatId, await vendorDetailScreen(ctx, claim.id, null))
   } else {
     const t = BOT_TEXT[ctx.lang]
-    await send(chatId, {
+    await send('vendor', chatId, {
       text:     t.searchNone(esc(query)),
       keyboard: [[{ text: t.btnPending, callback: 'vp:0' }, { text: t.btnHome, callback: 'h' }]],
     })
@@ -511,31 +527,31 @@ export interface TelegramCallbackQuery {
 }
 
 /** Appui sur un bouton d'action. Répond toujours à Telegram (fin du chargement). */
-export async function handleCallbackQuery(cb: TelegramCallbackQuery): Promise<void> {
+export async function handleCallbackQuery(bot: TelegramBot, cb: TelegramCallbackQuery): Promise<void> {
   const msg = cb.message
   if (!msg || msg.chat.type !== 'private' || !cb.data || cb.data.length > 64) {
-    return answerCallbackQuery(cb.id)
+    return answerCallbackQuery(bot, cb.id)
   }
 
   const chatId = String(msg.chat.id)
   try {
-    const ctx = await loadChatContext(chatId, cb.from.language_code)
+    const ctx = await loadChatContext(bot, chatId, cb.from.language_code)
 
     // « Menu » sous une notification : nouveau message, la notification reste visible.
     if (cb.data === MENU_CALLBACK) {
-      await markOpened(chatId, msg.message_id).catch(() => undefined)
-      await answerCallbackQuery(cb.id)
-      return send(chatId, homeScreen(ctx))
+      await markOpened(bot, chatId, msg.message_id).catch(() => undefined)
+      await answerCallbackQuery(bot, cb.id)
+      return send(bot, chatId, homeScreen(ctx))
     }
 
     const screen = await screenFor(ctx, cb.data, cb.from.language_code)
-    await answerCallbackQuery(cb.id, screen ? undefined : BOT_TEXT[ctx.lang].unavailable)
+    await answerCallbackQuery(bot, cb.id, screen ? undefined : BOT_TEXT[ctx.lang].unavailable)
     if (!screen) return
 
-    const res = await editTelegramMessage({ chatId, messageId: msg.message_id, text: screen.text, keyboard: screen.keyboard })
-    if (!res.ok && res.blocked) await revokeChat(chatId)
+    const res = await editTelegramMessage({ bot, chatId, messageId: msg.message_id, text: screen.text, keyboard: screen.keyboard })
+    if (!res.ok && res.blocked) await revokeChat(bot, chatId)
   } catch (err) {
-    log.error('telegram.callback_error', { err: err instanceof Error ? err.name : 'unknown' })
-    await answerCallbackQuery(cb.id)
+    log.error('telegram.callback_error', { bot, err: err instanceof Error ? err.name : 'unknown' })
+    await answerCallbackQuery(bot, cb.id)
   }
 }

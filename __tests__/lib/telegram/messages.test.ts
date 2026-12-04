@@ -1,10 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 
-vi.mock('@/lib/env', () => ({ env: { TELEGRAM_BOT_USERNAME: 'FlowmerceBot' } }))
+vi.mock('@/lib/env', () => ({ env: { TELEGRAM_VENDOR_BOT_USERNAME: 'FlowmerceMerchantBot' } }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import {
-  customerClaimReceivedMessage,
   customerDecisionMessage,
   formatTelegramDate,
   vendorNewClaimMessage,
@@ -72,26 +71,13 @@ describe('messages Telegram — trois langues complètes', () => {
     expect(text).not.toContain('<script>')
   })
 
-  it('réclamation reçue : prénom seul, motif traduit', () => {
-    const { text } = customerClaimReceivedMessage({
-      shop:         'Boutique X',
-      orderId:      'CMD-1',
-      customerName: 'Ahmed Benali',
-      returnReason: 'Mauvaise taille',
-    })
-    expect(text).toContain('مرحباً Ahmed،')
-    expect(text).toContain('Hello Ahmed,')
-    expect(text).toContain('Bonjour Ahmed,')
-    expect(text).not.toContain('Benali')
-    expect(text).toContain('Reason: Wrong size')
-    expect(text).toContain('/stop')
-  })
-
   it('décision : le statut fait foi — un refus est annoncé comme tel quelle que soit la décision portée', () => {
     const { text } = customerDecisionMessage({
-      shop: null, orderId: 'CMD-1', customerName: 'Sara',
+      shop: null, orderId: 'CMD-1', customerName: 'Sara Benali',
       status: 'REJECTED', decision: 'Exchange',
     })
+    expect(text).toContain('Hello Sara,')
+    expect(text).not.toContain('Benali')
     expect(text).toContain('Claim not accepted')
     expect(text).toContain('Demande non retenue')
     expect(text).not.toContain('Exchange approved')

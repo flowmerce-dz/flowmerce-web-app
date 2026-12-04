@@ -384,7 +384,8 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   // ML désactivé (ML_ENABLED !== "true") : aucun appel, la réclamation reste
   // PENDING avec aiDecision/aiScore nuls, mlFailed=false et mlAttempts=0. Le
   // marchand la tranche à partir de la résolution demandée par le client, et
-  // le client n'est notifié qu'à ce moment-là. `mlInput` reste persisté.
+  // le client reçoit « en cours de traitement » (6 bis), puis la décision à ce
+  // moment-là. `mlInput` reste persisté.
   const mlEnabled = env.ML_ENABLED === 'true'
 
   if (enrichedMlPayload && mlEnabled) {
@@ -428,6 +429,29 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         attempts: mlResult.attempts,
       })
     }
+  }
+
+  // 6 bis. Client : une décision immédiate (refus ou approbation automatique)
+  //    lui a déjà été envoyée par applyMLDecision. Sinon — modèle désactivé ou
+  //    en échec, décision laissée au vendeur —, il est prévenu que sa demande
+  //    est en cours de traitement ; la décision finale suivra quand elle sera
+  //    prise. Payload construit hors de la closure (`claim` est un `let`).
+  if (!autoApproved && !autoRejected) {
+    const received: NotificationPayload = {
+      claimId:       claim.id,
+      customerName:  claim.customerName,
+      customerEmail: claim.customerEmail,
+      customerPhone: claim.customerPhone,
+      orderId:       claim.orderId,
+      status:        'PENDING',
+      aiDecision:    null,
+      claimType:     claim.type,
+      note:          null,
+    }
+    after(() =>
+      notifyCustomer(received)
+        .catch((err) => log.error('claim_ingestion.in_progress_notification_error', { err: String(err) })),
+    )
   }
 
   // 7. Telegram (vendeur) : après l'analyse, pour inclure la recommandation

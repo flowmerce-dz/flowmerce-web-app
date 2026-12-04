@@ -1,6 +1,6 @@
 // lib/telegram/daily-summary.ts — Flowmerce
 //
-// Résumé du matin (9 h, heure d'Alger) envoyé aux vendeurs sur Telegram :
+// Résumé du matin (9 h, heure d'Alger) envoyé aux vendeurs par le bot marchand :
 // réclamations de la veille et réclamations encore en attente.
 //
 //   · désactivable par le vendeur (⚙️ Réglages dans le bot, ou la page
@@ -33,7 +33,7 @@ export interface DailySummaryReport {
 
 export async function sendDailySummaries(now = new Date()): Promise<DailySummaryReport> {
   const report: DailySummaryReport = { considered: 0, sent: 0, skipped: 0, failed: 0 }
-  if (!isTelegramConfigured()) return report
+  if (!isTelegramConfigured('vendor')) return report
 
   const today     = algiersDayKey(now)
   const dayEnd    = algiersMidnight(now)
@@ -89,13 +89,14 @@ export async function sendDailySummaries(now = new Date()): Promise<DailySummary
       }
 
       const res = await sendTelegramMessage({
+        bot:    'vendor',
         chatId: link.chatId,
         ...vendorDailySummaryMessage({ shop: link.vendor?.companyName ?? null, day: yesterday, ...figures }),
       })
       if (res.ok) report.sent++
       else {
         report.failed++
-        if (res.blocked) await revokeChat(link.chatId)
+        if (res.blocked) await revokeChat('vendor', link.chatId)
       }
     } catch (err) {
       report.failed++

@@ -52,7 +52,9 @@ const formatDateTime = (d: Date) =>
 const NOTIFICATION_CHANNEL = { EMAIL: 'E-mail', WHATSAPP: 'WhatsApp', TELEGRAM: 'Telegram' } as const
 const NOTIFICATION_KIND = {
   NEW_CLAIM:      'Nouvelle réclamation',
-  CLAIM_RECEIVED: 'Réclamation reçue',
+  // Statut sans décision : « en cours de traitement » (soumission, bienvenue
+  // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
+  CLAIM_RECEIVED: 'Suivi du statut',
   DECISION:       'Décision',
 } as const
 const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const

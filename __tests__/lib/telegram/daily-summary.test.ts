@@ -64,6 +64,8 @@ describe('résumé du matin', () => {
     expect(range).toEqual({ gte: new Date('2026-12-01T23:00:00Z'), lt: new Date('2026-12-02T23:00:00Z') })
     // Chiffres calculés une fois par boutique.
     expect(m.prisma.claim.findMany).toHaveBeenCalledTimes(1)
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'vendor' })
+    expect(m.configured).toHaveBeenCalledWith('vendor')
     const text = m.send.mock.calls[0][0].text as string
     expect(text).toContain('02/12/2026')
     expect(text).toContain('ملخص الأمس')

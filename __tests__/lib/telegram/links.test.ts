@@ -3,9 +3,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 const { mockPrisma, mockEnv, mockSendEmail } = vi.hoisted(() => ({
   mockSendEmail: vi.fn(),
   mockEnv: {
-    TELEGRAM_BOT_TOKEN:      '1:x',
-    TELEGRAM_BOT_USERNAME:   'FlowmerceBot',
-    TELEGRAM_WEBHOOK_SECRET: 's'.repeat(43),
+    TELEGRAM_VENDOR_BOT_TOKEN:        '1:x',
+    TELEGRAM_VENDOR_BOT_USERNAME:     'FlowmerceMerchantBot',
+    TELEGRAM_VENDOR_WEBHOOK_SECRET:   's'.repeat(43),
+    TELEGRAM_CUSTOMER_BOT_TOKEN:      '2:y',
+    TELEGRAM_CUSTOMER_BOT_USERNAME:   'FlowmerceRetoursBot',
+    TELEGRAM_CUSTOMER_WEBHOOK_SECRET: 'c'.repeat(43),
     NEXT_PUBLIC_BASE_URL:    'https://app.flowmerce.dz',
   } as Record<string, unknown>,
   mockPrisma: {
@@ -32,6 +35,7 @@ import {
   createClaimLinkUrl,
   createVendorLinkUrl,
   customerRecipients,
+  revokeChat,
   revokeVendorLink,
   sendLinkAlertEmail,
 } from '@/lib/telegram/links'
@@ -57,7 +61,7 @@ beforeEach(() => {
 describe('jetons du lien « Démarrer »', () => {
   it('créé haché, 30 minutes, lien t.me sans donnée personnelle', async () => {
     const url = await createClaimLinkUrl('claim-1')
-    expect(url).toMatch(/^https:\/\/t\.me\/FlowmerceBot\?start=fmg_[A-Za-z0-9_-]{43}$/)
+    expect(url).toMatch(/^https:\/\/t\.me\/FlowmerceRetoursBot\?start=fmg_[A-Za-z0-9_-]{43}$/)
     const data = mockPrisma.telegramLinkToken.create.mock.calls[0][0].data
     expect(data.tokenHash).toBe(hashToken(url!.split('start=')[1]))
     expect(data).toEqual(expect.objectContaining({ role: 'CUSTOMER', claimId: 'claim-1', userId: null, vendorId: null }))
@@ -66,25 +70,25 @@ describe('jetons du lien « Démarrer »', () => {
     expect(ttl).toBeLessThanOrEqual(30 * 60_000)
   })
 
-  it('jeton vendeur : utilisateur et boutique, aucune réclamation', async () => {
-    await createVendorLinkUrl('user-1', 'vendor-1')
+  it('jeton vendeur : utilisateur et boutique, aucune réclamation, lien du bot marchand', async () => {
+    expect(await createVendorLinkUrl('user-1', 'vendor-1')).toMatch(/^https:\/\/t\.me\/FlowmerceMerchantBot\?start=/)
     expect(mockPrisma.telegramLinkToken.create.mock.calls[0][0].data).toMatchObject({
       role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null,
     })
   })
 
-  it('Telegram non configuré → aucun jeton', async () => {
-    const saved = mockEnv.TELEGRAM_BOT_TOKEN
-    delete mockEnv.TELEGRAM_BOT_TOKEN
+  it('bot client non configuré → aucun jeton client (le bot marchand n’y supplée pas)', async () => {
+    const saved = mockEnv.TELEGRAM_CUSTOMER_BOT_TOKEN
+    delete mockEnv.TELEGRAM_CUSTOMER_BOT_TOKEN
     expect(await createClaimLinkUrl('claim-1')).toBeNull()
     expect(mockPrisma.telegramLinkToken.create).not.toHaveBeenCalled()
-    mockEnv.TELEGRAM_BOT_TOKEN = saved
+    mockEnv.TELEGRAM_CUSTOMER_BOT_TOKEN = saved
   })
 })
 
 describe('consumeLinkToken', () => {
   it('format inattendu : refusé sans lecture en base', async () => {
-    expect(await consumeLinkToken('0555123456', chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(await consumeLinkToken('customer', '0555123456', chat)).toEqual({ ok: false, code: 'invalid_link' })
     expect(mockPrisma.telegramLinkToken.findUnique).not.toHaveBeenCalled()
   })
 
@@ -94,20 +98,20 @@ describe('consumeLinkToken', () => {
     ['expiré', token({ expiresAt: new Date(Date.now() - 1) })],
   ])('jeton %s : refusé', async (_label, row) => {
     mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(row)
-    expect(await consumeLinkToken(RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(await consumeLinkToken('customer', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
     expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
   })
 
   it('deux « Démarrer » simultanés : un seul relie', async () => {
     mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(token())
     mockPrisma.telegramLinkToken.updateMany.mockResolvedValue({ count: 0 })
-    expect(await consumeLinkToken(RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(await consumeLinkToken('customer', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
     expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
   })
 
   it('jeton client : liaison limitée à la réclamation du jeton, identité tirée de Telegram', async () => {
     mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(token())
-    const res = await consumeLinkToken(RAW, chat)
+    const res = await consumeLinkToken('customer', RAW, chat)
     expect(res).toMatchObject({ ok: true, created: true })
     expect(mockPrisma.telegramLink.create.mock.calls[0][0].data).toMatchObject({
       chatId: '555', role: 'CUSTOMER', claimId: 'claim-1', userId: null, vendorId: null, telegramName: '@ahmed',
@@ -116,7 +120,7 @@ describe('consumeLinkToken', () => {
 
   it('jeton client sans réclamation : refusé', async () => {
     mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(token({ claimId: null }))
-    expect(await consumeLinkToken(RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(await consumeLinkToken('customer', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
     expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
   })
 
@@ -125,7 +129,7 @@ describe('consumeLinkToken', () => {
       token({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null }),
     )
     mockPrisma.vendor.findUnique.mockResolvedValue({ userId: 'user-1' })
-    expect(await consumeLinkToken(RAW, chat)).toMatchObject({
+    expect(await consumeLinkToken('vendor', RAW, chat)).toMatchObject({
       ok: true, created: true, link: { role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1' },
     })
   })
@@ -135,15 +139,28 @@ describe('consumeLinkToken', () => {
       token({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null }),
     )
     mockPrisma.vendor.findUnique.mockResolvedValue({ userId: 'user-2' })
-    expect(await consumeLinkToken(RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(await consumeLinkToken('vendor', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
     expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
+  })
+
+  it('jeton présenté au mauvais bot : refusé SANS être consommé', async () => {
+    mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(token())
+    expect(await consumeLinkToken('vendor', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(mockPrisma.telegramLinkToken.updateMany).not.toHaveBeenCalled()
+    expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
+
+    mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(
+      token({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null }),
+    )
+    expect(await consumeLinkToken('customer', RAW, chat)).toEqual({ ok: false, code: 'invalid_link' })
+    expect(mockPrisma.telegramLinkToken.updateMany).not.toHaveBeenCalled()
   })
 
   it('même conversation et même périmètre déjà reliés : rafraîchi, pas dupliqué', async () => {
     mockPrisma.telegramLinkToken.findUnique.mockResolvedValue(token())
     mockPrisma.telegramLink.findFirst.mockResolvedValue({ id: 'link-old' })
     mockPrisma.telegramLink.update.mockResolvedValue({ id: 'link-old' })
-    expect(await consumeLinkToken(RAW, chat)).toMatchObject({ ok: true, created: false })
+    expect(await consumeLinkToken('customer', RAW, chat)).toMatchObject({ ok: true, created: false })
     expect(mockPrisma.telegramLink.create).not.toHaveBeenCalled()
   })
 })
@@ -160,6 +177,14 @@ describe('destinataires et révocation', () => {
     expect(where).toMatchObject({ role: 'CUSTOMER', claimId: 'claim-1', revokedAt: null })
     expect(where.lastActiveAt.gte).toBeInstanceOf(Date)
     expect(where.OR).toBeUndefined()
+  })
+
+  it('/stop ou bot bloqué : seules les liaisons du rôle de CE bot sont désactivées', async () => {
+    mockPrisma.telegramLink.updateMany.mockResolvedValue({ count: 1 })
+    await revokeChat('customer', '555')
+    expect(mockPrisma.telegramLink.updateMany.mock.calls[0][0].where).toEqual({ chatId: '555', role: 'CUSTOMER', revokedAt: null })
+    await revokeChat('vendor', '555')
+    expect(mockPrisma.telegramLink.updateMany.mock.calls[1][0].where).toEqual({ chatId: '555', role: 'VENDOR', revokedAt: null })
   })
 
   it('un vendeur ne peut révoquer qu’une liaison de sa propre boutique', async () => {
@@ -186,23 +211,21 @@ describe('e-mail d’alerte de nouvelle liaison', () => {
     expect(mail.text).toContain('https://app.flowmerce.dz/dashboard/notifications')
   })
 
-  it('client : adresse de la réclamation, consigne /stop, aucun lien Flowmerce', async () => {
+  it('client : aucun e-mail (il ne reçoit que la décision de sa réclamation)', async () => {
     mockPrisma.claim.findUnique.mockResolvedValue({ customerEmail: 'client@mail.com' })
     await sendLinkAlertEmail(link({}))
-    const mail = mockSendEmail.mock.calls[0][0]
-    expect(mail.to).toBe('client@mail.com')
-    expect(mail.text).toContain('/stop')
-    expect(mail.text).not.toContain('https://')
-    expect(mail.html).not.toContain('<a ')
+    expect(mockSendEmail).not.toHaveBeenCalled()
+    expect(mockPrisma.claim.findUnique).not.toHaveBeenCalled()
   })
 
   it('adresse inutilisable : aucun envoi ; échec d’envoi : ne lève jamais', async () => {
-    mockPrisma.claim.findUnique.mockResolvedValue({ customerEmail: 'pas-une-adresse' })
-    await sendLinkAlertEmail(link({}))
+    const vendorLink = link({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null })
+    mockPrisma.user.findUnique.mockResolvedValue({ email: 'pas-une-adresse' })
+    await sendLinkAlertEmail(vendorLink)
     expect(mockSendEmail).not.toHaveBeenCalled()
 
-    mockPrisma.claim.findUnique.mockResolvedValue({ customerEmail: 'client@mail.com' })
+    mockPrisma.user.findUnique.mockResolvedValue({ email: 'shop@example.com' })
     mockSendEmail.mockRejectedValueOnce(new Error('smtp down'))
-    await expect(sendLinkAlertEmail(link({}))).resolves.toBeUndefined()
+    await expect(sendLinkAlertEmail(vendorLink)).resolves.toBeUndefined()
   })
 })

@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({
   consume:         vi.fn(),
   revokeChat:      vi.fn(),
   alert:           vi.fn(),
-  claimReceived:   vi.fn(),
+  welcome:         vi.fn(),
   rateLimit:       vi.fn(),
   vendorFind:      vi.fn(),
   loadCtx:         vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('@/lib/telegram/links', () => ({
   revokeChat:         m.revokeChat,
   sendLinkAlertEmail: m.alert,
 }))
-vi.mock('@/lib/telegram/notify', () => ({ telegramSendClaimReceived: m.claimReceived }))
+vi.mock('@/lib/telegram/notify', () => ({ telegramWelcomeCustomer: m.welcome }))
 vi.mock('@/lib/telegram/menu', () => ({
   loadChatContext:     m.loadCtx,
   sendHome:            m.sendHome,
@@ -52,103 +52,126 @@ beforeEach(() => {
 })
 
 describe('handleTelegramUpdate', () => {
-  it('/start <jeton> client (formulaire) : « réclamation reçue » et e-mail d’alerte', async () => {
+  it('/start <jeton> client (bot client) : bienvenue avec statut ou décision (notify), pas d’e-mail d’alerte', async () => {
     const link = { id: 'l1', chatId: '555', role: 'CUSTOMER', claimId: 'claim-1' }
     m.consume.mockResolvedValue({ ok: true, link, created: true })
 
-    await handleTelegramUpdate(message(`/start ${RAW}`))
+    await handleTelegramUpdate('customer', message(`/start ${RAW}`))
 
-    expect(m.consume).toHaveBeenCalledWith(RAW, { chatId: '555', telegramName: '@ahmed' })
-    expect(m.claimReceived).toHaveBeenCalledWith(link, 'claim-1')
-    expect(m.alert).toHaveBeenCalledWith(link)
+    expect(m.consume).toHaveBeenCalledWith('customer', RAW, { chatId: '555', telegramName: '@ahmed' })
+    expect(m.welcome).toHaveBeenCalledWith(link)
+    expect(m.send).not.toHaveBeenCalled()
+    expect(m.alert).not.toHaveBeenCalled()
   })
 
-  it('/start <jeton> vendeur : confirmation au nom de la boutique ; pas de nouvel e-mail si déjà relié', async () => {
-    m.consume.mockResolvedValue({ ok: true, created: false, link: { id: 'l1', chatId: '555', role: 'VENDOR', vendorId: 'v1' } })
+  it('/start <jeton> vendeur (bot marchand) : confirmation au nom de la boutique ; e-mail d’alerte à la 1re liaison seulement', async () => {
+    const link = { id: 'l1', chatId: '555', role: 'VENDOR', vendorId: 'v1' }
+    m.consume.mockResolvedValue({ ok: true, created: false, link })
     m.vendorFind.mockResolvedValue({ companyName: 'Boutique X' })
 
-    await handleTelegramUpdate(message(`/start ${RAW}`))
+    await handleTelegramUpdate('vendor', message(`/start ${RAW}`))
 
+    expect(m.consume).toHaveBeenCalledWith('vendor', RAW, { chatId: '555', telegramName: '@ahmed' })
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'vendor', chatId: '555' })
     expect(m.send.mock.calls[0][0].text).toContain('Boutique X')
     expect(m.alert).not.toHaveBeenCalled()
+    expect(m.welcome).not.toHaveBeenCalled()
+
+    m.consume.mockResolvedValue({ ok: true, created: true, link })
+    await handleTelegramUpdate('vendor', message(`/start ${RAW}`))
+    expect(m.alert).toHaveBeenCalledWith(link)
   })
 
   it('/start <jeton invalide> : message « lien invalide », rien n’est relié', async () => {
     m.consume.mockResolvedValue({ ok: false, code: 'invalid_link' })
-    await handleTelegramUpdate(message('/start 0555123456'))
+    await handleTelegramUpdate('customer', message('/start 0555123456'))
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'customer' })
     expect(m.send.mock.calls[0][0].text).toContain('This link is invalid or has expired')
+    expect(m.send.mock.calls[0][0].text).toContain('after you submit your return request')
     expect(m.alert).not.toHaveBeenCalled()
   })
 
-  it('/start seul : accueil, aucune liaison tentée', async () => {
-    await handleTelegramUpdate(message('/start'))
+  it('/start seul : accueil propre à chaque bot, aucune liaison tentée', async () => {
+    await handleTelegramUpdate('vendor', message('/start'))
+    await handleTelegramUpdate('customer', message('/start'))
     expect(m.consume).not.toHaveBeenCalled()
-    expect(m.send.mock.calls[0][0].text).toContain('Flowmerce sends return claim notifications here')
+    expect(m.loadCtx).toHaveBeenNthCalledWith(1, 'vendor', '555')
+    expect(m.loadCtx).toHaveBeenNthCalledWith(2, 'customer', '555')
+    expect(m.send.mock.calls[0][0].text).toContain('new claim notifications')
+    expect(m.send.mock.calls[1][0].text).toContain('decision on your return request')
   })
 
-  it('/stop : toutes les liaisons de la conversation désactivées', async () => {
-    await handleTelegramUpdate(message('/stop'))
-    expect(m.revokeChat).toHaveBeenCalledWith('555')
+  it('/stop : liaisons de la conversation désactivées sur CE bot', async () => {
+    await handleTelegramUpdate('customer', message('/stop'))
+    expect(m.revokeChat).toHaveBeenCalledWith('customer', '555')
     expect(m.send.mock.calls[0][0].text).toContain('Notifications stopped')
   })
 
   it('bot bloqué (my_chat_member « kicked ») : liaisons désactivées', async () => {
-    await handleTelegramUpdate({
+    await handleTelegramUpdate('vendor', {
       update_id: 2,
       my_chat_member: { chat: { id: 555, type: 'private' }, new_chat_member: { status: 'kicked' } },
     })
-    expect(m.revokeChat).toHaveBeenCalledWith('555')
+    expect(m.revokeChat).toHaveBeenCalledWith('vendor', '555')
   })
 
   it('groupe, autre bot ou débit dépassé : ignoré', async () => {
-    await handleTelegramUpdate(message(`/start ${RAW}`, { chat: { id: -100, type: 'group' } }))
-    await handleTelegramUpdate(message(`/start ${RAW}`, { from: { id: 9, is_bot: true } }))
+    await handleTelegramUpdate('vendor', message(`/start ${RAW}`, { chat: { id: -100, type: 'group' } }))
+    await handleTelegramUpdate('vendor', message(`/start ${RAW}`, { from: { id: 9, is_bot: true } }))
     m.rateLimit.mockResolvedValue(false)
-    await handleTelegramUpdate(message(`/start ${RAW}`))
+    await handleTelegramUpdate('vendor', message(`/start ${RAW}`))
     expect(m.consume).not.toHaveBeenCalled()
     expect(m.send).not.toHaveBeenCalled()
   })
 
   it('réponse refusée car le bot est bloqué : conversation désactivée', async () => {
     m.send.mockResolvedValue({ ok: false, error: 'telegram_403', blocked: true })
-    await handleTelegramUpdate(message('bonjour'))
-    expect(m.revokeChat).toHaveBeenCalledWith('555')
+    await handleTelegramUpdate('customer', message('bonjour'))
+    expect(m.revokeChat).toHaveBeenCalledWith('customer', '555')
   })
 
   it('/start ou /menu d’une conversation déjà reliée : menu', async () => {
     m.loadCtx.mockResolvedValue({ vendor: { vendorId: 'v1' }, customer: [], links: [] })
-    await handleTelegramUpdate(message('/start'))
-    await handleTelegramUpdate(message('/menu'))
+    await handleTelegramUpdate('vendor', message('/start'))
+    await handleTelegramUpdate('vendor', message('/menu'))
     expect(m.sendHome).toHaveBeenCalledTimes(2)
+    expect(m.sendHome).toHaveBeenCalledWith('vendor', '555', undefined)
     expect(m.consume).not.toHaveBeenCalled()
   })
 
   it('/menu d’une conversation non reliée : accueil, pas de menu', async () => {
     m.loadCtx.mockResolvedValue({ vendor: null, customer: [], links: [] })
-    await handleTelegramUpdate(message('/menu'))
+    await handleTelegramUpdate('customer', message('/menu'))
     expect(m.sendHome).not.toHaveBeenCalled()
-    expect(m.send.mock.calls[0][0].text).toContain('Flowmerce sends return claim notifications here')
+    expect(m.send.mock.calls[0][0].text).toContain('decision on your return request')
     expect(m.send.mock.calls[0][0].text).not.toContain('My returns')
   })
 
-  it('texte libre : recherche vendeur d’abord, rappel sinon', async () => {
+  it('texte libre : recherche vendeur d’abord (bot marchand), rappel sinon', async () => {
     m.search.mockResolvedValueOnce(true)
-    await handleTelegramUpdate(message('CMD-10482'))
+    await handleTelegramUpdate('vendor', message('CMD-10482'))
     expect(m.search).toHaveBeenCalledWith('555', 'CMD-10482', undefined)
     expect(m.send).not.toHaveBeenCalled()
 
-    await handleTelegramUpdate(message('bonjour'))
+    await handleTelegramUpdate('vendor', message('bonjour'))
+    expect(m.send.mock.calls[0][0].text).toContain('only sends notifications')
+  })
+
+  it('texte libre sur le bot client : jamais de recherche vendeur, rappel', async () => {
+    await handleTelegramUpdate('customer', message('CMD-10482'))
+    expect(m.search).not.toHaveBeenCalled()
+    expect(m.send.mock.calls[0][0]).toMatchObject({ bot: 'customer' })
     expect(m.send.mock.calls[0][0].text).toContain('only sends notifications')
   })
 
   it('appui sur un bouton : transmis au menu, sous la même limite de débit', async () => {
     const cb = { id: 'cb1', from: { id: 555 }, message: { message_id: 9, chat: { id: 555, type: 'private' } }, data: 'vp:0' }
-    await handleTelegramUpdate({ update_id: 3, callback_query: cb })
-    expect(m.callback).toHaveBeenCalledWith(cb)
+    await handleTelegramUpdate('vendor', { update_id: 3, callback_query: cb })
+    expect(m.callback).toHaveBeenCalledWith('vendor', cb)
 
     m.callback.mockClear()
     m.rateLimit.mockResolvedValue(false)
-    await handleTelegramUpdate({ update_id: 4, callback_query: cb })
+    await handleTelegramUpdate('vendor', { update_id: 4, callback_query: cb })
     expect(m.callback).not.toHaveBeenCalled()
   })
 })
