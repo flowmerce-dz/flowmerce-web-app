@@ -7,16 +7,17 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(cuid())
-  email     String    @unique
-  password  String
-  name      String
-  role      Role      @default(VENDOR)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  accounts  Account[]
-  sessions  Session[]
-  vendor    Vendor?
+  id              String          @id @default(cuid())
+  email           String          @unique
+  password        String
+  name            String
+  role            Role            @default(VENDOR)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  accounts        Account[]
+  sessions        Session[]
+  vendor          Vendor?
+  waitlistEntries WaitlistEntry[]
 
   @@index([role])
 }
@@ -56,6 +57,22 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// Liste d'attente publique : l'inscription en libre-service est fermée, un
+// administrateur crée les comptes marchands à partir de ces demandes.
+model WaitlistEntry {
+  id          String    @id @default(cuid())
+  name        String
+  shopName    String
+  phone       String
+  email       String    @unique
+  createdAt   DateTime  @default(now())
+  convertedAt DateTime?
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
 }
 
 model Vendor {

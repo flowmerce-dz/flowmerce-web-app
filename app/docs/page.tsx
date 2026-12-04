@@ -34,7 +34,7 @@ const STEPS = [
     title: "Créez votre compte",
     time: "2 minutes",
     body: "Inscription par email, sans carte bancaire. Vous arrivez directement sur votre tableau de bord.",
-    link: { label: "Créer mon compte", href: "/auth/register" },
+    link: { label: "Rejoindre la liste d’attente", href: "/liste-attente" },
   },
   {
     icon: BadgeCheck,
@@ -279,10 +279,10 @@ export default function DocsMerchantPage() {
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <Link
-                href="/auth/register"
+                href="/liste-attente"
                 className={`inline-flex items-center justify-center rounded-control bg-white px-5 py-3 text-sm font-semibold text-deep transition-[background-color,transform] hover:bg-white/90 active:translate-y-px ${FOCUS}`}
               >
-                Commencer gratuitement
+                Rejoindre la liste d’attente
               </Link>
               <Link
                 href="/docs/developpeurs"

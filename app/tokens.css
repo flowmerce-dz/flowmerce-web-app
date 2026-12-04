@@ -1,0 +1,102 @@
+/* Système des pages publiques (landing, contact, docs : nav et pied de page).
+   Accent tiré du logo (#3B66EC, oklch 56% 0.208 266), assombri de trois points
+   pour tenir 4.5:1 sur le papier. Les jetons historiques de globals.css
+   (brand, surface, body, faint, line…) restent intacts : le tableau de bord et
+   les pages d’authentification ne bougent pas.
+   Aucun des neuf noms propres à Tailwind (text-xs à text-3xl, ease-*) n’est
+   redéclaré ici, pour ne rien décaler ailleurs dans l’app. */
+@theme static {
+  /* Papier et encre (l’encre reste --color-ink, déclarée dans globals.css) */
+  --color-paper: oklch(98.6% 0.004 265);
+  --color-paper-2: oklch(96.2% 0.009 265);
+  --color-paper-3: oklch(93% 0.014 265);
+  --color-ink-2: oklch(42% 0.035 268);
+  --color-muted: oklch(50% 0.03 268);
+  --color-rule: oklch(90.5% 0.014 265);
+  --color-edge: oklch(62% 0.03 268);
+
+  /* Accent unique, du logo */
+  --color-accent: oklch(53% 0.2 266);
+  --color-accent-hover: oklch(47% 0.19 266);
+  --color-accent-ink: oklch(98.6% 0.004 265);
+  --color-focus: oklch(53% 0.2 266);
+
+  /* États */
+  --color-error: oklch(50% 0.2 17);
+  --color-success: oklch(49% 0.13 150);
+
+  /* Échelle de risque, calée sur le papier et le papier 2 */
+  --color-risk-low-2: oklch(49% 0.13 150);
+  --color-risk-mid-2: oklch(51% 0.14 52);
+  --color-risk-high-2: oklch(50% 0.2 17);
+
+  /* Sur l’encre (bloc de code, bande tarifs) */
+  --color-on-ink: oklch(76% 0.03 265);
+  --color-rule-on-ink: oklch(36% 0.05 267);
+  --color-code: oklch(88% 0.02 265);
+  --color-code-key: oklch(84% 0.06 230);
+  --color-code-verb: oklch(80% 0.11 266);
+  --color-code-string: oklch(82% 0.1 186);
+  --color-code-ok: oklch(82% 0.12 150);
+
+  /* Type : Plus Jakarta Sans fait tout, en 400, 600 et 800 */
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --text-md: 1rem;
+  --text-md--line-height: 1.6;
+  --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --text-lead--line-height: 1.45;
+  --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem);
+  --text-title--line-height: 1.2;
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.25rem);
+  --text-section--line-height: 1.06;
+  --text-display-s: clamp(2.5rem, 3.6vw + 0.75rem, 3.75rem);
+  --text-display-s--line-height: 1.04;
+  --text-display: clamp(3rem, 5vw + 1rem, 5.25rem);
+  --text-display--line-height: 1;
+
+  --tracking-display: -0.03em;
+  --shadow-card: 0 1px 2px oklch(20% 0.02 265 / 0.06);
+  --radius-pill: 999px;
+}
+
+:root {
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+  --container: 1440px;
+  --gutter: 64px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+  --section-gap-l: 176px;
+  --nav-height: 64px;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+  --rule-hair: 1px;
+}
+
+@media (max-width: 60rem) {
+  :root { --gutter: 24px; --section-gap-s: 80px; --section-gap: 96px; --section-gap-l: 120px; }
+}
+
+@media (max-width: 40rem) {
+  :root { --gutter: 16px; --section-gap-s: 56px; --section-gap: 72px; --section-gap-l: 96px; --gap-columns: 16px; }
+}

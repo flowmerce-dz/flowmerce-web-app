@@ -1,0 +1,34 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "site",
+  "shape": "Workbench",
+  "theme": "brand",
+  "genre": "modern-minimal",
+  "axes": "light/grotesk-sans/chromatic-blue",
+  "hero": "Stage",
+  "nav": "edge-aligned",
+  "footer": "index columns",
+  "imagery": "product built (1 slot)",
+  "photos": [],
+  "entry": "settle",
+  "fingerprint": "stage/steps/rows/split/statement/split/rows/offer-band",
+  "sections": [
+   "hero:stage",
+   "steps",
+   "rows:sticky-head",
+   "split:score-card",
+   "statement",
+   "split:code",
+   "rows:faq",
+   "band:offer"
+  ],
+  "signature": "one return claim arriving instructed, decision left to the merchant",
+  "waived": [
+   "84"
+  ],
+  "prompt": "Flowmerce landing: returns and fraud scoring for Algerian e-commerce merchants, waitlist",
+  "date": "2026-12-04"
+ }
+]

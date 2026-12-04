@@ -2,10 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Store, LayoutDashboard, FileWarning } from "lucide-react";
+import { ClipboardList, Store, LayoutDashboard, FileWarning, ListTodo } from "lucide-react";
 import { SITE_LINKS } from "@/components/layout/siteLinks";
 
 const adminLinks = [
+  {
+    href: "/admin/waitlist",
+    label: "Liste d’attente",
+    sublabel: "Demandes & comptes",
+    Icon: ListTodo,
+  },
   {
     href: "/admin/vendors",
     label: "Inscriptions",

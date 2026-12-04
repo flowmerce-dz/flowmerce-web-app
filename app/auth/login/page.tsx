@@ -47,8 +47,8 @@ function LoginAside() {
         <div className="mb-4 h-px bg-white/15" />
         <p className="text-[13px] text-white/70">
           Pas encore vendeur ?{" "}
-          <Link href="/auth/register" className="font-semibold text-white hover:underline">
-            Créer un compte
+          <Link href="/liste-attente" className="font-semibold text-white hover:underline">
+            Rejoindre la liste d’attente
           </Link>
         </p>
       </div>
@@ -95,8 +95,8 @@ function LoginForm() {
       footer={
         <>
           Pas encore de compte ?{" "}
-          <Link href="/auth/register" className={AUTH_LINK}>
-            S’inscrire
+          <Link href="/liste-attente" className={AUTH_LINK}>
+            Rejoindre la liste d’attente
           </Link>
         </>
       }
