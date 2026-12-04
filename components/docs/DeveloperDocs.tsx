@@ -1187,10 +1187,10 @@ if (![1].includes(form.version)) {
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/auth/register"
+              href="/liste-attente"
               className="bg-brand text-white px-7 py-3 rounded-card text-sm font-semibold shadow-lg shadow-indigo-200 hover:bg-brand-dark transition-all"
             >
-              Créer mon compte
+              Rejoindre la liste d’attente
             </Link>
             <Link
               href="/dashboard/api-keys"

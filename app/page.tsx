@@ -383,8 +383,8 @@ export default function HomePage() {
               className="fm-enter mt-10 flex flex-col sm:flex-row gap-3"
               style={{ animationDelay: "180ms" }}
             >
-              <Link href="/auth/register" className={BTN_PRIMARY}>
-                Commencer gratuitement
+              <Link href="/liste-attente" className={BTN_PRIMARY}>
+                Rejoindre la liste d’attente
               </Link>
               <a href="#etapes" className={BTN_SECONDARY}>
                 Comment ça marche
@@ -704,8 +704,8 @@ export default function HomePage() {
             <p className="mt-4 text-[15px] text-body leading-relaxed">
               0 DA par mois, sans carte bancaire et sans engagement.
             </p>
-            <Link href="/auth/register" className={`${BTN_PRIMARY} mt-7`}>
-              Commencer gratuitement
+            <Link href="/liste-attente" className={`${BTN_PRIMARY} mt-7`}>
+              Rejoindre la liste d’attente
             </Link>
           </div>
 
@@ -801,10 +801,10 @@ export default function HomePage() {
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link
-              href="/auth/register"
+              href="/liste-attente"
               className={`inline-flex items-center justify-center bg-white text-deep px-5 py-3 rounded-control text-sm font-semibold hover:bg-white/90 active:translate-y-px transition-[background-color,transform] ${FOCUS}`}
             >
-              Commencer gratuitement
+              Rejoindre la liste d’attente
             </Link>
             <Link
               href="/auth/login"

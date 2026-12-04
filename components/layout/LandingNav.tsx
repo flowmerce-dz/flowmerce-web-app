@@ -190,8 +190,8 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
                   <Link href="/auth/login" className={NAV_BTN_GHOST}>
                     Se connecter
                   </Link>
-                  <Link href="/auth/register" className={NAV_BTN_PRIMARY}>
-                    Commencer gratuitement
+                  <Link href="/liste-attente" className={NAV_BTN_PRIMARY}>
+                    Rejoindre la liste d’attente
                   </Link>
                 </>
               )}
@@ -209,10 +209,10 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
               </Link>
             ) : (
               <Link
-                href="/auth/register"
+                href="/liste-attente"
                 className={`bg-brand text-on-brand text-xs font-semibold px-3 py-2 rounded-control hover:bg-brand-dark active:translate-y-px transition-[background-color,transform] whitespace-nowrap ${FOCUS}`}
               >
-                Commencer
+                Liste d’attente
               </Link>
             )}
             <button
@@ -316,11 +316,11 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
           ) : (
             <>
               <Link
-                href="/auth/register"
+                href="/liste-attente"
                 onClick={() => setOpen(false)}
                 className={`w-full bg-brand text-on-brand text-sm font-semibold px-4 py-3 rounded-control hover:bg-brand-dark active:translate-y-px transition-[background-color,transform] text-center ${FOCUS}`}
               >
-                Commencer gratuitement
+                Rejoindre la liste d’attente
               </Link>
               <Link
                 href="/auth/login"
