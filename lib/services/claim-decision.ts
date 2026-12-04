@@ -30,6 +30,7 @@
 // l'appel qui a effectivement modifié la ligne (`count === 1`) notifie le
 // client. Un second passage ne change rien et n'envoie rien.
 
+import { after } from 'next/server'
 import { Prisma, type ReturnPolicy } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { notifyCustomer } from '@/lib/services/notification'
@@ -355,16 +356,19 @@ export async function applyMLDecision(
     }
   }
 
-  notifyCustomer({
-    customerName:  claim.customerName,
-    customerEmail: claim.customerEmail,
-    customerPhone: claim.customerPhone,
-    orderId:       claim.orderId,
-    status:        targetStatus,
-    aiDecision:    decision,
-    claimType:     claim.type,
-    note:          null,
-  }).catch((err) => log.error('claim_decision.notification_error', { err: String(err) }))
+  // after() : l'envoi survit à la fin de la réponse (Vercel).
+  after(() =>
+    notifyCustomer({
+      customerName:  claim.customerName,
+      customerEmail: claim.customerEmail,
+      customerPhone: claim.customerPhone,
+      orderId:       claim.orderId,
+      status:        targetStatus,
+      aiDecision:    decision,
+      claimType:     claim.type,
+      note:          null,
+    }).catch((err) => log.error('claim_decision.notification_error', { err: String(err) })),
+  )
 
   log.info(autoReject ? 'claim_decision.auto_rejected' : 'claim_decision.auto_approved', {
     claimId:  claim.id,

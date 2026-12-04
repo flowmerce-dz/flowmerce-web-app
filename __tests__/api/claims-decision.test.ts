@@ -21,6 +21,12 @@ const mockNotify = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/services/notification', () => ({ notifyCustomer: mockNotify }))
+// after() exige un contexte de requête Next, absent en test : le callback est
+// exécuté immédiatement pour que la notification reste observable.
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => unknown) => { void task() },
+}))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/getSession', () => ({
   getSessionServer: vi.fn().mockResolvedValue({

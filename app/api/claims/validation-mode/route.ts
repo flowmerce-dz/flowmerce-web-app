@@ -4,7 +4,7 @@
 // Si on passe en AI_AUTO → approuve immédiatement tous les claims PENDING.
 // Retourne { validationMode, approved } où approved = nombre de claims approuvés.
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { getSessionServer }          from '@/lib/getSession'
 import { notifyCustomer }            from '@/lib/services/notification'
@@ -95,16 +95,19 @@ export async function PATCH(req: NextRequest) {
             },
           })
 
-          notifyCustomer({
-            customerName:  claim.customerName,
-            customerEmail: claim.customerEmail,
-            customerPhone: claim.customerPhone ?? null,
-            orderId:       claim.orderId,
-            status:        'APPROVED',
-            aiDecision:    decision,
-            claimType:     claim.type,
-            note:          null,
-          }).catch(err => log.error('validation_mode.notification_error', { err: String(err) }))
+          // after() : l'envoi survit à la fin de la réponse (Vercel).
+          after(() =>
+            notifyCustomer({
+              customerName:  claim.customerName,
+              customerEmail: claim.customerEmail,
+              customerPhone: claim.customerPhone ?? null,
+              orderId:       claim.orderId,
+              status:        'APPROVED',
+              aiDecision:    decision,
+              claimType:     claim.type,
+              note:          null,
+            }).catch(err => log.error('validation_mode.notification_error', { err: String(err) })),
+          )
 
           approved++
         })

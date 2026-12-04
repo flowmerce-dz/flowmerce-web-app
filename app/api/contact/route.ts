@@ -2,9 +2,9 @@
 //
 // Formulaire de contact public.
 //
-// Destination : GMAIL_USER, via le même transport nodemailer que les
-// notifications client. Le `replyTo` porte l'adresse du visiteur pour
-// qu'une réponse parte directement vers lui depuis la boîte Gmail.
+// Destination : contact@flowmerce-dz.com, via le transport partagé de
+// `lib/email.ts`. Le `replyTo` porte l'adresse du visiteur pour qu'une
+// réponse parte directement vers lui.
 //
 // Rien n'est persisté : pas de modèle ContactMessage, donc pas de migration.
 // Si un jour l'historique des demandes est nécessaire, c'est ici qu'il faudra
@@ -23,11 +23,12 @@
 // ressource coûteuse (l'envoi) sans punir l'erreur de saisie.
 
 import { NextRequest, NextResponse } from 'next/server'
-import nodemailer from 'nodemailer'
 import { z } from 'zod'
 import { checkRateLimit } from '@/lib/rate-limit'
-import { env } from '@/lib/env'
+import { escapeHtml, sendEmail } from '@/lib/email'
 import { log } from '@/lib/logger'
+
+const CONTACT_INBOX = 'contact@flowmerce-dz.com'
 
 const ContactSchema = z.object({
   name:    z.string().trim().min(2, 'Nom trop court').max(120),
@@ -36,14 +37,6 @@ const ContactSchema = z.object({
   message: z.string().trim().min(20, 'Message trop court').max(4000),
   website: z.string().optional(), // piège à bots, doit rester vide
 })
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
 
 export async function POST(req: NextRequest) {
   let body: unknown
@@ -82,19 +75,10 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const user = env.GMAIL_USER
-  const pass = env.GMAIL_APP_PASSWORD
-
   try {
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user, pass },
-    })
-
-    await transporter.sendMail({
-      from:    `"Flowmerce contact" <${user}>`,
-      to:      user,
-      replyTo: `"${name}" <${email}>`,
+    await sendEmail({
+      to:      CONTACT_INBOX,
+      replyTo: email,
       subject: `Contact site : ${name}${shop ? ` (${shop})` : ''}`,
       text: [
         `Nom     : ${name}`,

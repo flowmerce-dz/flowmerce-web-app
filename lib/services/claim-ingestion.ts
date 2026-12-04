@@ -10,6 +10,7 @@
 //
 // Les validations spécifiques (rate limit, anti-HTML) restent dans les routes.
 
+import { after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import {
@@ -19,7 +20,7 @@ import {
 } from '@/lib/fraud-score'
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision } from '@/lib/services/claim-decision'
-import { notifyCustomer } from '@/lib/services/notification'
+import { notifyCustomer, type NotificationPayload } from '@/lib/services/notification'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
 
@@ -293,7 +294,9 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   // prédiction, pas d'auto-approve, rien à afficher au vendeur.
   if (policyViolation) {
     if (policyViolation.notify) {
-      notifyCustomer({
+      // Payload construit hors de la closure : `claim` est un `let`, son type
+      // ne serait pas conservé à l'intérieur.
+      const notification: NotificationPayload = {
         customerName:  claim.customerName,
         customerEmail: claim.customerEmail,
         customerPhone: claim.customerPhone,
@@ -302,7 +305,12 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         aiDecision:    'Reject',
         claimType:     claim.type,
         note:          policyViolation.message,
-      }).catch((err) => log.error('claim_ingestion.notification_error', { err: String(err) }))
+      }
+      // after() : l'envoi survit à la fin de la réponse (Vercel).
+      after(() =>
+        notifyCustomer(notification)
+          .catch((err) => log.error('claim_ingestion.notification_error', { err: String(err) })),
+      )
     }
 
     log.info('claim_ingestion.policy_rejected', {

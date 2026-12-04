@@ -111,6 +111,12 @@ vi.mock('@/lib/fraud-score', () => mockFraudScore)
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/services/return-policy', () => mockReturnPolicy)
 vi.mock('@/lib/services/notification', () => ({ notifyCustomer: vi.fn().mockResolvedValue(undefined) }))
+// after() exige un contexte de requête Next, absent en test : le callback est
+// exécuté immédiatement pour que la notification reste observable.
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => unknown) => { void task() },
+}))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 describe('ingestClaim', () => {

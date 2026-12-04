@@ -23,11 +23,6 @@ const ServerSchema = z.object({
   ML_INTERNAL_SECRET: z
     .string()
     .min(8, "ML_INTERNAL_SECRET must be at least 8 characters"),
-
-  GMAIL_USER: z.string().email(),
-  GMAIL_APP_PASSWORD: z
-    .string()
-    .min(16, "GMAIL_APP_PASSWORD must be at least 16 characters"),
 });
 
 const ClientSchema = z.object({
