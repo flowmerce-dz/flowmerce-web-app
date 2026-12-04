@@ -5,10 +5,8 @@
 //
 // Envoi via le transport partagé de `lib/email.ts`.
 //
-// Prérequis : public/logo-mark.png dans votre projet Next.js
+// Images : servies en URL absolue depuis public/ (logo-mark.png, email-icons/).
 
-import path       from 'path'
-import fs         from 'fs'
 import { log }    from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import type { VendorDecision } from '@/lib/constants'
@@ -28,22 +26,16 @@ export interface NotificationPayload {
   note?:          string | null
 }
 
-// ── Icônes PNG inline via CID (compatibles Gmail/Outlook/Apple Mail) ──────────
+// ── Images en URL absolue ─────────────────────────────────────────────────────
 // Les SVG inline sont strippés par la plupart des clients mail — on passe par
-// des PNG attachés en CID, comme le logo.
+// des PNG hébergés, référencés en URL absolue.
+
+const ASSET_BASE_URL = process.env.APP_URL || 'https://www.flowmerce-dz.com'
 
 type IconKey = 'exchange' | 'repair' | 'reject' | 'clock' | 'note'
 
-const ICON_CID: Record<IconKey, string> = {
-  exchange: 'flowmerce-icon-exchange',
-  repair:   'flowmerce-icon-repair',
-  reject:   'flowmerce-icon-reject',
-  clock:    'flowmerce-icon-clock',
-  note:     'flowmerce-icon-note',
-}
-
 function iconImg(name: IconKey, size = 28): string {
-  return `<img src="cid:${ICON_CID[name]}" alt="" width="${size}" height="${size}" style="display:inline-block;border:0;vertical-align:middle;" />`
+  return `<img src="${ASSET_BASE_URL}/email-icons/${name}.png" alt="" width="${size}" height="${size}" style="display:inline-block;border:0;vertical-align:middle;" />`
 }
 
 // ── Config décision ML ────────────────────────────────────────────────────────
@@ -115,7 +107,7 @@ function buildEmailHtml(p: NotificationPayload): string {
   const orderId      = escapeHtml(p.orderId)
   const note         = p.note?.trim() ? escapeHtml(p.note) : ''
 
-  // Icône PNG dans un cercle coloré (CID inline — compatible Gmail/Outlook)
+  // Icône PNG dans un cercle coloré
   const decisionIcon = `
     <table cellpadding="0" cellspacing="0" style="margin:0 auto 8px;">
       <tr><td style="background:${cfg.accent}18;border-radius:50%;width:56px;height:56px;text-align:center;vertical-align:middle;padding:14px;">
@@ -152,7 +144,7 @@ function buildEmailHtml(p: NotificationPayload): string {
   <!-- On l'affiche directement sans div wrapper (pas de fond    -->
   <!-- supplémentaire = pas de fond noir parasite).              -->
   <tr><td style="padding:0 0 24px;text-align:center;">
-    <img src="cid:flowmerce-logo"
+    <img src="${ASSET_BASE_URL}/logo-mark.png"
          alt="Flowmerce" width="56" height="56"
          style="display:inline-block;border-radius:14px;border:0;" />
     <p style="margin:8px 0 0;font-size:17px;font-weight:700;color:#0f172a;letter-spacing:-0.3px;">Flowmerce</p>
@@ -245,40 +237,10 @@ export async function notifyCustomer(p: NotificationPayload): Promise<void> {
     ? `${cfg.label} — Commande #${p.orderId}`
     : `Mise à jour de votre retour — Commande #${p.orderId}`
 
-  const logoPath   = path.join(process.cwd(), 'public', 'logo-mark.png')
-  const logoExists = fs.existsSync(logoPath)
-
-  if (!logoExists) {
-    log.warn('notification.logo_missing', { path: 'public/logo-mark.png' })
-  }
-
-  // Icônes décision en PNG attachées via CID (les SVG inline sont strippés
-  // par Gmail/Outlook). On joint uniquement celles présentes sur disque.
-  const iconsDir = path.join(process.cwd(), 'public', 'email-icons')
-  const iconAttachments = (Object.entries(ICON_CID) as [IconKey, string][])
-    .map(([key, cid]) => ({
-      filename:           `${key}.png`,
-      path:               path.join(iconsDir, `${key}.png`),
-      cid,
-      contentDisposition: 'inline' as const,
-    }))
-    .filter(a => fs.existsSync(a.path))
-
   await sendEmail({
     to:      p.customerEmail,
     subject,
     html:    buildEmailHtml(p),
-    // Logo + icônes décision en pièces jointes inline CID (seule méthode
-    // acceptée par Gmail pour l'affichage d'images embarquées).
-    attachments: [
-      ...(logoExists ? [{
-        filename:           'logo-mark.png',
-        path:               logoPath,
-        cid:                'flowmerce-logo',
-        contentDisposition: 'inline' as const,
-      }] : []),
-      ...iconAttachments,
-    ],
   })
 
   log.info('notification.email_sent', {
