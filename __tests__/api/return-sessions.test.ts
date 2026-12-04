@@ -185,3 +185,20 @@ describe('POST /api/return-sessions — fenêtre de retour', () => {
     expect((await res.json()).out_of_window).toBe(false)
   })
 })
+
+describe('POST /api/return-sessions — journal', () => {
+  // Le jeton du lien vaut autorisation de déposer une réclamation : il ne doit
+  // pas finir dans les journaux (console → journaux de l'hébergeur).
+  it('ne journalise jamais le jeton, seulement l\'identifiant de la session', async () => {
+    mockSessionCreate.mockResolvedValue({ id: 'rs_1' })
+    const { log } = await import('@/lib/logger')
+
+    const res = await callPost(REQUIRED)
+    const { token } = await res.json()
+
+    const logged = JSON.stringify(vi.mocked(log.info).mock.calls)
+    expect(token).toMatch(/^ret_/)
+    expect(logged).not.toContain(token)
+    expect(log.info).toHaveBeenCalledWith('return_session_created', { sessionId: 'rs_1', vendorId: 'v_1', orderId: 'CMD-1' })
+  })
+})

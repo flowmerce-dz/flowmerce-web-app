@@ -177,7 +177,7 @@ export async function POST(req: NextRequest) {
   const token     = generateToken()
   const expiresAt = new Date(Date.now() + expiresIn * 60 * 60 * 1000)
 
-  await prisma.returnSession.create({
+  const created = await prisma.returnSession.create({
     data: {
       token,
       vendorId:      keyRecord.id,
@@ -208,7 +208,8 @@ export async function POST(req: NextRequest) {
     data:  { lastUsedAt: new Date() },
   }).catch(() => null)
 
-  log.info('return_session_created', { token, vendorId: vendor.id, orderId })
+  // Jamais le jeton : il vaut autorisation de déposer une réclamation.
+  log.info('return_session_created', { sessionId: created?.id, vendorId: vendor.id, orderId })
 
   return NextResponse.json(
     {
