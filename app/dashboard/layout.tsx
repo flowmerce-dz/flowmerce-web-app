@@ -33,7 +33,7 @@ export default async function DashboardLayout({
             priority
           />
         </Link>
-        <p className="mt-2 text-[10.5px] text-faint">Espace vendeur</p>
+        <p className="mt-2 text-[11px] text-faint">Espace vendeur</p>
       </div>
 
       <DashboardNav isAdmin={user?.role === "ADMIN"} />

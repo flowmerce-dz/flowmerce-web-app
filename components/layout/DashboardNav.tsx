@@ -61,7 +61,7 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <nav aria-label="Navigation principale" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
-      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+      <p className="mb-2 px-3 text-[12px] font-medium text-faint">
         Menu
       </p>
 
@@ -73,16 +73,16 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
             href={href}
             aria-current={active ? "page" : undefined}
             className={`group flex items-center gap-2.5 rounded-control px-3 py-2 transition-colors ${FOCUS} ${
-              active ? "bg-brand-soft text-brand-ink" : "text-body hover:bg-page hover:text-ink"
+              active ? "bg-brand-soft text-brand-ink" : "text-body hover:bg-page hover:text-ink active:bg-line"
             }`}
           >
             <span
               aria-hidden
-              className={`flex size-6 shrink-0 items-center justify-center rounded-control transition-colors ${
-                active ? "bg-brand text-on-brand" : "bg-page text-body group-hover:bg-line"
+              className={`flex size-5 shrink-0 items-center justify-center transition-colors ${
+                active ? "text-brand-ink" : "text-faint group-hover:text-body"
               }`}
             >
-              <Icon size={13} strokeWidth={1.75} />
+              <Icon size={15} strokeWidth={1.75} />
             </span>
             <span className="min-w-0">
               <span
@@ -90,7 +90,7 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
               >
                 {label}
               </span>
-              <span className="mt-1 block text-[10.5px] leading-none text-faint">{sublabel}</span>
+              <span className="mt-1 block text-[11px] leading-none text-faint">{sublabel}</span>
             </span>
           </Link>
         );
@@ -101,17 +101,17 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
           <div className="my-2 border-t border-line" />
           <Link
             href="/admin/vendors"
-            className={`group flex items-center gap-2.5 rounded-control px-3 py-2 text-body transition-colors hover:bg-amber-50 hover:text-amber-800 ${FOCUS}`}
+            className={`group flex items-center gap-2.5 rounded-control px-3 py-2 text-body transition-colors hover:bg-warning-soft hover:text-warning active:bg-warning-line ${FOCUS}`}
           >
             <span
               aria-hidden
-              className="flex size-6 shrink-0 items-center justify-center rounded-control bg-page text-body transition-colors group-hover:bg-amber-100 group-hover:text-amber-700"
+              className="flex size-5 shrink-0 items-center justify-center text-faint transition-colors group-hover:text-warning"
             >
-              <ShieldCheck size={13} strokeWidth={1.75} />
+              <ShieldCheck size={15} strokeWidth={1.75} />
             </span>
             <span className="min-w-0">
               <span className="block text-[13px] font-medium leading-none">Panel admin</span>
-              <span className="mt-1 block text-[10.5px] leading-none text-faint">
+              <span className="mt-1 block text-[11px] leading-none text-faint">
                 Gestion des vendeurs
               </span>
             </span>
@@ -124,7 +124,7 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
           les liens restent atteignables au défilement. Pas d'état actif : ces
           pages ne rendent pas le sidebar, et `href="/"` matcherait tout. */}
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
-        <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+        <p className="mb-1 px-3 text-[12px] font-medium text-faint">
           Site
         </p>
 
@@ -132,13 +132,13 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
           <Link
             key={href}
             href={href}
-            className={`group flex items-center gap-2.5 rounded-control px-3 py-2 text-body transition-colors hover:bg-page hover:text-ink ${FOCUS}`}
+            className={`group flex items-center gap-2.5 rounded-control px-3 py-2 text-body transition-colors hover:bg-page hover:text-ink active:bg-line ${FOCUS}`}
           >
             <span
               aria-hidden
-              className="flex size-6 shrink-0 items-center justify-center rounded-control bg-page text-body transition-colors group-hover:bg-line"
+              className="flex size-5 shrink-0 items-center justify-center text-faint transition-colors group-hover:text-body"
             >
-              <Icon size={13} strokeWidth={1.75} />
+              <Icon size={15} strokeWidth={1.75} />
             </span>
             <span className="min-w-0 truncate text-[13px] font-medium leading-none">{label}</span>
           </Link>

@@ -173,7 +173,7 @@ export default function ReturnPolicyPage() {
   if (!sessionReady || loading || vendorCheck === "loading") {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <p className="text-sm text-faint">Chargement...</p>
+        <p className="text-sm text-faint">Chargement…</p>
       </div>
     );
   }
@@ -256,7 +256,7 @@ export default function ReturnPolicyPage() {
                 {success && (
                   <span
                     role="status"
-                    className="flex items-center gap-1.5 text-[13px] font-semibold text-green-700"
+                    className="flex items-center gap-1.5 text-[13px] font-semibold text-success"
                   >
                     <CheckCircle2 size={14} aria-hidden />
                     <span className="hidden sm:inline">Enregistrée</span>
@@ -268,7 +268,7 @@ export default function ReturnPolicyPage() {
                   disabled={saving || policy.acceptedTypes.length === 0}
                   className={BTN_PRIMARY}
                 >
-                  {saving && <Loader2 size={15} className="animate-spin" aria-hidden />}
+                  {saving && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
                   {saving ? "Enregistrement" : "Enregistrer"}
                 </button>
               </div>
@@ -276,14 +276,10 @@ export default function ReturnPolicyPage() {
           />
 
           <span
-            className={`-mt-4 mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-              isPolicyConfigured ? "bg-green-50 text-green-800" : "bg-page text-body"
+            className={`-mt-4 mb-2 inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-semibold ${
+              isPolicyConfigured ? "bg-success-soft text-success" : "bg-page text-body"
             }`}
           >
-            <span
-              aria-hidden
-              className={`size-1.5 rounded-full ${isPolicyConfigured ? "bg-green-600" : "bg-faint"}`}
-            />
             {isPolicyConfigured ? "Politique active" : "Non configurée"}
           </span>
         </div>
@@ -301,7 +297,8 @@ export default function ReturnPolicyPage() {
       )}
 
       {/* ── Contenu principal ── */}
-      <div className="flex max-w-5xl flex-col items-start gap-6 px-4 py-4 sm:px-8 sm:py-6 lg:flex-row">
+      <div className="px-4 py-4 sm:px-8 sm:py-6">
+      <div className="flex max-w-5xl flex-col items-start gap-6 lg:flex-row">
 
         {/* ─── Colonne principale ─── */}
         <div className="flex-1 min-w-0 space-y-4 w-full">
@@ -346,7 +343,7 @@ export default function ReturnPolicyPage() {
                           : [...policy.acceptedTypes, value]
                       )
                     }
-                    className={`p-4 rounded-control border text-left transition-all ${
+                    className={`p-4 rounded-control border text-left transition-colors ${
                       active
                         ? "border-brand bg-brand-soft"
                         : "border-line bg-surface hover:border-line"
@@ -365,7 +362,7 @@ export default function ReturnPolicyPage() {
               })}
             </div>
             {policy.acceptedTypes.length === 0 && (
-              <p className="text-xs text-red-600 mt-3 flex items-center gap-1.5">
+              <p className="text-xs text-error mt-3 flex items-center gap-1.5">
                 <AlertCircle size={12} />
                 Sélectionnez au moins une option pour pouvoir enregistrer.
               </p>
@@ -422,7 +419,7 @@ export default function ReturnPolicyPage() {
                   mode: "MANUAL" as const,
                   Icon: Users,
                   label: "Je valide chaque demande",
-                  desc: "Chaque retour vous est soumis avant traitement. Flowmerce vous propose une décision — vous l'acceptez, la modifiez ou la refusez.",
+                  desc: "Chaque retour vous est soumis avant traitement. Flowmerce vous propose une décision : vous l'acceptez, la modifiez ou la refusez.",
                   badge: undefined as string | undefined,
                 },
                 {
@@ -435,7 +432,7 @@ export default function ReturnPolicyPage() {
               ]).map(({ mode, Icon, label, desc, badge }) => (
                 <label
                   key={mode}
-                  className={`flex items-start gap-3 p-3.5 rounded-control border cursor-pointer transition-all ${
+                  className={`flex items-start gap-3 p-3.5 rounded-control border cursor-pointer transition-colors ${
                     policy.validationMode === mode
                       ? "border-brand bg-brand-soft"
                       : "border-line bg-surface hover:border-line"
@@ -447,7 +444,7 @@ export default function ReturnPolicyPage() {
                     value={mode}
                     checked={policy.validationMode === mode}
                     onChange={() => set("validationMode", mode)}
-                    className="mt-0.5 accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    className="mt-0.5 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   />
                   <Icon
                     size={14}
@@ -465,7 +462,7 @@ export default function ReturnPolicyPage() {
                         {label}
                       </span>
                       {badge && (
-                        <span className="text-xs font-semibold bg-brand text-white px-2 py-0.5 rounded">
+                        <span className="text-xs font-semibold bg-brand text-on-brand px-2 py-0.5 rounded">
                           {badge}
                         </span>
                       )}
@@ -476,9 +473,9 @@ export default function ReturnPolicyPage() {
               ))}
             </div>
             {policy.validationMode === "MANUAL" && (
-              <div className="mt-3 flex items-start gap-2 px-3 py-2.5 bg-blue-50 border border-blue-100 rounded-control">
-                <Info size={12} className="text-blue-500 shrink-0 mt-0.5" />
-                <p className="text-xs text-blue-700">
+              <div className="mt-3 flex items-start gap-2 px-3 py-2.5 bg-brand-soft border border-brand/25 rounded-control">
+                <Info size={12} className="text-brand shrink-0 mt-0.5" />
+                <p className="text-xs text-brand-ink">
                   En mode manuel, vous recevez une notification à chaque demande. La décision finale vous appartient toujours.
                 </p>
               </div>
@@ -499,14 +496,14 @@ export default function ReturnPolicyPage() {
                     key={level.id}
                     type="button"
                     onClick={() => set("fraudScoreThreshold", level.threshold)}
-                    className={`p-4 rounded-control border text-left transition-all relative ${
+                    className={`p-4 rounded-control border text-left transition-colors relative ${
                       active
                         ? "border-brand bg-brand-soft"
                         : "border-line bg-surface hover:border-line"
                     } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
                   >
                     {level.badge ? (
-                      <span className="absolute top-2 right-2 text-[10px] font-semibold bg-brand text-white px-1.5 py-0.5 rounded">
+                      <span className="absolute top-2 right-2 text-[10px] font-semibold bg-brand text-on-brand px-1.5 py-0.5 rounded">
                         {level.badge}
                       </span>
                     ) : active ? (
@@ -517,12 +514,12 @@ export default function ReturnPolicyPage() {
                     </p>
                     <p className="text-xs text-body leading-relaxed">{level.tagline}</p>
                     <div className="mt-3 space-y-1">
-                      <p className="text-xs text-green-700 flex items-start gap-1">
+                      <p className="text-xs text-success flex items-start gap-1">
                         <Check size={10} strokeWidth={3} className="shrink-0 mt-0.5" />
                         {level.impact}
                       </p>
                       {level.warning && (
-                        <p className="text-xs text-amber-600 flex items-start gap-1">
+                        <p className="text-xs text-warning flex items-start gap-1">
                           <AlertTriangle size={10} className="shrink-0 mt-0.5" />
                           {level.warning}
                         </p>
@@ -543,7 +540,7 @@ export default function ReturnPolicyPage() {
             <div className="flex flex-wrap items-end gap-4">
               <div className="flex-1 min-w-48">
                 <label className="block text-sm font-medium text-ink mb-1.5">
-                  Nombre de retours déclenchant l'alerte
+                  Nombre de retours déclenchant l’alerte
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   <input
@@ -563,11 +560,11 @@ export default function ReturnPolicyPage() {
                   Par défaut : 4 retours. Un client atteignant ce seuil sera automatiquement marqué comme suspect.
                 </p>
               </div>
-              <div className="shrink-0 px-4 py-3 bg-red-50 border border-red-100 rounded-control text-center min-w-28">
-                <p className="text-2xl font-bold text-red-500 tabular-nums leading-none">
+              <div className="shrink-0 px-4 py-3 bg-error-soft border border-error-line rounded-control text-center min-w-28">
+                <p className="text-2xl font-bold text-error tabular-nums leading-none">
                   {policy.fraudReturnThreshold}
                 </p>
-                <p className="text-xs text-red-400 mt-1">retour{policy.fraudReturnThreshold > 1 ? "s" : ""} max</p>
+                <p className="text-xs text-error mt-1">retour{policy.fraudReturnThreshold > 1 ? "s" : ""} max</p>
               </div>
             </div>
           </SectionCard>
@@ -580,7 +577,7 @@ export default function ReturnPolicyPage() {
 
             <div className="overflow-hidden rounded-card border border-line bg-surface">
               <div className="border-b border-line px-4 py-3">
-                <p className="text-xs font-semibold text-body uppercase tracking-wider">
+                <p className="text-[13px] font-semibold text-ink">
                   Récapitulatif
                 </p>
               </div>
@@ -605,13 +602,14 @@ export default function ReturnPolicyPage() {
               disabled={saving || policy.acceptedTypes.length === 0}
               className={`${BTN_PRIMARY} w-full`}
             >
-              {saving && <Loader2 size={15} className="animate-spin" aria-hidden />}
+              {saving && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
               {saving ? "Enregistrement" : "Enregistrer"}
             </button>
 
           </div>
         </div>
 
+      </div>
       </div>
     </div>
   );

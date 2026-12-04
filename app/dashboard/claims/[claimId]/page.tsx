@@ -31,10 +31,10 @@ import {
 // Mêmes pastilles que le tableau des réclamations. 'Refund' n'apparaît que si
 // le vendeur a tranché pour un remboursement — le modèle ne le recommande jamais.
 const RESOLUTION_CONFIG: Record<string, { label: string; cls: string; dot: string }> = {
-  Exchange: { label: 'Échange',       cls: 'text-blue-700 bg-blue-50 ring-1 ring-blue-200',          dot: 'bg-blue-500'    },
-  Repair:   { label: 'Réparation',    cls: 'text-amber-700 bg-amber-50 ring-1 ring-amber-200',       dot: 'bg-amber-400'   },
-  Refund:   { label: 'Remboursement', cls: 'text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200', dot: 'bg-emerald-500' },
-  Reject:   { label: 'Refus',         cls: 'text-red-700 bg-red-50 ring-1 ring-red-200',             dot: 'bg-red-500'     },
+  Exchange: { label: 'Échange',       cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',          dot: 'bg-brand'    },
+  Repair:   { label: 'Réparation',    cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',       dot: 'bg-warning-fill'   },
+  Refund:   { label: 'Remboursement', cls: 'text-success bg-success-soft ring-1 ring-success-line', dot: 'bg-success-fill' },
+  Reject:   { label: 'Refus',         cls: 'text-error bg-error-soft ring-1 ring-error-line',             dot: 'bg-error-fill'     },
 }
 
 const RISK_BAR: Record<string, string> = {
@@ -168,9 +168,9 @@ export default async function ClaimDetailPage({
           </div>
           <p className="mt-1.5 text-[13px] text-body">
             Reçue le {formatDate(claim.createdAt)}
-            {' · '}
-            {claim.source === 'HOSTED_PAGE' ? 'page de retour' : 'API'}
-            {claim.processedAt && <> · Traitée le {formatDate(claim.processedAt)}</>}
+            {' via '}
+            {claim.source === 'HOSTED_PAGE' ? 'la page de retour' : 'l’API'}
+            {claim.processedAt && <>, traitée le {formatDate(claim.processedAt)}</>}
           </p>
         </div>
 
@@ -203,8 +203,7 @@ export default async function ClaimDetailPage({
       >
         <Summary label={isDecided ? 'Décision' : 'Décision proposée'} className="col-span-2 lg:col-span-1">
           {decision ? (
-            <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
-              <span aria-hidden className={`size-1.5 rounded-full ${decision.dot}`} />
+            <span className={`inline-flex items-center rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
               {decision.label}
             </span>
           ) : (
@@ -227,30 +226,30 @@ export default async function ClaimDetailPage({
           ) : mlRecommended || confidence !== null ? (
             <>
               <span className="text-[14px] font-semibold text-ink">
-                {mlRecommended ? (RESOLUTION_CONFIG[mlRecommended]?.label ?? mlRecommended) : '—'}
+                {mlRecommended ? (RESOLUTION_CONFIG[mlRecommended]?.label ?? mlRecommended) : 'Aucune'}
               </span>
               {confidence !== null && (
                 <span className="ml-1.5 text-[12px] tabular-nums text-faint">{confidence} %</span>
               )}
             </>
           ) : (
-            <span className="text-[13px] text-faint">—</span>
+            <span className="text-[13px] text-faint">Non calculée</span>
           )}
         </Summary>
 
         <Summary label="Risque de fraude">
           {risk ? (
             <span className={`text-[14px] font-semibold tabular-nums ${risk.text}`}>
-              {fraudScore} <span className="font-medium">· {risk.label}</span>
+              {fraudScore} <span className="font-medium">{risk.label}</span>
             </span>
           ) : (
-            <span className="text-[13px] text-faint">—</span>
+            <span className="text-[13px] text-faint">Non calculé</span>
           )}
         </Summary>
 
         <Summary label="Montant">
           <span className="text-[14px] font-semibold tabular-nums text-ink">
-            {amount != null ? formatAmount(amount) : '—'}
+            {amount != null ? formatAmount(amount) : 'Non précisé'}
           </span>
         </Summary>
       </section>
@@ -286,12 +285,11 @@ export default async function ClaimDetailPage({
                       {isOverridden ? 'Décision retenue' : 'Décision recommandée'}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
-                        <span aria-hidden className={`size-1.5 rounded-full ${decision.dot}`} />
+                      <span className={`inline-flex items-center rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
                         {decision.label}
                       </span>
                       {isOverridden && (
-                        <span className="inline-flex items-center gap-1 text-[12px] text-amber-700">
+                        <span className="inline-flex items-center gap-1 text-[12px] text-warning">
                           <Sparkles size={12} aria-hidden />
                           Modifiée manuellement
                         </span>
@@ -323,9 +321,9 @@ export default async function ClaimDetailPage({
                 )}
 
                 {refundEligible && (
-                  <p className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[12px] font-medium text-emerald-700 ring-1 ring-emerald-200">
-                    <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
-                    Remboursement envisageable — décision du vendeur
+                  <p className="inline-flex items-center gap-1.5 rounded-md bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success ring-1 ring-success-line">
+                    <span aria-hidden className="size-1.5 rounded-full bg-success-fill" />
+                    Remboursement envisageable, sur décision du vendeur
                   </p>
                 )}
 
@@ -345,7 +343,7 @@ export default async function ClaimDetailPage({
             <ol className="m-0 list-none p-0">
               <TimelineItem
                 title="Réclamation reçue"
-                meta={`${formatDateTime(claim.createdAt)} · ${claim.source === 'HOSTED_PAGE' ? 'page de retour' : 'API'}`}
+                meta={`${formatDateTime(claim.createdAt)}, ${claim.source === 'HOSTED_PAGE' ? 'page de retour' : 'API'}`}
                 last={claim.decisionEvents.length === 0}
               />
               {claim.decisionEvents.map((event, i) => (
@@ -355,10 +353,10 @@ export default async function ClaimDetailPage({
                     <>
                       {event.previousStatus && <span className="font-normal text-body">{statusLabel(event.previousStatus)} → </span>}
                       {statusLabel(event.newStatus)}
-                      {event.newDecision && <span className="font-normal text-body"> · {decisionLabel(event.newDecision)}</span>}
+                      {event.newDecision && <span className="font-normal text-body">, {decisionLabel(event.newDecision).toLowerCase()}</span>}
                     </>
                   }
-                  meta={`${formatDateTime(event.createdAt)} · ${actorLabel(event.actorType, event.actor, event.origin)}`}
+                  meta={`${formatDateTime(event.createdAt)}, ${actorLabel(event.actorType, event.actor, event.origin)}`}
                   note={event.reason}
                   accent={event.origin === 'admin_amendment' || event.origin === 'vendor_amendment'}
                   last={i === claim.decisionEvents.length - 1}
@@ -389,7 +387,7 @@ export default async function ClaimDetailPage({
           <Card>
             <CardTitle><TitleIcon icon={Package} />Commande</CardTitle>
             <dl className="m-0 divide-y divide-line">
-              <Field label="Produit">{claim.productName ?? '—'}</Field>
+              <Field label="Produit">{claim.productName ?? 'Non précisé'}</Field>
               <Field label="Commande" mono>{claim.orderId}</Field>
               {claim.orderDate && <Field label="Date">{formatDate(claim.orderDate)}</Field>}
               {productPrice != null && (
@@ -412,7 +410,7 @@ export default async function ClaimDetailPage({
                   <div className="mb-1.5 flex items-baseline justify-between">
                     <p className="text-[12px] text-body">Score</p>
                     <span className={`text-[13px] font-semibold tabular-nums ${risk.text}`}>
-                      {fraudScore}/100 · {risk.label}
+                      {fraudScore}/100 <span className="font-medium">{risk.label}</span>
                     </span>
                   </div>
                   <div
@@ -454,7 +452,7 @@ function Summary({
 }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={`min-w-0 bg-surface px-5 py-4 ${className}`}>
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{label}</p>
+      <p className="mb-2 text-[12px] font-medium text-body">{label}</p>
       {children}
     </div>
   )
@@ -490,7 +488,7 @@ function TimelineItem({
       <span
         aria-hidden
         className={`absolute left-0 top-1.5 size-[11px] rounded-full border-2 ${
-          accent ? 'border-amber-500 bg-amber-50' : 'border-brand bg-surface'
+          accent ? 'border-warning bg-warning-soft' : 'border-brand bg-surface'
         }`}
       />
       <div className={last ? '' : 'pb-5'}>

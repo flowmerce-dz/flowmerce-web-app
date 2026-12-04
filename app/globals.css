@@ -6,6 +6,8 @@
 /* Hallmark · kept on request · the hero dashboard preview (window bar, 248, 4 sec, 14, three recent claims) is the owner's, restored after the redesign; 47a and 46a stay open below */
 /* Hallmark · motion: one ambient loop, the logo's three waves drifting behind the hero (48 to 80s, transform only), stopped off-screen and under reduced motion · requested by the owner, who asked for the pause button to go; 18 stays open */
 /* Hallmark · checked: 2026-12-04 · /admin (app scope) · floor: 0 FAIL · fixed: 19 FAIL, 4 REFLEX (10a, 19, 27, 67, 26b, 74 and the decorative stat icons, nav icon tiles and status dots) · built: the project · redesign: polish */
+/* Hallmark · checked: 2026-12-04 · /dashboard (app scope, merchant side) · floor: 0 FAIL · fixed: 50 FAIL, 14 REFLEX, 11 WARN (67, 10a, 27, 26a, 26b, 19, 63, 48, 74; the stock indigo #4f46e5 now the logo blue; decorative stat icons, nav icon tiles, badge and status dots, emoji in toasts) · built: the project · redesign: polish */
+/* Hallmark · dismissed 19 · ui.tsx pagination « 1–3 sur 3 » : un intervalle numérique, le demi-cadratin est la bonne typographie */
 /* Hallmark · dismissed 49 · admin/claims « Exporter vers le dataset ML » : le bouton porte déjà whitespace-nowrap, le libellé est sur la ligne suivante */
 /* Hallmark · copy: verbatim · the hero headline and paragraph are the owner's own words, restored on request; 19 and 58 report as notes there */
 /* Hallmark · dismissed 19 · "Tous droits réservés" is the footer's legal line, never reworded in a redesign */
@@ -45,12 +47,33 @@
   /* Traits */
   --color-line: #e5e8f3;
 
-  /* Accent unique */
-  --color-brand:      #4f46e5;
-  --color-brand-dark: #4338ca;
-  --color-brand-ink:  #4338ca;
-  --color-brand-soft: #eef0fe;
+  /* Accent unique : le bleu du logo (#3B66EC), le même que --color-accent
+     des pages publiques. Remplace l'indigo par défaut de Tailwind (#4f46e5). */
+  --color-brand:      oklch(53% 0.2 266);
+  --color-brand-dark: oklch(47% 0.19 266);
+  --color-brand-ink:  oklch(47% 0.19 266);
+  --color-brand-soft: oklch(95.5% 0.022 266);
   --color-on-brand:   #ffffff;
+
+  /* États de l'app : le texte reprend --color-success / warning / error
+     (tokens.css), ici leurs fonds doux, leurs traits et leurs remplissages. */
+  --color-success-soft: oklch(96.6% 0.03 150);
+  --color-success-line: oklch(86% 0.08 150);
+  --color-success-fill: oklch(64% 0.16 150);
+  --color-warning-soft: oklch(97% 0.035 80);
+  --color-warning-line: oklch(86% 0.09 75);
+  --color-warning-fill: oklch(77% 0.15 72);
+  --color-error-soft:   oklch(96.6% 0.02 17);
+  --color-error-line:   oklch(86% 0.07 17);
+  --color-error-fill:   oklch(62% 0.21 22);
+
+  /* Graphique des produits retournés : rampe du bleu de marque, du plus
+     sombre (rang 1) au plus clair, puis un gris pour « autres produits ». */
+  --color-chart-1:     oklch(36% 0.14 266);
+  --color-chart-2:     oklch(53% 0.2 266);
+  --color-chart-3:     oklch(68% 0.14 266);
+  --color-chart-4:     oklch(80% 0.08 266);
+  --color-chart-other: oklch(84% 0.015 266);
 
   /* Échelle de risque */
   --color-risk-low:  #15803d;
@@ -128,4 +151,16 @@ select {
 input::placeholder,
 textarea::placeholder {
   color: var(--color-field-placeholder);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Focus clavier de l'app : un anneau partagé, instantané, sur tout
+   élément interactif qui n'en déclare pas un plus précis. En couche
+   base, donc toute classe focus-visible:* d'un composant l'emporte.
+   ───────────────────────────────────────────────────────────── */
+@layer base {
+  :where(a[href], button, input, select, textarea, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
 }

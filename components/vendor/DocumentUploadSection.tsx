@@ -130,8 +130,8 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
   if (!requestedDocuments || requestedDocuments.length === 0) {
     return (
-      <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-8">
-        <p className="text-sm text-amber-700">
+      <div className="bg-warning-soft border border-warning-line rounded-lg p-4 mb-8">
+        <p className="text-sm text-warning">
           Aucun document spécifique n&apos;a été précisé. Contactez le support pour plus d&apos;informations.
         </p>
       </div>
@@ -244,21 +244,21 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
   };
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-6 mb-8">
-      <h2 className="text-sm font-semibold text-gray-900 mb-0.5">Documents requis</h2>
-      <p className="text-xs text-gray-500 mb-5">
-        Formats acceptés : PDF, JPG, PNG · max {MAX_SIZE_MB} Mo · les images sont compressées automatiquement.
+    <div className="bg-surface border border-line rounded-xl p-6 mb-8">
+      <h2 className="text-sm font-semibold text-ink mb-0.5">Documents requis</h2>
+      <p className="text-xs text-body mb-5">
+        Formats acceptés : PDF, JPG, PNG, {MAX_SIZE_MB} Mo au plus. Les images sont compressées automatiquement.
       </p>
 
       {requestedDocuments.length > 1 && (
         <div className="mb-5">
-          <div className="flex justify-between text-xs text-gray-500 mb-1.5">
+          <div className="flex justify-between text-xs text-body mb-1.5">
             <span>Progression</span>
             <span>{uploadedCount} / {requestedDocuments.length} documents</span>
           </div>
-          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+          <div className="h-1.5 bg-page rounded-full overflow-hidden">
             <div
-              className="h-full bg-indigo-500 rounded-full transition-all duration-500"
+              className="h-full bg-brand rounded-full"
               style={{ width: `${Math.round((uploadedCount / requestedDocuments.length) * 100)}%` }}
             />
           </div>
@@ -266,9 +266,9 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
       )}
 
       {allUploaded && (
-        <div className="mb-5 flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3">
-          <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-          <p className="text-sm text-green-700 font-medium">
+        <div className="mb-5 flex items-center gap-2 bg-success-soft border border-success-line rounded-lg px-4 py-3">
+          <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+          <p className="text-sm text-success font-medium">
             Tous les documents ont été soumis. Notre équipe les examinera dans les plus brefs délais.
           </p>
         </div>
@@ -290,60 +290,60 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
           return (
             <div
               key={docType}
-              className={`rounded-xl border p-4 transition-all ${
-                isUploaded               ? "border-green-200 bg-green-50/40"
-                : state.status === "error" ? "border-red-200 bg-red-50/40"
-                : isPending              ? "border-indigo-200 bg-indigo-50/40"
-                : isBusy                 ? "border-amber-200 bg-amber-50/40"
-                :                          "border-gray-200 bg-white"
+              className={`rounded-xl border p-4 transition-colors ${
+                isUploaded               ? "border-success-line bg-success-soft/40"
+                : state.status === "error" ? "border-error-line bg-error-soft/40"
+                : isPending              ? "border-brand/25 bg-brand-soft/40"
+                : isBusy                 ? "border-warning-line bg-warning-soft/40"
+                :                          "border-line bg-surface"
               }`}
             >
               <div className="flex items-start gap-3">
                 {/* Icône type */}
                 <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
-                  isUploaded ? "bg-green-100 border-green-200"
-                  : isPending ? "bg-indigo-100 border-indigo-200"
-                  : "bg-white border-gray-200"
+                  isUploaded ? "bg-success-soft border-success-line"
+                  : isPending ? "bg-brand-soft border-brand/25"
+                  : "bg-surface border-line"
                 }`}>
                   <TypeIcon className={`w-4 h-4 ${
-                    isUploaded ? "text-green-600"
-                    : isPending ? "text-indigo-600"
-                    : "text-gray-500"
+                    isUploaded ? "text-success"
+                    : isPending ? "text-brand-ink"
+                    : "text-body"
                   }`} />
                 </div>
 
                 <div className="flex-1 min-w-0">
                   {/* Titre + badge statut */}
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-0.5">
-                    <p className="text-sm font-medium text-gray-900">{label}</p>
+                    <p className="text-sm font-medium text-ink">{label}</p>
 
                     {isUploaded && !isBusy && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 border border-green-200 font-medium">
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-success-soft text-success border border-success-line font-medium">
                         <CheckCircle2 className="w-3 h-3" /> Soumis
                       </span>
                     )}
                     {!isUploaded && !isBusy && !isPending && state.status !== "error" && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-page text-body border border-line">
                         <Clock className="w-3 h-3" /> En attente
                       </span>
                     )}
                     {isPending && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium">
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/25 font-medium">
                         <Eye className="w-3 h-3" /> Prêt à envoyer
                       </span>
                     )}
                     {isCompressing && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 border border-violet-200 font-medium">
-                        <Minimize2 className="w-3 h-3 animate-pulse" /> Compression…
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/25 font-medium">
+                        <Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> Compression…
                       </span>
                     )}
                     {isUploading && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200 font-medium">
-                        <Loader2 className="w-3 h-3 animate-spin" /> Envoi…
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-warning-soft text-warning border border-warning-line font-medium">
+                        <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> Envoi…
                       </span>
                     )}
                     {state.status === "error" && (
-                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 font-medium">
+                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-error-soft text-error border border-error-line font-medium">
                         <AlertCircle className="w-3 h-3" /> Erreur
                       </span>
                     )}
@@ -351,28 +351,27 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
                   {/* Hint */}
                   {hint && (
-                    <p className="text-xs text-gray-400 mb-2">{hint}</p>
+                    <p className="text-xs text-faint mb-2">{hint}</p>
                   )}
 
                   {/* Aperçu du fichier en attente de confirmation */}
                   {isPending && pending && (
-                    <div className="flex items-center gap-2 mb-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2">
+                    <div className="flex items-center gap-2 mb-2 text-xs text-brand-ink bg-brand-soft border border-brand/25 rounded-lg px-3 py-2">
                       <Paperclip className="w-3 h-3 shrink-0" />
                       <span className="truncate font-medium">{pending.file.name}</span>
-                      <span className="shrink-0 text-indigo-400">·</span>
                       <span className="shrink-0">{formatSize(pending.file.size)}</span>
                       {pending.compressed && (
-                        <span className="shrink-0 text-violet-600 font-medium">· compressé</span>
+                        <span className="shrink-0 text-brand-ink font-medium">compressé</span>
                       )}
                     </div>
                   )}
 
                   {/* Nom du fichier soumis */}
                   {isUploaded && !isBusy && (
-                    <p className="text-xs text-gray-500 truncate mb-2">
+                    <p className="text-xs text-body truncate mb-2">
                       {uploaded[docType].name}
                       {state.compressed && (
-                        <span className="ml-2 text-violet-500 font-medium">· compressé</span>
+                        <span className="ml-2 text-brand-ink font-medium">compressé</span>
                       )}
                     </p>
                   )}
@@ -380,9 +379,9 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                   {/* Barre de progression compression */}
                   {isCompressing && (
                     <div className="mb-2">
-                      <p className="text-xs text-violet-600 mb-1">Optimisation de l&apos;image en cours…</p>
-                      <div className="h-1 bg-violet-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-violet-500 rounded-full animate-pulse w-1/2" />
+                      <p className="text-xs text-brand-ink mb-1">Optimisation de l&apos;image en cours…</p>
+                      <div className="h-1 bg-brand-soft rounded-full overflow-hidden">
+                        <div className="h-full bg-brand rounded-full animate-pulse motion-reduce:animate-none w-1/2" />
                       </div>
                     </div>
                   )}
@@ -390,13 +389,13 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                   {/* Barre de progression upload */}
                   {isUploading && (
                     <div className="mb-2">
-                      <div className="flex justify-between text-xs text-amber-600 mb-1">
+                      <div className="flex justify-between text-xs text-warning mb-1">
                         <span>{state.progress < 90 ? "Envoi vers le serveur…" : "Traitement…"}</span>
                         <span>{state.progress}%</span>
                       </div>
-                      <div className="h-1 bg-amber-100 rounded-full overflow-hidden">
+                      <div className="h-1 bg-warning-soft rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-amber-500 rounded-full transition-all duration-200"
+                          className="h-full bg-warning-fill rounded-full"
                           style={{ width: `${state.progress}%` }}
                         />
                       </div>
@@ -405,7 +404,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
                   {/* Erreur */}
                   {state.status === "error" && state.error && (
-                    <p className="text-xs text-red-600 mb-2">{state.error}</p>
+                    <p className="text-xs text-error mb-2">{state.error}</p>
                   )}
 
                   {/* Actions */}
@@ -417,7 +416,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                         href={uploaded[docType].url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand-soft text-brand-ink border-brand/25 hover:bg-brand-soft transition-colors"
                       >
                         <Eye className="w-3 h-3" />
                         Voir le document
@@ -431,7 +430,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           href={pending.previewUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand-soft text-brand-ink border-brand/25 hover:bg-brand-soft transition-colors"
                         >
                           <Eye className="w-3 h-3" />
                           Voir le document
@@ -439,7 +438,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                         <button
                           type="button"
                           onClick={() => handleConfirmUpload(docType)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-indigo-600 text-white border-transparent hover:bg-indigo-700 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand text-on-brand border-transparent hover:bg-brand-dark transition-colors"
                         >
                           <Send className="w-3 h-3" />
                           Confirmer l&apos;envoi
@@ -447,7 +446,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                         <button
                           type="button"
                           onClick={() => handleCancelPending(docType)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-white text-gray-500 border-gray-200 hover:bg-gray-50 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-surface text-body border-line hover:bg-page active:bg-line transition-colors"
                         >
                           <X className="w-3 h-3" />
                           Annuler
@@ -459,10 +458,10 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                     {!isPending && (
                       <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                         isBusy
-                          ? "opacity-50 cursor-not-allowed bg-gray-100 text-gray-400 border-gray-200"
+                          ? "opacity-50 cursor-not-allowed bg-page text-faint border-line"
                           : isUploaded
-                          ? "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                          : "bg-indigo-600 text-white border-transparent hover:bg-indigo-700"
+                          ? "bg-surface text-body border-line hover:bg-page active:bg-line"
+                          : "bg-brand text-on-brand border-transparent hover:bg-brand-dark"
                       }`}>
                         <input
                           type="file"
@@ -472,9 +471,9 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           onChange={(e) => handleFileChange(docType, e.target.files?.[0] ?? null)}
                         />
                         {isCompressing ? (
-                          <><Minimize2 className="w-3 h-3 animate-pulse" /> Compression…</>
+                          <><Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> Compression…</>
                         ) : isUploading ? (
-                          <><Loader2 className="w-3 h-3 animate-spin" /> Envoi en cours…</>
+                          <><Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> Envoi en cours…</>
                         ) : isUploaded ? (
                           <><RotateCcw className="w-3 h-3" /> Remplacer</>
                         ) : (
@@ -485,7 +484,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
                     {/* Changer le fichier pendant la phase de confirmation */}
                     {isPending && (
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-white text-gray-500 border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-surface text-body border-line hover:bg-page active:bg-line transition-colors cursor-pointer">
                         <input
                           type="file"
                           accept=".pdf,.jpg,.jpeg,.png,.webp"

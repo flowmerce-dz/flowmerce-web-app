@@ -125,17 +125,17 @@ export default async function DashboardPage() {
     isSuspended || vendor.status === "PENDING" || vendor.status === "DOCUMENTS_REQUESTED";
 
   const segments = [
-    { label: "En attente", count: pendingClaims, color: "bg-amber-400" },
-    { label: "Approuvées", count: approvedClaims, color: "bg-green-500" },
-    { label: "Refusées", count: rejectedClaims, color: "bg-red-500" },
-    { label: "En cours", count: inProgressClaims, color: "bg-blue-500" },
+    { label: "En attente", count: pendingClaims, color: "bg-warning-fill" },
+    { label: "Approuvées", count: approvedClaims, color: "bg-success-fill" },
+    { label: "Refusées", count: rejectedClaims, color: "bg-error-fill" },
+    { label: "En cours", count: inProgressClaims, color: "bg-brand" },
   ].map((s) => ({ ...s, pct: totalClaims > 0 ? (s.count / totalClaims) * 100 : 0 }));
 
   return (
     <div className="w-full max-w-5xl p-5 sm:p-10">
       <PageHeader
         title={vendor.companyName}
-        subtitle={`${user.name} · ${VENDOR_STATUS_LABELS[vendor.status] ?? vendor.status}`}
+        subtitle={`${user.name}, compte ${(VENDOR_STATUS_LABELS[vendor.status] ?? vendor.status).toLowerCase()}`}
       />
 
       {/* ── Bandeaux d’état du compte ── */}
@@ -211,7 +211,7 @@ export default async function DashboardPage() {
             />
             <StatTile
               label="Taux d’approbation"
-              value={approvalRate !== null ? `${approvalRate} %` : "—"}
+              value={approvalRate !== null ? `${approvalRate} %` : "Aucune donnée"}
               tone={approvalRate !== null ? "positive" : "neutral"}
               icon={CheckCircle2}
             />
@@ -322,7 +322,7 @@ export default async function DashboardPage() {
                         <th
                           key={h}
                           scope="col"
-                          className="px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint"
+                          className="px-6 py-3 text-[12px] font-medium text-body"
                         >
                           {h}
                         </th>
@@ -331,7 +331,7 @@ export default async function DashboardPage() {
                   </thead>
                   <tbody className="divide-y divide-line">
                     {recentClaims.map((claim) => (
-                      <tr key={claim.id} className="transition-colors hover:bg-page">
+                      <tr key={claim.id} className="transition-colors hover:bg-page active:bg-line">
                         <td className="px-6 py-4">
                           <p className="text-[13px] font-semibold text-ink">
                             {claim.customerName}
@@ -368,10 +368,10 @@ export default async function DashboardPage() {
               title="Politique de retour"
               hint={
                 vendor.returnPolicy
-                  ? `${vendor.returnPolicy.maxClaimDays} jours · ${
+                  ? `${vendor.returnPolicy.maxClaimDays} jours, ${
                       vendor.returnPolicy.validationMode === "AI_AUTO"
-                        ? "Automatique"
-                        : "Validation manuelle"
+                        ? "automatique"
+                        : "validation manuelle"
                     }`
                   : "Non configurée"
               }

@@ -193,7 +193,7 @@ export default function ApiKeysPage() {
                     aria-describedby="key-name-hint"
                   />
                   <button type="submit" disabled={creating} className={`${BTN_PRIMARY} shrink-0`}>
-                    {creating && <Loader2 size={15} className="animate-spin" aria-hidden />}
+                    {creating && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
                     {creating ? "Création" : "Créer"}
                   </button>
                 </div>
@@ -203,7 +203,7 @@ export default function ApiKeysPage() {
               </div>
 
               {error && (
-                <p role="alert" className="text-[13px] font-medium text-red-700">
+                <p role="alert" className="text-[13px] font-medium text-error">
                   {error}
                 </p>
               )}
@@ -250,14 +250,14 @@ export default function ApiKeysPage() {
                       <p className="mt-0.5 text-[12px] text-body">
                         Créée le {fmtDate(key.createdAt)}
                         {key.lastUsedAt
-                          ? ` · utilisée le ${fmtDate(key.lastUsedAt)}`
-                          : " · jamais utilisée"}
+                          ? `, utilisée le ${fmtDate(key.lastUsedAt)}`
+                          : ", jamais utilisée"}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => revokeKey(key.id, key.name)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1 text-[12px] font-semibold text-red-700 transition-colors hover:bg-red-50 ${FOCUS}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1 text-[12px] font-semibold text-error transition-colors hover:bg-error-soft ${FOCUS}`}
                     >
                       <Trash2 size={14} strokeWidth={1.75} aria-hidden />
                       Révoquer
@@ -276,7 +276,7 @@ export default function ApiKeysPage() {
                       >
                         {copiedId === key.id ? (
                           <>
-                            <Check size={14} className="text-green-700" aria-hidden />
+                            <Check size={14} className="text-success" aria-hidden />
                             Copié
                           </>
                         ) : (
@@ -292,7 +292,7 @@ export default function ApiKeysPage() {
                   {revealed[key.id] && (
                     <p
                       role="status"
-                      className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-amber-800"
+                      className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-warning"
                     >
                       <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden />
                       Copiez cette clé maintenant : elle ne sera plus jamais affichée.
@@ -310,7 +310,7 @@ export default function ApiKeysPage() {
             Votre serveur ajoute la clé dans l’en-tête de chaque requête. Elle ne doit jamais
             apparaître côté navigateur.
           </p>
-          <code className="block overflow-x-auto rounded-control bg-deep px-4 py-3 font-mono text-[12px] text-slate-200">
+          <code className="block overflow-x-auto rounded-control bg-deep px-4 py-3 font-mono text-[12px] text-code">
             Authorization: Bearer flk_votre_cle_api
           </code>
           <Link
