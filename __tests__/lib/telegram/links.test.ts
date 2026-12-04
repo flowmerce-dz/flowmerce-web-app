@@ -37,7 +37,6 @@ import {
   customerRecipients,
   revokeChat,
   revokeVendorLink,
-  sendLinkAlertEmail,
 } from '@/lib/telegram/links'
 
 const RAW = `fmg_${'A'.repeat(43)}`
@@ -193,39 +192,5 @@ describe('destinataires et révocation', () => {
     expect(mockPrisma.telegramLink.updateMany.mock.calls[0][0].where).toMatchObject({
       id: 'link-of-another-shop', role: 'VENDOR', vendorId: 'vendor-1', revokedAt: null,
     })
-  })
-})
-
-describe('e-mail d’alerte de nouvelle liaison', () => {
-  const link = (over: Partial<TelegramLink>): TelegramLink => ({
-    id: 'link-1', chatId: '555', role: 'CUSTOMER', userId: null, vendorId: null, claimId: 'claim-1',
-    telegramName: '@ahmed', lastActiveAt: new Date(), revokedAt: null, createdAt: new Date(),
-    language: null, pausedUntil: null, dailySummary: true, lastSummaryOn: null, ...over,
-  })
-
-  it('vendeur : adresse du compte, lien vers la page Notifications', async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ email: 'Shop@Example.com' })
-    await sendLinkAlertEmail(link({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null }))
-    const mail = mockSendEmail.mock.calls[0][0]
-    expect(mail.to).toBe('shop@example.com')
-    expect(mail.text).toContain('https://app.flowmerce.dz/dashboard/notifications')
-  })
-
-  it('client : aucun e-mail (il ne reçoit que la décision de sa réclamation)', async () => {
-    mockPrisma.claim.findUnique.mockResolvedValue({ customerEmail: 'client@mail.com' })
-    await sendLinkAlertEmail(link({}))
-    expect(mockSendEmail).not.toHaveBeenCalled()
-    expect(mockPrisma.claim.findUnique).not.toHaveBeenCalled()
-  })
-
-  it('adresse inutilisable : aucun envoi ; échec d’envoi : ne lève jamais', async () => {
-    const vendorLink = link({ role: 'VENDOR', userId: 'user-1', vendorId: 'vendor-1', claimId: null })
-    mockPrisma.user.findUnique.mockResolvedValue({ email: 'pas-une-adresse' })
-    await sendLinkAlertEmail(vendorLink)
-    expect(mockSendEmail).not.toHaveBeenCalled()
-
-    mockPrisma.user.findUnique.mockResolvedValue({ email: 'shop@example.com' })
-    mockSendEmail.mockRejectedValueOnce(new Error('smtp down'))
-    await expect(sendLinkAlertEmail(vendorLink)).resolves.toBeUndefined()
   })
 })

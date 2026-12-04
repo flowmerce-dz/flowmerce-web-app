@@ -126,9 +126,6 @@ export default async function NotificationsPage() {
                 par numéro de commande et les réglages (pause, langue).
               </p>
             )}
-            <p className="mt-1 text-[12px] text-faint">
-              Un e-mail d&apos;alerte est envoyé à l&apos;adresse de votre compte à chaque nouvelle connexion.
-            </p>
           </>
         )}
       </Card>

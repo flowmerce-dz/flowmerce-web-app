@@ -24,7 +24,7 @@ import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { sendTelegramMessage, type TelegramBot } from './client'
-import { consumeLinkToken, revokeChat, sendLinkAlertEmail } from './links'
+import { consumeLinkToken, revokeChat } from './links'
 import {
   helpMessage,
   invalidLinkMessage,
@@ -84,15 +84,14 @@ async function handleStart(
   if (!result.ok) return reply(bot, chatId, invalidLinkMessage(bot))
 
   // Client : la décision si elle est déjà prise, sinon bienvenue avec le
-  // statut de sa demande. Pas d'e-mail d'alerte.
-  const { link, created } = result
+  // statut de sa demande. Aucun e-mail, ni au client ni au vendeur.
+  const { link } = result
   if (link.role !== 'VENDOR') return telegramWelcomeCustomer(link)
 
   const vendor = link.vendorId
     ? await prisma.vendor.findUnique({ where: { id: link.vendorId }, select: { companyName: true } })
     : null
   await reply(bot, chatId, vendorLinkedMessage(vendor?.companyName ?? null))
-  if (created) await sendLinkAlertEmail(link)
 }
 
 export async function handleTelegramUpdate(bot: TelegramBot, update: TelegramUpdate): Promise<void> {
