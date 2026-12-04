@@ -35,6 +35,12 @@ const decisionPayload = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // lib/email.ts refuse d'envoyer sans configuration SMTP complète.
+  vi.stubEnv('SMTP_HOST', 'smtp.test')
+  vi.stubEnv('SMTP_PORT', '465')
+  vi.stubEnv('SMTP_USER', 'user')
+  vi.stubEnv('SMTP_PASS', 'pass')
+  vi.stubEnv('MAIL_FROM', 'Flowmerce <test@flowmerce.test>')
   sendMail.mockResolvedValue({})
   isWhatsAppConfigured.mockReturnValue(true)
   sendWhatsAppTemplate.mockResolvedValue({ ok: true, messageId: 'wamid.X' })
