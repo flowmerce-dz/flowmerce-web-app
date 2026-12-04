@@ -481,7 +481,13 @@ export default function ReturnPage() {
         </span>
       </p>
 
-      <p className="mt-5 text-[13px] text-faint">Vous pouvez fermer cet onglet.</p>
+      <a
+        href="/mes-retours"
+        className={`mt-5 inline-flex rounded-control text-[13px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
+      >
+        Suivre mes retours
+      </a>
+      <p className="mt-2 text-[13px] text-faint">Vous pouvez fermer cet onglet.</p>
     </Standalone>
   )
 

@@ -335,6 +335,55 @@ model RefusalReport {
   @@index([createdAt])
 }
 
+// ─────────────────────────────────────────────────────────────
+// Historique des retours côté client final (/mes-retours)
+// ─────────────────────────────────────────────────────────────
+// Le client n'a pas de compte : il prouve qu'il possède le contact de ses
+// demandes (code par e-mail ou lien WhatsApp), puis consulte ses retours
+// pendant une session de 10 minutes. Contacts, codes et jetons : hachés,
+// sauf `contact` de la session et `phone` du lien. Voir lib/customer-history.ts.
+
+/// Code à 6 chiffres envoyé par e-mail (10 minutes, 5 essais).
+model CustomerAccessCode {
+  id          String    @id @default(cuid())
+  contactHash String
+  codeHash    String
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([contactHash, createdAt])
+  @@index([expiresAt])
+}
+
+/// Lien du bouton WhatsApp « Détails » : n'expire pas, révocable. Rattaché au
+/// numéro qui a reçu le message (format international, chiffres seuls).
+model CustomerHistoryLink {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  phone      String
+  claimId    String?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone])
+}
+
+/// Session de consultation (10 minutes). `contact` : e-mail en minuscules ou
+/// numéro au format international.
+model CustomerSession {
+  id          String   @id @default(cuid())
+  tokenHash   String   @unique
+  contactType String
+  contact     String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
 enum Role {
   ADMIN
   VENDOR

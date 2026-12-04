@@ -8,6 +8,7 @@
 // Images : servies en URL absolue depuis public/ (logo-mark.png, email-icons/).
 
 import { log }    from '@/lib/logger'
+import { env }    from '@/lib/env'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/prisma'
 import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
@@ -18,12 +19,15 @@ import {
   buildNewClaimParams,
 } from '@/lib/whatsapp/claim-templates'
 import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
+import { createHistoryLink } from '@/lib/customer-history'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type NotificationStatus = 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
 
 export interface NotificationPayload {
+  /** Réclamation concernée : rattachée au lien « Détails » de WhatsApp. */
+  claimId?:      string
   customerName:  string
   customerEmail: string
   customerPhone?: string | null
@@ -264,6 +268,20 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
   if (p.status !== 'APPROVED' && p.status !== 'REJECTED') return
   if (!p.customerPhone || !isWhatsAppConfigured()) return
 
+  // Bouton « Détails » vers /mes-retours (lien personnel, sans expiration).
+  // Réservé au modèle Meta dont le bouton a une adresse variable : activé par
+  // WHATSAPP_DECISION_LINK_ENABLED une fois ce modèle approuvé. Sans lien, un
+  // tel modèle serait refusé par Meta : on n'envoie alors pas le message.
+  let buttonUrlParam: string | undefined
+  if (env.WHATSAPP_DECISION_LINK_ENABLED) {
+    const token = p.claimId ? await createHistoryLink(p.customerPhone, p.claimId).catch(() => null) : null
+    if (!token) {
+      log.warn('notification.decision_link_unavailable', { orderId: p.orderId })
+      return
+    }
+    buttonUrlParam = token
+  }
+
   await sendWhatsAppTemplate({
     to:         p.customerPhone,
     template:   CLAIM_DECISION_TEMPLATE.name,
@@ -274,6 +292,7 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
       status:       p.status,
       decision:     p.aiDecision ?? null,
     }),
+    ...(buttonUrlParam ? { buttonUrlParam } : {}),
   })
 }
 

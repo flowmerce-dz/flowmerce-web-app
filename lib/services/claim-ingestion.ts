@@ -315,6 +315,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       // Payload construit hors de la closure : `claim` est un `let`, son type
       // ne serait pas conservé à l'intérieur.
       const notification: NotificationPayload = {
+        claimId:       claim.id,
         customerName:  claim.customerName,
         customerEmail: claim.customerEmail,
         customerPhone: claim.customerPhone,

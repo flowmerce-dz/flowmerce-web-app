@@ -38,6 +38,13 @@ const ServerSchema = z.object({
   // vide vaut absence : elle ne doit jamais empêcher l'application de démarrer.
   WHATSAPP_PHONE_NUMBER_ID:     optionalNonEmpty,
   WHATSAPP_ACCESS_TOKEN:        optionalNonEmpty,
+  // "true" quand le modèle decision_reclamation approuvé chez Meta a un bouton
+  // à adresse variable (…/mes-retours/lien/{{1}}). Absente ou "false" : aucun
+  // paramètre de bouton envoyé (sinon Meta refuse le message).
+  WHATSAPP_DECISION_LINK_ENABLED: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined),
+    z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  ),
   // Compte WhatsApp Business : lecture des modèles, inutile pour l'envoi.
   WHATSAPP_BUSINESS_ACCOUNT_ID: optionalNonEmpty,
 });
