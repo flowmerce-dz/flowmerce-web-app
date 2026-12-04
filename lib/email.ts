@@ -2,27 +2,38 @@
 //
 // Point d'envoi unique des emails de l'application.
 //
-// Le transport SMTP est créé une seule fois, au chargement du module, et
-// réutilisé par tous les envois.
+// Le transport SMTP est créé au premier envoi, une fois la configuration
+// validée, puis réutilisé par tous les envois suivants.
 //
-// Variables d'environnement :
+// Variables d'environnement (validées par lib/smtp-config.ts) :
 //   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS : serveur SMTP (connexion TLS)
 //   MAIL_FROM                                  : expéditeur, ex. "Flowmerce" <contact@flowmerce-dz.com>
 
-import nodemailer, { type SendMailOptions } from 'nodemailer'
+import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer'
 import { log } from '@/lib/logger'
+import { readSmtpConfig, smtpTransportOptions } from '@/lib/smtp-config'
 
 const DEFAULT_REPLY_TO = 'contact@flowmerce-dz.com'
 
-const transporter = nodemailer.createTransport({
-  host:   process.env.SMTP_HOST,
-  port:   Number(process.env.SMTP_PORT),
-  secure: true,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-})
+let transport: { transporter: Transporter; from: string } | null = null
+
+/**
+ * Renvoie le transport partagé, ou lève une erreur qui nomme chaque variable
+ * manquante ou invalide — plutôt que de laisser nodemailer se rabattre sur
+ * localhost:465.
+ */
+function getTransport(): { transporter: Transporter; from: string } {
+  if (transport) return transport
+  const result = readSmtpConfig()
+  if (!result.ok) {
+    throw new Error(`Configuration SMTP invalide : ${result.problems.join(', ')}`)
+  }
+  transport = {
+    transporter: nodemailer.createTransport(smtpTransportOptions(result.config)),
+    from:        result.config.from,
+  }
+  return transport
+}
 
 export interface SendEmailInput {
   to:           string
@@ -48,8 +59,9 @@ export async function sendEmail({
   attachments,
 }: SendEmailInput): Promise<void> {
   try {
+    const { transporter, from } = getTransport()
     await transporter.sendMail({
-      from: process.env.MAIL_FROM,
+      from,
       to,
       replyTo,
       subject,

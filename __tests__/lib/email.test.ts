@@ -1,0 +1,47 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+const { mockLog, createTransport, sendMail } = vi.hoisted(() => {
+  const sendMail = vi.fn()
+  return {
+    mockLog:         { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    sendMail,
+    createTransport: vi.fn(() => ({ sendMail })),
+  }
+})
+
+vi.mock('@/lib/logger', () => ({ log: mockLog }))
+vi.mock('nodemailer', () => ({ default: { createTransport } }))
+
+const message = { to: 'contact@flowmerce-dz.com', subject: 'Sujet', html: '<p>x</p>' }
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.clearAllMocks()
+  vi.unstubAllEnvs()
+  vi.stubEnv('SMTP_HOST', 'smtp.exemple.com')
+  vi.stubEnv('SMTP_PORT', '465')
+  vi.stubEnv('SMTP_USER', 'user')
+  vi.stubEnv('SMTP_PASS', 'pass')
+  vi.stubEnv('MAIL_FROM', 'Flowmerce <contact@exemple.com>')
+})
+
+describe('sendEmail', () => {
+  it('envoie avec le host et l’expéditeur configurés', async () => {
+    sendMail.mockResolvedValue({})
+    const { sendEmail } = await import('@/lib/email')
+    await sendEmail(message)
+    expect(createTransport).toHaveBeenCalledWith(expect.objectContaining({ host: 'smtp.exemple.com', port: 465 }))
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ from: 'Flowmerce <contact@exemple.com>' }))
+  })
+
+  it('sans SMTP_HOST, ne tente aucune connexion et nomme la variable', async () => {
+    vi.stubEnv('SMTP_HOST', '')
+    const { sendEmail } = await import('@/lib/email')
+    await expect(sendEmail(message)).rejects.toThrow('SMTP_HOST non définie')
+    expect(createTransport).not.toHaveBeenCalled()
+    expect(mockLog.error).toHaveBeenCalledWith(
+      'email.send_error',
+      expect.objectContaining({ err: expect.stringContaining('SMTP_HOST non définie') }),
+    )
+  })
+})
