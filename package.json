@@ -6,7 +6,7 @@
     "dev": "next dev",
     "typecheck": "tsc --noEmit",
     "build": "prisma generate && next build",
-    "vercel-build": "prisma migrate deploy && prisma generate && next build",
+    "vercel-build": "node scripts/vercel-migrate.mjs && prisma generate && next build",
     "build:mobile": "MOBILE_BUILD=true next build",
     "postinstall": "prisma generate",
     "start": "next start",
