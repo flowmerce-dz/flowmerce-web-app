@@ -1,0 +1,97 @@
+{
+  "reasons": {
+    "defective": {
+      "label": "Produit défectueux",
+      "description": "Le produit est endommagé ou ne fonctionne pas"
+    },
+    "counterfeit": {
+      "label": "Produit contrefait",
+      "description": "Le produit semble être une contrefaçon"
+    },
+    "shippingDamage": {
+      "label": "Produit endommagé livraison",
+      "description": "Le produit a été abîmé pendant le transport"
+    },
+    "changeMind": {
+      "label": "Changement d'avis",
+      "description": "Je n'ai plus besoin de ce produit"
+    },
+    "breakdown": {
+      "label": "Panne après utilisation",
+      "description": "Le produit est tombé en panne rapidement"
+    },
+    "wrongSize": {
+      "label": "Mauvaise taille",
+      "description": "La taille ou la couleur ne correspond pas"
+    },
+    "allergy": {
+      "label": "Allergie/Réaction",
+      "description": "Réaction allergique au produit"
+    },
+    "mismatch": {
+      "label": "Ne correspond pas",
+      "description": "Le produit reçu est différent de la commande"
+    },
+    "vendorError": {
+      "label": "Erreur de commande vendeur",
+      "description": "Mauvais produit envoyé par la boutique"
+    },
+    "missingParts": {
+      "label": "Pièces manquantes",
+      "description": "Des éléments manquent dans le colis"
+    }
+  },
+  "claimTypes": {
+    "EXCHANGE": {
+      "label": "Échange",
+      "description": "Je souhaite un produit de remplacement"
+    },
+    "REFUND": {
+      "label": "Remboursement",
+      "description": "Je souhaite être remboursé(e)"
+    },
+    "REPAIR": {
+      "label": "Réparation",
+      "description": "Je souhaite que le produit soit réparé"
+    }
+  },
+  "claimTypePending": "En attente IA",
+  "paymentMethods": {
+    "cod": "Paiement à la livraison",
+    "card": "Carte bancaire (CIB / Edahabia)",
+    "ccp": "Versement CCP",
+    "bank": "Virement bancaire"
+  },
+  "decisions": {
+    "Exchange": "Échange",
+    "Repair": "Réparation",
+    "Refund": "Remboursement",
+    "Reject": "Refus"
+  },
+  "claimStatus": {
+    "PENDING": "En attente",
+    "APPROVED": "Approuvée",
+    "REJECTED": "Rejetée",
+    "IN_PROGRESS": "En cours"
+  },
+  "vendorStatus": {
+    "PENDING": "En attente",
+    "APPROVED": "Approuvé",
+    "REJECTED": "Rejeté",
+    "DOCUMENTS_REQUESTED": "Documents demandés"
+  },
+  "documentTypes": {
+    "ID_CARD": "Carte d'identité nationale",
+    "BUSINESS_REGISTRATION": "Registre du commerce",
+    "ADDRESS_PROOF": "Justificatif de domicile",
+    "TAX_CERTIFICATE": "Attestation fiscale",
+    "BANK_DETAILS": "Coordonnées bancaires",
+    "OTHER": "Autre document"
+  },
+  "gender": {
+    "male": "Homme",
+    "female": "Femme",
+    "other": "Autre"
+  },
+  "currency": "{amount} DA"
+}

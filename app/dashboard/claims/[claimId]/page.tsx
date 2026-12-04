@@ -18,11 +18,11 @@ import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
-import { formatClaimType, formatDate } from '@/lib/utils'
-import {
-  CLAIM_STATUS_LABELS, VENDOR_DECISION_LABELS, formatCustomerGender,
-  type ClaimStatusValue, type VendorDecision,
-} from '@/lib/constants'
+import { getLocale, getTranslations } from 'next-intl/server'
+import { domainLabels } from '@/i18n/domain'
+import { formatDate, formatDateTime, formatNumber } from '@/i18n/format'
+import type { Locale } from '@/i18n/config'
+import type { VendorDecision } from '@/lib/constants'
 import { grantableResolutions } from '@/lib/claim-transitions'
 import {
   AlertTriangle, ArrowLeft, Bell, Brain, FileText, History, Package, ShieldAlert, Sparkles, User,
@@ -30,11 +30,12 @@ import {
 
 // Mêmes pastilles que le tableau des réclamations. 'Refund' n'apparaît que si
 // le vendeur a tranché pour un remboursement — le modèle ne le recommande jamais.
-const RESOLUTION_CONFIG: Record<string, { label: string; cls: string; dot: string }> = {
-  Exchange: { label: 'Échange',       cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',          dot: 'bg-brand'    },
-  Repair:   { label: 'Réparation',    cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',       dot: 'bg-warning-fill'   },
-  Refund:   { label: 'Remboursement', cls: 'text-success bg-success-soft ring-1 ring-success-line', dot: 'bg-success-fill' },
-  Reject:   { label: 'Refus',         cls: 'text-error bg-error-soft ring-1 ring-error-line',             dot: 'bg-error-fill'     },
+// Libellé : `domain.decisions`.
+const RESOLUTION_CONFIG: Record<string, { cls: string; dot: string }> = {
+  Exchange: { cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',          dot: 'bg-brand'    },
+  Repair:   { cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',       dot: 'bg-warning-fill'   },
+  Refund:   { cls: 'text-success bg-success-soft ring-1 ring-success-line', dot: 'bg-success-fill' },
+  Reject:   { cls: 'text-error bg-error-soft ring-1 ring-error-line',             dot: 'bg-error-fill'     },
 }
 
 const RISK_BAR: Record<string, string> = {
@@ -42,22 +43,6 @@ const RISK_BAR: Record<string, string> = {
   'text-risk-mid':  'bg-risk-mid',
   'text-risk-low':  'bg-risk-low',
 }
-
-const formatAmount = (n: number) =>
-  `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DA`
-
-const formatDateTime = (d: Date) =>
-  d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
-
-const NOTIFICATION_CHANNEL = { EMAIL: 'E-mail', WHATSAPP: 'WhatsApp', TELEGRAM: 'Telegram' } as const
-const NOTIFICATION_KIND = {
-  NEW_CLAIM:      'Nouvelle réclamation',
-  // Statut sans décision : « en cours de traitement » (soumission, bienvenue
-  // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
-  CLAIM_RECEIVED: 'Suivi du statut',
-  DECISION:       'Décision',
-} as const
-const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const
 
 export default async function ClaimDetailPage({
   params,
@@ -71,6 +56,28 @@ export default async function ClaimDetailPage({
   const { claimId } = await params
   const user    = session.user
   const isAdmin = user?.role === 'ADMIN'
+  const t       = await getTranslations('claimDetail')
+  const tUi     = await getTranslations('ui')
+  const d       = domainLabels(await getTranslations('domain'))
+  const locale  = (await getLocale()) as Locale
+
+  const formatAmount = (n: number) =>
+    d.currency(formatNumber(n, locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+  const statusLabel   = (status: string) => d.claimStatus(status)
+  const decisionLabel = (value: string) => d.decision(value)
+  const originLabel   = (origin: string) =>
+    t.has(`origins.${origin}` as 'origins.policy') ? t(`origins.${origin}` as 'origins.policy') : origin
+  const actorLabel = (actorType: string, actor: string, origin: string) => {
+    const where = originLabel(origin)
+    if (actorType === 'SYSTEM') return t('actorSystem', { where })
+    if (actorType === 'ADMIN')  return t('actorAdmin', { actor, where })
+    return t('actorOther', { actor, where })
+  }
+  const actorShort = (actorType: string, actor: string) => {
+    if (actorType === 'SYSTEM') return 'Flowmerce'
+    if (actorType === 'ADMIN')  return t('admin')
+    return actor
+  }
 
   let vendorId: string | undefined
   if (!isAdmin) {
@@ -115,7 +122,7 @@ export default async function ClaimDetailPage({
     typeof v === 'string' && v.trim() !== '' && v !== 'Unknown' ? v : null
   const customerWilaya = unknown(prediction?.customerWilaya)
   const paymentMethod  = unknown(prediction?.paymentMethod)
-  const customerGender = formatCustomerGender(prediction?.customerGender)
+  const customerGender = d.gender(prediction?.customerGender)
   const customerAge    = typeof prediction?.customerAge === 'number' && prediction.customerAge > 0
     ? prediction.customerAge
     : null
@@ -163,8 +170,8 @@ export default async function ClaimDetailPage({
         href="/dashboard/claims"
         className={`mb-5 inline-flex items-center gap-1.5 rounded-control text-[13px] font-medium text-body transition-colors hover:text-ink ${FOCUS}`}
       >
-        <ArrowLeft size={15} aria-hidden />
-        Réclamations
+        <ArrowLeft size={15} aria-hidden className="rtl:-scale-x-100" />
+        {t('back')}
       </Link>
 
       {/* ── En-tête ── */}
@@ -172,7 +179,7 @@ export default async function ClaimDetailPage({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-bold tracking-[-0.015em] text-ink">
-              Réclamation <span className="font-mono">#{claim.orderId}</span>
+              {t.rich('title', { orderId: claim.orderId, code: (chunks) => <span className="font-mono">{chunks}</span> })}
             </h1>
             <StatusBadge status={claim.status} label={statusLabel(claim.status)} />
             {isAdmin && (
@@ -182,10 +189,11 @@ export default async function ClaimDetailPage({
             )}
           </div>
           <p className="mt-1.5 text-[13px] text-body">
-            Reçue le {formatDate(claim.createdAt)}
-            {' via '}
-            {claim.source === 'HOSTED_PAGE' ? 'la page de retour' : 'l’API'}
-            {claim.processedAt && <>, traitée le {formatDate(claim.processedAt)}</>}
+            {t('receivedVia', {
+              date:   formatDate(claim.createdAt, locale),
+              source: claim.source === 'HOSTED_PAGE' ? t('viaHosted') : t('viaApi'),
+            })}
+            {claim.processedAt && t('processedSuffix', { date: formatDate(claim.processedAt, locale) })}
           </p>
         </div>
 
@@ -213,58 +221,58 @@ export default async function ClaimDetailPage({
 
       {/* ── Bandeau de décision ── */}
       <section
-        aria-label="Synthèse de la décision"
+        aria-label={t('summaryAria')}
         className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line lg:grid-cols-5"
       >
-        <Summary label={isDecided ? 'Décision' : 'Décision proposée'} className="col-span-2 lg:col-span-1">
+        <Summary label={isDecided ? t('decision') : t('proposedDecision')} className="col-span-2 lg:col-span-1">
           {decision ? (
             <span className={`inline-flex items-center rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
-              {decision.label}
+              {decisionLabel(displayDecision!)}
             </span>
           ) : (
-            <span className="text-[13px] text-faint">À trancher</span>
+            <span className="text-[13px] text-faint">{t('toDecide')}</span>
           )}
           {isDecided && lastEvent && (
             <p className="mt-1.5 text-[11px] text-faint">
-              {actorShort(lastEvent.actorType, lastEvent.actor)}, {formatDateTime(lastEvent.createdAt)}
+              {t('timelineMeta', { date: actorShort(lastEvent.actorType, lastEvent.actor), source: formatDateTime(lastEvent.createdAt, locale) })}
             </p>
           )}
         </Summary>
 
-        <Summary label="Demande du client">
-          <span className="text-[14px] font-semibold text-ink">{formatClaimType(claim.type)}</span>
+        <Summary label={t('customerRequest')}>
+          <span className="text-[14px] font-semibold text-ink">{d.claimType(claim.type)}</span>
         </Summary>
 
-        <Summary label="Recommandation IA">
+        <Summary label={t('aiRecommendation')}>
           {noAllowedResolution ? (
-            <span className="text-[13px] text-faint">Aucune autorisée</span>
+            <span className="text-[13px] text-faint">{t('noneAllowed')}</span>
           ) : mlRecommended || confidence !== null ? (
             <>
               <span className="text-[14px] font-semibold text-ink">
-                {mlRecommended ? (RESOLUTION_CONFIG[mlRecommended]?.label ?? mlRecommended) : 'Aucune'}
+                {mlRecommended ? decisionLabel(mlRecommended) : t('none')}
               </span>
               {confidence !== null && (
-                <span className="ml-1.5 text-[12px] tabular-nums text-faint">{confidence} %</span>
+                <span className="ms-1.5 text-[12px] tabular-nums text-faint">{t('percent', { value: confidence })}</span>
               )}
             </>
           ) : (
-            <span className="text-[13px] text-faint">Non calculée</span>
+            <span className="text-[13px] text-faint">{t('notCalculated')}</span>
           )}
         </Summary>
 
-        <Summary label="Risque de fraude">
+        <Summary label={t('fraudRisk')}>
           {risk ? (
             <span className={`text-[14px] font-semibold tabular-nums ${risk.text}`}>
-              {fraudScore} <span className="font-medium">{risk.label}</span>
+              {fraudScore} <span className="font-medium">{tUi(`risk.${risk.level}`)}</span>
             </span>
           ) : (
-            <span className="text-[13px] text-faint">Non calculé</span>
+            <span className="text-[13px] text-faint">{tUi('risk.none')}</span>
           )}
         </Summary>
 
-        <Summary label="Montant">
+        <Summary label={t('amount')}>
           <span className="text-[14px] font-semibold tabular-nums text-ink">
-            {amount != null ? formatAmount(amount) : 'Non précisé'}
+            {amount != null ? formatAmount(amount) : t('notSpecified')}
           </span>
         </Summary>
       </section>
@@ -276,8 +284,8 @@ export default async function ClaimDetailPage({
 
           {/* ── Description ── */}
           <Card>
-            <CardTitle><TitleIcon icon={FileText} />Description du client</CardTitle>
-            <blockquote className="m-0 border-l-2 border-brand/30 pl-4 text-[14px] leading-relaxed text-ink whitespace-pre-wrap">
+            <CardTitle><TitleIcon icon={FileText} />{t('description')}</CardTitle>
+            <blockquote className="m-0 border-s-2 border-brand/30 ps-4 text-[14px] leading-relaxed text-ink whitespace-pre-wrap">
               {claim.description}
             </blockquote>
           </Card>
@@ -285,35 +293,33 @@ export default async function ClaimDetailPage({
           {/* ── Analyse IA ── */}
           {(claim.aiDecision || claim.aiScore != null || noAllowedResolution) && (
             <Card>
-              <CardTitle><TitleIcon icon={Brain} />Analyse IA</CardTitle>
+              <CardTitle><TitleIcon icon={Brain} />{t('aiAnalysis')}</CardTitle>
               <div className="space-y-5">
                 {noAllowedResolution ? (
                   <p className="text-[13px] leading-relaxed text-body">
-                    Le modèle n&apos;a proposé aucune résolution que votre politique de retour autorise
                     {mlTopLabel
-                      ? ` (il plaçait en tête « ${RESOLUTION_CONFIG[mlTopLabel]?.label ?? mlTopLabel} »)`
-                      : ''}. À vous de trancher.
+                      ? t('noAllowedResolutionTop', { top: decisionLabel(mlTopLabel) })
+                      : t('noAllowedResolution')}
                   </p>
                 ) : decision && (
                   <div>
                     <p className="mb-1.5 text-[12px] text-body">
-                      {isOverridden ? 'Décision retenue' : 'Décision recommandée'}
+                      {isOverridden ? t('retainedDecision') : t('recommendedDecision')}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`inline-flex items-center rounded-md px-2.5 py-1 text-[12px] font-semibold ${decision.cls}`}>
-                        {decision.label}
+                        {decisionLabel(displayDecision!)}
                       </span>
                       {isOverridden && (
                         <span className="inline-flex items-center gap-1 text-[12px] text-warning">
                           <Sparkles size={12} aria-hidden />
-                          Modifiée manuellement
+                          {t('manuallyModified')}
                         </span>
                       )}
                     </div>
                     {wasFiltered && !isOverridden && (
                       <p className="mt-2 text-[12px] text-body">
-                        Le modèle plaçait en tête « {RESOLUTION_CONFIG[mlTopLabel!]?.label ?? mlTopLabel} »,
-                        que votre politique de retour ne propose pas.
+                        {t('filtered', { top: decisionLabel(mlTopLabel!) })}
                       </p>
                     )}
                   </div>
@@ -322,12 +328,12 @@ export default async function ClaimDetailPage({
                 {confidence !== null && (
                   <div>
                     <div className="mb-1.5 flex items-baseline justify-between">
-                      <p className="text-[12px] text-body">Confiance du modèle</p>
-                      <span className="text-[13px] font-semibold tabular-nums text-ink">{confidence} %</span>
+                      <p className="text-[12px] text-body">{t('modelConfidence')}</p>
+                      <span className="text-[13px] font-semibold tabular-nums text-ink">{t('percent', { value: confidence })}</span>
                     </div>
                     <div
                       role="img"
-                      aria-label={`Confiance du modèle : ${confidence} %`}
+                      aria-label={t('modelConfidenceAria', { value: confidence })}
                       className="h-1.5 overflow-hidden rounded-full bg-page"
                     >
                       <div className="h-full rounded-full bg-brand" style={{ width: `${confidence}%` }} />
@@ -338,13 +344,13 @@ export default async function ClaimDetailPage({
                 {refundEligible && (
                   <p className="inline-flex items-center gap-1.5 rounded-md bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success ring-1 ring-success-line">
                     <span aria-hidden className="size-1.5 rounded-full bg-success-fill" />
-                    Remboursement envisageable, sur décision du vendeur
+                    {t('refundPossible')}
                   </p>
                 )}
 
                 {isOverridden && typeof overrideData?.note === 'string' && overrideData.note.trim() !== '' && (
                   <div>
-                    <p className="mb-1 text-[12px] text-body">Note de révision</p>
+                    <p className="mb-1 text-[12px] text-body">{t('revisionNote')}</p>
                     <p className="text-[13px] italic text-ink">{overrideData.note}</p>
                   </div>
                 )}
@@ -354,11 +360,14 @@ export default async function ClaimDetailPage({
 
           {/* ── Historique (en ajout seul, audit RS-01) ── */}
           <Card>
-            <CardTitle><TitleIcon icon={History} />Historique</CardTitle>
+            <CardTitle><TitleIcon icon={History} />{t('history')}</CardTitle>
             <ol className="m-0 list-none p-0">
               <TimelineItem
-                title="Réclamation reçue"
-                meta={`${formatDateTime(claim.createdAt)}, ${claim.source === 'HOSTED_PAGE' ? 'page de retour' : 'API'}`}
+                title={t('claimReceived')}
+                meta={t('timelineMeta', {
+                  date:   formatDateTime(claim.createdAt, locale),
+                  source: claim.source === 'HOSTED_PAGE' ? t('sourceHosted') : t('sourceApi'),
+                })}
                 last={claim.decisionEvents.length === 0}
               />
               {claim.decisionEvents.map((event, i) => (
@@ -371,7 +380,7 @@ export default async function ClaimDetailPage({
                       {event.newDecision && <span className="font-normal text-body">, {decisionLabel(event.newDecision).toLowerCase()}</span>}
                     </>
                   }
-                  meta={`${formatDateTime(event.createdAt)}, ${actorLabel(event.actorType, event.actor, event.origin)}`}
+                  meta={t('timelineMeta', { date: formatDateTime(event.createdAt, locale), source: actorLabel(event.actorType, event.actor, event.origin) })}
                   note={event.reason}
                   accent={event.origin === 'admin_amendment' || event.origin === 'vendor_amendment'}
                   last={i === claim.decisionEvents.length - 1}
@@ -382,16 +391,18 @@ export default async function ClaimDetailPage({
 
           {/* ── Notifications envoyées (e-mail, WhatsApp, Telegram) ── */}
           <Card>
-            <CardTitle><TitleIcon icon={Bell} />Notifications</CardTitle>
+            <CardTitle><TitleIcon icon={Bell} />{t('notifications.title')}</CardTitle>
             {claim.notifications.length === 0 ? (
-              <p className="text-[13px] text-faint">Aucune notification envoyée pour cette réclamation.</p>
+              <p className="text-[13px] text-faint">{t('notifications.empty')}</p>
             ) : (
               <ul className="m-0 list-none divide-y divide-line p-0">
                 {claim.notifications.map((n) => (
                   <li key={n.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-[13px]">
                     <span className="min-w-0 text-ink">
-                      <span className="font-semibold">{NOTIFICATION_CHANNEL[n.channel]}</span>
-                      <span className="text-body"> · {NOTIFICATION_KIND[n.kind]} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
+                      <span className="font-semibold">{t(`notifications.channels.${n.channel}`)}</span>
+                      <span className="text-body">
+                        {' · '}{t(`notifications.kinds.${n.kind}`)} · {t(`notifications.recipients.${n.recipient}`)}
+                      </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-3">
                       <span
@@ -400,24 +411,20 @@ export default async function ClaimDetailPage({
                         }`}
                         title={n.status === 'FAILED' && n.error ? n.error : undefined}
                       >
-                        {n.status === 'SENT' ? 'Envoyé' : 'Échec'}
+                        {n.status === 'SENT' ? t('notifications.sent') : t('notifications.failed')}
                       </span>
                       {n.openedAt && (
                         <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-ink">
-                          👆 Ouverte
+                          {t('notifications.opened')}
                         </span>
                       )}
-                      <span className="tabular-nums text-faint">{formatDateTime(n.createdAt)}</span>
+                      <span className="tabular-nums text-faint">{formatDateTime(n.createdAt, locale)}</span>
                     </span>
                   </li>
                 ))}
               </ul>
             )}
-            <p className="mt-3 text-[12px] text-faint">
-              « Envoyé » signifie que le service a accepté le message. « Ouverte » : le bouton Menu de la
-              notification Telegram a été utilisé. L&apos;e-mail ne signale pas la lecture ; la lecture
-              WhatsApp n&apos;est pas encore suivie.
-            </p>
+            <p className="mt-3 text-[12px] text-faint">{t('notifications.legend')}</p>
           </Card>
         </div>
 
@@ -426,51 +433,51 @@ export default async function ClaimDetailPage({
 
           {/* ── Client ── */}
           <Card>
-            <CardTitle><TitleIcon icon={User} />Client</CardTitle>
+            <CardTitle><TitleIcon icon={User} />{t('customer')}</CardTitle>
             <dl className="m-0 divide-y divide-line">
-              <Field label="Nom">{claim.customerName}</Field>
-              <Field label="E-mail"><span className="break-all">{claim.customerEmail}</span></Field>
-              {claim.customerPhone && <Field label="Téléphone">{claim.customerPhone}</Field>}
-              {customerWilaya && <Field label="Wilaya">{customerWilaya}</Field>}
-              {customerAge !== null && <Field label="Âge">{customerAge} ans</Field>}
-              {customerGender && <Field label="Genre">{customerGender}</Field>}
-              {claim.customerId && <Field label="ID client" mono>{claim.customerId}</Field>}
+              <Field label={t('name')}>{claim.customerName}</Field>
+              <Field label={t('email')}><bdi className="break-all">{claim.customerEmail}</bdi></Field>
+              {claim.customerPhone && <Field label={t('phone')}><bdi dir="ltr">{claim.customerPhone}</bdi></Field>}
+              {customerWilaya && <Field label={t('wilaya')}>{customerWilaya}</Field>}
+              {customerAge !== null && <Field label={t('age')}>{t('ageValue', { age: customerAge })}</Field>}
+              {customerGender && <Field label={t('gender')}>{customerGender}</Field>}
+              {claim.customerId && <Field label={t('customerId')} mono><bdi>{claim.customerId}</bdi></Field>}
             </dl>
           </Card>
 
           {/* ── Commande ── */}
           <Card>
-            <CardTitle><TitleIcon icon={Package} />Commande</CardTitle>
+            <CardTitle><TitleIcon icon={Package} />{t('order')}</CardTitle>
             <dl className="m-0 divide-y divide-line">
-              <Field label="Produit">{claim.productName ?? 'Non précisé'}</Field>
-              <Field label="Commande" mono>{claim.orderId}</Field>
-              {claim.orderDate && <Field label="Date">{formatDate(claim.orderDate)}</Field>}
+              <Field label={t('product')}>{claim.productName ?? t('notSpecified')}</Field>
+              <Field label={t('order')} mono><bdi>{claim.orderId}</bdi></Field>
+              {claim.orderDate && <Field label={t('date')}>{formatDate(claim.orderDate, locale)}</Field>}
               {productPrice != null && (
-                <Field label="Prix unitaire">
+                <Field label={t('unitPrice')}>
                   {formatAmount(productPrice)}
                   {productQty && productQty > 1 && <span className="text-body"> × {productQty}</span>}
                 </Field>
               )}
-              {amount != null && <Field label="Montant">{formatAmount(amount)}</Field>}
-              {paymentMethod && <Field label="Paiement">{paymentMethod}</Field>}
+              {amount != null && <Field label={t('amount')}>{formatAmount(amount)}</Field>}
+              {paymentMethod && <Field label={t('payment')}>{paymentMethod}</Field>}
             </dl>
           </Card>
 
           {/* ── Fraude ── */}
           {fraudScore !== null && risk && (
             <Card>
-              <CardTitle><TitleIcon icon={ShieldAlert} />Analyse de fraude</CardTitle>
+              <CardTitle><TitleIcon icon={ShieldAlert} />{t('fraudAnalysis')}</CardTitle>
               <div className="space-y-4">
                 <div>
                   <div className="mb-1.5 flex items-baseline justify-between">
-                    <p className="text-[12px] text-body">Score</p>
+                    <p className="text-[12px] text-body">{t('score')}</p>
                     <span className={`text-[13px] font-semibold tabular-nums ${risk.text}`}>
-                      {fraudScore}/100 <span className="font-medium">{risk.label}</span>
+                      {fraudScore}/100 <span className="font-medium">{tUi(`risk.${risk.level}`)}</span>
                     </span>
                   </div>
                   <div
                     role="img"
-                    aria-label={`Score de fraude : ${fraudScore} sur 100, ${risk.label}`}
+                    aria-label={t('scoreAria', { score: fraudScore, level: tUi(`risk.${risk.level}`) })}
                     className="h-1.5 overflow-hidden rounded-full bg-page"
                   >
                     <div
@@ -481,14 +488,14 @@ export default async function ClaimDetailPage({
                 </div>
                 {claim.ipAddress && (
                   <dl className="m-0">
-                    <Field label="Adresse IP" mono>{claim.ipAddress}</Field>
+                    <Field label={t('ipAddress')} mono><bdi>{claim.ipAddress}</bdi></Field>
                   </dl>
                 )}
               </div>
               {fraudScore > 70 && (
                 <div className="mt-4">
-                  <Notice tone="danger" icon={AlertTriangle} title="Vérification manuelle recommandée">
-                    Score élevé : vérifiez l&apos;historique de ce client avant de trancher.
+                  <Notice tone="danger" icon={AlertTriangle} title={t('manualCheck')}>
+                    {t('manualCheckHint')}
                   </Notice>
                 </div>
               )}
@@ -514,14 +521,14 @@ function Summary({
 }
 
 function TitleIcon({ icon: Icon }: { icon: React.ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }> }) {
-  return <Icon size={14} className="mr-2 inline-block -translate-y-px text-faint" aria-hidden />
+  return <Icon size={14} className="me-2 inline-block -translate-y-px text-faint" aria-hidden />
 }
 
 function Field({ label, children, mono = false }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
       <dt className="shrink-0 text-[12px] text-body">{label}</dt>
-      <dd className={`m-0 min-w-0 text-right text-[13px] font-medium text-ink ${mono ? 'font-mono text-[12px]' : ''}`}>
+      <dd className={`m-0 min-w-0 text-end text-[13px] font-medium text-ink ${mono ? 'font-mono text-[12px]' : ''}`}>
         {children}
       </dd>
     </div>
@@ -538,11 +545,11 @@ function TimelineItem({
   last?:   boolean
 }) {
   return (
-    <li className="relative pl-6">
-      {!last && <span aria-hidden className="absolute left-[5px] top-4 h-full w-px bg-line" />}
+    <li className="relative ps-6">
+      {!last && <span aria-hidden className="absolute start-[5px] top-4 h-full w-px bg-line" />}
       <span
         aria-hidden
-        className={`absolute left-0 top-1.5 size-[11px] rounded-full border-2 ${
+        className={`absolute start-0 top-1.5 size-[11px] rounded-full border-2 ${
           accent ? 'border-warning bg-warning-soft' : 'border-brand bg-surface'
         }`}
       />
@@ -557,34 +564,4 @@ function TimelineItem({
       </div>
     </li>
   )
-}
-
-function statusLabel(status: string): string {
-  return CLAIM_STATUS_LABELS[status as ClaimStatusValue] ?? status
-}
-
-function decisionLabel(decision: string): string {
-  return VENDOR_DECISION_LABELS[decision as VendorDecision] ?? decision
-}
-
-const ORIGIN_LABELS: Record<string, string> = {
-  auto_on_create:   'décision automatique à la réception',
-  validation_mode:  'validation automatique activée',
-  policy:           'hors politique de retour',
-  dashboard:        'tableau de bord',
-  admin_amendment:  'correction de décision',
-  vendor_amendment: 'correction de décision',
-}
-
-function actorLabel(actorType: string, actor: string, origin: string): string {
-  const where = ORIGIN_LABELS[origin] ?? origin
-  if (actorType === 'SYSTEM') return `Flowmerce, ${where}`
-  if (actorType === 'ADMIN')  return `Administrateur (${actor}), ${where}`
-  return `${actor}, ${where}`
-}
-
-function actorShort(actorType: string, actor: string): string {
-  if (actorType === 'SYSTEM') return 'Flowmerce'
-  if (actorType === 'ADMIN')  return 'Administrateur'
-  return actor
 }

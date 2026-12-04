@@ -1,0 +1,86 @@
+{
+  "title": "Politique de retour",
+  "subtitle": "Le cadre que Flowmerce applique à chaque demande. Aucune décision, même automatique, n’en sortira.",
+  "loading": "Chargement…",
+  "loadFailed": "Impossible de charger votre politique de retour",
+  "saveFailed": "Une erreur est survenue lors de la sauvegarde",
+  "network": "Impossible de contacter le serveur. Vérifiez votre connexion.",
+  "saved": "Enregistrée",
+  "saving": "Enregistrement",
+  "save": "Enregistrer",
+  "active": "Politique active",
+  "notConfigured": "Non configurée",
+  "saveErrorTitle": "Enregistrement impossible",
+  "accepted": {
+    "title": "Ce que vous acceptez",
+    "description": "Choisissez les solutions que vous proposez à vos clients en cas de problème.",
+    "exchange": "Échange",
+    "exchangeDesc": "Remplacement par un nouveau produit",
+    "refund": "Remboursement",
+    "refundDesc": "Remboursement du montant payé",
+    "repair": "Réparation",
+    "repairDesc": "Remise en état et renvoi",
+    "required": "Sélectionnez au moins une option pour pouvoir enregistrer."
+  },
+  "delay": {
+    "title": "Délai de retour",
+    "description": "Combien de temps vos clients ont-ils pour déposer une demande après réception ?",
+    "label": "Nombre de jours",
+    "unit": "jours après réception",
+    "range": "Entre 1 et 90 jours.",
+    "granted": "{count, plural, one {jour accordé} other {jours accordés}}"
+  },
+  "decisions": {
+    "title": "Qui prend les décisions ?",
+    "description": "Choisissez si vous souhaitez valider les demandes vous-même ou les laisser traiter automatiquement.",
+    "manual": "Je valide chaque demande",
+    "manualDesc": "Chaque retour vous est soumis avant traitement. Flowmerce vous propose une décision : vous l'acceptez, la modifiez ou la refusez.",
+    "auto": "Décisions automatiques",
+    "autoDesc": "Flowmerce traite les demandes selon vos règles, sans que vous ayez à intervenir. Idéal si vous gérez un volume important.",
+    "manualInfo": "En mode manuel, vous recevez une notification à chaque demande. La décision finale vous appartient toujours."
+  },
+  "recommended": "Recommandé",
+  "fraud": {
+    "title": "Protection contre les abus",
+    "description": "À quel point souhaitez-vous filtrer les demandes de retour inhabituelles ?",
+    "levels": {
+      "STRICT": {
+        "label": "Strict",
+        "tagline": "Réduit fortement les abus",
+        "impact": "Meilleure protection de vos revenus",
+        "warning": "Peut bloquer certains clients légitimes"
+      },
+      "BALANCED": {
+        "label": "Équilibré",
+        "tagline": "Bon compromis sécurité / ventes",
+        "impact": "Idéal pour la grande majorité des boutiques"
+      },
+      "FLEXIBLE": {
+        "label": "Flexible",
+        "tagline": "Favorise les ventes",
+        "impact": "Moins de friction, meilleure conversion",
+        "warning": "Accepte davantage de risques d'abus"
+      }
+    }
+  },
+  "threshold": {
+    "title": "Seuil de détection de fraude",
+    "description": "Après combien de retours d'un même client le système doit-il signaler une suspicion de fraude ?",
+    "label": "Nombre de retours déclenchant l’alerte",
+    "unit": "retours par client",
+    "hint": "Par défaut : 4 retours. Un client atteignant ce seuil sera automatiquement marqué comme suspect.",
+    "max": "{count, plural, one {retour max} other {retours max}}"
+  },
+  "summary": {
+    "title": "Récapitulatif",
+    "accepted": "Options acceptées",
+    "none": "Aucune",
+    "delay": "Délai de retour",
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "processing": "Traitement",
+    "automatic": "Automatique",
+    "manual": "Manuel (vous validez)",
+    "protection": "Protection"
+  },
+  "listSeparator": ", "
+}

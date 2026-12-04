@@ -1,0 +1,33 @@
+{
+  "nav": {
+    "home": "الرئيسية",
+    "pricing": "الأسعار",
+    "docs": "التوثيق",
+    "contact": "اتصل بنا",
+    "howItWorks": "كيف يعمل",
+    "platform": "المنصة",
+    "signIn": "تسجيل الدخول",
+    "joinWaitlist": "انضم إلى قائمة الانتظار",
+    "waitlistShort": "قائمة الانتظار",
+    "openMenu": "فتح القائمة",
+    "closeMenu": "إغلاق القائمة",
+    "dashboard": "لوحة التحكم",
+    "claims": "الشكاوى",
+    "returnPolicy": "سياسة الإرجاع",
+    "apiKeys": "مفاتيح API",
+    "signOut": "تسجيل الخروج",
+    "accountOf": "حساب {name}",
+    "theUser": "المستخدم",
+    "accountMenu": "قائمة الحساب"
+  },
+  "footer": {
+    "tagline": "قرارات إرجاع آلية، وشبكة لمكافحة الاحتيال مشتركة بين المتاجر الجزائرية.",
+    "navigation": "التنقل",
+    "company": "المؤسسة",
+    "whatWeOffer": "ما نقدّمه",
+    "about": "من نحن",
+    "soon": "{name} (قريبًا)",
+    "rights": "© 2026 Flowmerce. جميع الحقوق محفوظة.",
+    "madeFor": "صُمّم للتجارة الجزائرية"
+  }
+}

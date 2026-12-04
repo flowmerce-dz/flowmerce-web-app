@@ -10,6 +10,7 @@ import { prisma }           from '@/lib/prisma'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { buildReturnForm }  from '@/lib/services/return-form-builder'
 import { log }              from '@/lib/logger'
+import { getTranslations } from 'next-intl/server'
 
 // ── Masquage PII ──────────────────────────────────────────────────────────
 function maskEmail(email: string | null | undefined): string {
@@ -33,6 +34,8 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> }
 ) {
   const { token } = await params
+  // Route interne du portail de retour : messages dans la langue du client.
+  const t = await getTranslations('returnPortal.errors')
 
   // ── 1. Rate-limit par IP (10 req/h) ──────────────────────────────────
   const ip =
@@ -43,7 +46,7 @@ export async function GET(
   const allowed = await checkRateLimit(`vendor-info:${ip}`, 10, 60 * 60 * 1000)
   if (!allowed) {
     return NextResponse.json(
-      { valid: false, error: 'Trop de requêtes. Réessayez dans 1 heure.' },
+      { valid: false, error: t('rateLimited') },
       { status: 429 }
     )
   }
@@ -56,13 +59,13 @@ export async function GET(
 
   if (!session) {
     return NextResponse.json(
-      { valid: false, companyName: '', error: 'Lien de retour introuvable.' },
+      { valid: false, companyName: '', error: t('notFound') },
       { status: 403 }
     )
   }
   if (session.expiresAt < new Date()) {
     return NextResponse.json(
-      { valid: false, companyName: '', error: 'Ce lien de retour a expiré.' },
+      { valid: false, companyName: '', error: t('expired') },
       { status: 403 }
     )
   }
@@ -70,13 +73,13 @@ export async function GET(
   const apiKey = session.vendor
   if (!apiKey.isActive) {
     return NextResponse.json(
-      { valid: false, companyName: '', error: 'Cette clé API est désactivée.' },
+      { valid: false, companyName: '', error: t('keyDisabled') },
       { status: 403 }
     )
   }
   if (apiKey.vendor.status !== 'APPROVED') {
     return NextResponse.json(
-      { valid: false, companyName: '', error: "Ce compte vendeur n'est pas encore approuvé." },
+      { valid: false, companyName: '', error: t('vendorNotApproved') },
       { status: 403 }
     )
   }

@@ -1,0 +1,97 @@
+{
+  "reasons": {
+    "defective": {
+      "label": "منتج معيب",
+      "description": "المنتج تالف أو لا يعمل"
+    },
+    "counterfeit": {
+      "label": "منتج مقلّد",
+      "description": "يبدو أن المنتج مقلّد"
+    },
+    "shippingDamage": {
+      "label": "منتج تضرّر أثناء التوصيل",
+      "description": "تعرّض المنتج للتلف أثناء النقل"
+    },
+    "changeMind": {
+      "label": "تغيير الرأي",
+      "description": "لم أعد بحاجة إلى هذا المنتج"
+    },
+    "breakdown": {
+      "label": "عطل بعد الاستعمال",
+      "description": "تعطّل المنتج بسرعة"
+    },
+    "wrongSize": {
+      "label": "مقاس غير مناسب",
+      "description": "المقاس أو اللون غير مطابق"
+    },
+    "allergy": {
+      "label": "حساسية/ردّ فعل",
+      "description": "ردّ فعل تحسّسي تجاه المنتج"
+    },
+    "mismatch": {
+      "label": "غير مطابق",
+      "description": "المنتج المستلم يختلف عن الطلبية"
+    },
+    "vendorError": {
+      "label": "خطأ من البائع في الطلبية",
+      "description": "أرسل المتجر منتجًا خاطئًا"
+    },
+    "missingParts": {
+      "label": "قطع ناقصة",
+      "description": "بعض العناصر ناقصة في الطرد"
+    }
+  },
+  "claimTypes": {
+    "EXCHANGE": {
+      "label": "استبدال",
+      "description": "أرغب في منتج بديل"
+    },
+    "REFUND": {
+      "label": "استرداد المبلغ",
+      "description": "أرغب في استرجاع أموالي"
+    },
+    "REPAIR": {
+      "label": "إصلاح",
+      "description": "أرغب في إصلاح المنتج"
+    }
+  },
+  "claimTypePending": "في انتظار الذكاء الاصطناعي",
+  "paymentMethods": {
+    "cod": "الدفع عند الاستلام",
+    "card": "بطاقة بنكية (CIB / الذهبية)",
+    "ccp": "دفع عبر CCP",
+    "bank": "تحويل بنكي"
+  },
+  "decisions": {
+    "Exchange": "استبدال",
+    "Repair": "إصلاح",
+    "Refund": "استرداد المبلغ",
+    "Reject": "رفض"
+  },
+  "claimStatus": {
+    "PENDING": "قيد الانتظار",
+    "APPROVED": "مقبولة",
+    "REJECTED": "مرفوضة",
+    "IN_PROGRESS": "قيد المعالجة"
+  },
+  "vendorStatus": {
+    "PENDING": "قيد الانتظار",
+    "APPROVED": "مقبول",
+    "REJECTED": "مرفوض",
+    "DOCUMENTS_REQUESTED": "وثائق مطلوبة"
+  },
+  "documentTypes": {
+    "ID_CARD": "بطاقة التعريف الوطنية",
+    "BUSINESS_REGISTRATION": "السجل التجاري",
+    "ADDRESS_PROOF": "شهادة الإقامة",
+    "TAX_CERTIFICATE": "شهادة جبائية",
+    "BANK_DETAILS": "المعلومات البنكية",
+    "OTHER": "وثيقة أخرى"
+  },
+  "gender": {
+    "male": "ذكر",
+    "female": "أنثى",
+    "other": "آخر"
+  },
+  "currency": "{amount} دج"
+}

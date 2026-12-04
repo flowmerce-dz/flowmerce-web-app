@@ -2,26 +2,19 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   CreditCard, Building2, Home, Receipt, Paperclip,
   CheckCircle2, Clock, AlertCircle, Upload, RotateCcw,
   Loader2, Eye, Minimize2, X, Send,
 } from "lucide-react";
 
-export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
-  ID_CARD:               "Carte nationale d'identité (CNI) ou passeport",
-  BUSINESS_REGISTRATION: "Registre du commerce (RC)",
-  ADDRESS_PROOF:         "Justificatif de domicile",
-  TAX_CERTIFICATE:       "Numéro d'identification fiscale (NIF)",
-  OTHER:                 "Autre document",
-};
-
-const DOCUMENT_TYPE_HINTS: Record<string, string> = {
-  ID_CARD:               "Recto-verso obligatoire",
-  BUSINESS_REGISTRATION: "Extrait original ou certifié conforme",
-  ADDRESS_PROOF:         "Attestation de résidence ou facture eau / gaz / électricité (< 3 mois)",
-  TAX_CERTIFICATE:       "Attestation délivrée par l'administration fiscale",
-};
+// Libellés : `vendorDocs.types.<TYPE>` ; consignes : `vendorDocs.hints.<TYPE>`
+// (pas de consigne pour OTHER).
+const DOCUMENT_TYPES = ["ID_CARD", "BUSINESS_REGISTRATION", "ADDRESS_PROOF", "TAX_CERTIFICATE", "OTHER"] as const;
+type DocumentType = (typeof DOCUMENT_TYPES)[number];
+const isDocumentType = (value: string): value is DocumentType =>
+  (DOCUMENT_TYPES as readonly string[]).includes(value);
 
 const DOCUMENT_TYPE_ICONS: Record<string, React.ElementType> = {
   ID_CARD:               CreditCard,
@@ -35,11 +28,6 @@ const MAX_SIZE_MB = 5;
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const ALLOWED_TYPES = [...IMAGE_TYPES, "application/pdf"];
-
-const formatSize = (bytes: number) =>
-  bytes < 1024 * 1024
-    ? `${Math.round(bytes / 1024)} Ko`
-    : `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 
 async function compressImage(file: File): Promise<File> {
   return new Promise((resolve, reject) => {
@@ -113,6 +101,11 @@ type Props = {
 
 export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }: Props) {
   const router = useRouter();
+  const t = useTranslations("vendorDocs");
+  const formatSize = (bytes: number) =>
+    bytes < 1024 * 1024
+      ? t("sizeKb", { value: Math.round(bytes / 1024) })
+      : t("sizeMb", { value: (bytes / (1024 * 1024)).toFixed(1) });
 
   const [uploaded, setUploaded] = useState<Record<string, UploadedDoc>>(() => {
     const map: Record<string, UploadedDoc> = {};
@@ -132,7 +125,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
     return (
       <div className="bg-warning-soft border border-warning-line rounded-lg p-4 mb-8">
         <p className="text-sm text-warning">
-          Aucun document spécifique n&apos;a été précisé. Contactez le support pour plus d&apos;informations.
+          {t("noDocs")}
         </p>
       </div>
     );
@@ -146,7 +139,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
     if (!file) return;
 
     if (!ALLOWED_TYPES.includes(file.type)) {
-      setUploadState(docType, { status: "error", error: "Format non supporté. Utilisez PDF, JPG ou PNG." });
+      setUploadState(docType, { status: "error", error: t("errors.unsupported") });
       return;
     }
 
@@ -160,11 +153,11 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
         wasCompressed = compressed.size < file.size;
         fileToSend = compressed;
       } catch {
-        setUploadState(docType, { status: "error", error: "Impossible de traiter l'image. Réessayez." });
+        setUploadState(docType, { status: "error", error: t("errors.imageFailed") });
         return;
       }
     } else if (file.size > MAX_SIZE_BYTES) {
-      setUploadState(docType, { status: "error", error: `Fichier PDF trop volumineux (max ${MAX_SIZE_MB} Mo).` });
+      setUploadState(docType, { status: "error", error: t("errors.tooLarge", { max: MAX_SIZE_MB }) });
       return;
     }
 
@@ -216,18 +209,18 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
           });
           router.refresh();
         } catch {
-          setUploadState(docType, { status: "error", error: "Réponse invalide du serveur." });
+          setUploadState(docType, { status: "error", error: t("errors.invalidResponse") });
         }
       } else {
         try {
           const data = JSON.parse(xhr.responseText);
-          setUploadState(docType, { status: "error", error: data.error ?? "Erreur lors de l'envoi." });
+          setUploadState(docType, { status: "error", error: data.error ?? t("errors.uploadFailed") });
         } catch {
-          setUploadState(docType, { status: "error", error: "Erreur lors de l'envoi." });
+          setUploadState(docType, { status: "error", error: t("errors.uploadFailed") });
         }
       }
     });
-    xhr.addEventListener("error", () => setUploadState(docType, { status: "error", error: "Erreur réseau. Réessayez." }));
+    xhr.addEventListener("error", () => setUploadState(docType, { status: "error", error: t("errors.network") }));
     xhr.addEventListener("abort",  () => setUploadState(docType, { status: "pending", progress: 0 }));
     xhr.open("POST", "/api/vendors/documents");
     xhr.send(formData);
@@ -245,16 +238,16 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
   return (
     <div className="bg-surface border border-line rounded-xl p-6 mb-8">
-      <h2 className="text-sm font-semibold text-ink mb-0.5">Documents requis</h2>
+      <h2 className="text-sm font-semibold text-ink mb-0.5">{t("title")}</h2>
       <p className="text-xs text-body mb-5">
-        Formats acceptés : PDF, JPG, PNG, {MAX_SIZE_MB} Mo au plus. Les images sont compressées automatiquement.
+        {t("formats", { max: MAX_SIZE_MB })}
       </p>
 
       {requestedDocuments.length > 1 && (
         <div className="mb-5">
           <div className="flex justify-between text-xs text-body mb-1.5">
-            <span>Progression</span>
-            <span>{uploadedCount} / {requestedDocuments.length} documents</span>
+            <span>{t("progress")}</span>
+            <span>{t("progressCount", { done: uploadedCount, total: requestedDocuments.length })}</span>
           </div>
           <div className="h-1.5 bg-page rounded-full overflow-hidden">
             <div
@@ -269,15 +262,16 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
         <div className="mb-5 flex items-center gap-2 bg-success-soft border border-success-line rounded-lg px-4 py-3">
           <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
           <p className="text-sm text-success font-medium">
-            Tous les documents ont été soumis. Notre équipe les examinera dans les plus brefs délais.
+            {t("allSubmitted")}
           </p>
         </div>
       )}
 
       <div className="space-y-3">
         {requestedDocuments.map((docType) => {
-          const label         = DOCUMENT_TYPE_LABELS[docType] ?? docType;
-          const hint          = DOCUMENT_TYPE_HINTS[docType];
+          const known         = isDocumentType(docType) ? docType : null;
+          const label         = known ? t(`types.${known}`) : docType;
+          const hint          = known && known !== "OTHER" ? t(`hints.${known}`) : null;
           const TypeIcon      = DOCUMENT_TYPE_ICONS[docType] ?? Paperclip;
           const isUploaded    = !!uploaded[docType];
           const state         = uploadStates[docType] ?? { status: "idle", progress: 0 };
@@ -319,32 +313,32 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
 
                     {isUploaded && !isBusy && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-success-soft text-success border border-success-line font-medium">
-                        <CheckCircle2 className="w-3 h-3" /> Soumis
+                        <CheckCircle2 className="w-3 h-3" /> {t("submitted")}
                       </span>
                     )}
                     {!isUploaded && !isBusy && !isPending && state.status !== "error" && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-page text-body border border-line">
-                        <Clock className="w-3 h-3" /> En attente
+                        <Clock className="w-3 h-3" /> {t("waiting")}
                       </span>
                     )}
                     {isPending && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/25 font-medium">
-                        <Eye className="w-3 h-3" /> Prêt à envoyer
+                        <Eye className="w-3 h-3" /> {t("ready")}
                       </span>
                     )}
                     {isCompressing && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/25 font-medium">
-                        <Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> Compression…
+                        <Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> {t("compressing")}
                       </span>
                     )}
                     {isUploading && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-warning-soft text-warning border border-warning-line font-medium">
-                        <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> Envoi…
+                        <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> {t("sending")}
                       </span>
                     )}
                     {state.status === "error" && (
                       <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-error-soft text-error border border-error-line font-medium">
-                        <AlertCircle className="w-3 h-3" /> Erreur
+                        <AlertCircle className="w-3 h-3" /> {t("error")}
                       </span>
                     )}
                   </div>
@@ -361,7 +355,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                       <span className="truncate font-medium">{pending.file.name}</span>
                       <span className="shrink-0">{formatSize(pending.file.size)}</span>
                       {pending.compressed && (
-                        <span className="shrink-0 text-brand-ink font-medium">compressé</span>
+                        <span className="shrink-0 text-brand-ink font-medium">{t("compressed")}</span>
                       )}
                     </div>
                   )}
@@ -371,7 +365,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                     <p className="text-xs text-body truncate mb-2">
                       {uploaded[docType].name}
                       {state.compressed && (
-                        <span className="ml-2 text-brand-ink font-medium">compressé</span>
+                        <span className="ms-2 text-brand-ink font-medium">{t("compressed")}</span>
                       )}
                     </p>
                   )}
@@ -379,7 +373,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                   {/* Barre de progression compression */}
                   {isCompressing && (
                     <div className="mb-2">
-                      <p className="text-xs text-brand-ink mb-1">Optimisation de l&apos;image en cours…</p>
+                      <p className="text-xs text-brand-ink mb-1">{t("optimizing")}</p>
                       <div className="h-1 bg-brand-soft rounded-full overflow-hidden">
                         <div className="h-full bg-brand rounded-full animate-pulse motion-reduce:animate-none w-1/2" />
                       </div>
@@ -390,7 +384,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                   {isUploading && (
                     <div className="mb-2">
                       <div className="flex justify-between text-xs text-warning mb-1">
-                        <span>{state.progress < 90 ? "Envoi vers le serveur…" : "Traitement…"}</span>
+                        <span>{state.progress < 90 ? t("uploading") : t("processing")}</span>
                         <span>{state.progress}%</span>
                       </div>
                       <div className="h-1 bg-warning-soft rounded-full overflow-hidden">
@@ -419,7 +413,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand-soft text-brand-ink border-brand/25 hover:bg-brand-soft transition-colors"
                       >
                         <Eye className="w-3 h-3" />
-                        Voir le document
+                        {t("view")}
                       </a>
                     )}
 
@@ -433,7 +427,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand-soft text-brand-ink border-brand/25 hover:bg-brand-soft transition-colors"
                         >
                           <Eye className="w-3 h-3" />
-                          Voir le document
+                          {t("view")}
                         </a>
                         <button
                           type="button"
@@ -441,7 +435,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-brand text-on-brand border-transparent hover:bg-brand-dark transition-colors"
                         >
                           <Send className="w-3 h-3" />
-                          Confirmer l&apos;envoi
+                          {t("confirm")}
                         </button>
                         <button
                           type="button"
@@ -449,7 +443,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-surface text-body border-line hover:bg-page active:bg-line transition-colors"
                         >
                           <X className="w-3 h-3" />
-                          Annuler
+                          {t("cancel")}
                         </button>
                       </>
                     )}
@@ -471,13 +465,13 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           onChange={(e) => handleFileChange(docType, e.target.files?.[0] ?? null)}
                         />
                         {isCompressing ? (
-                          <><Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> Compression…</>
+                          <><Minimize2 className="w-3 h-3 animate-pulse motion-reduce:animate-none" /> {t("compressing")}</>
                         ) : isUploading ? (
-                          <><Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> Envoi en cours…</>
+                          <><Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> {t("uploadingLong")}</>
                         ) : isUploaded ? (
-                          <><RotateCcw className="w-3 h-3" /> Remplacer</>
+                          <><RotateCcw className="w-3 h-3" /> {t("replace")}</>
                         ) : (
-                          <><Upload className="w-3 h-3" /> Choisir un fichier</>
+                          <><Upload className="w-3 h-3" /> {t("choose")}</>
                         )}
                       </label>
                     )}
@@ -491,7 +485,7 @@ export function DocumentUploadSection({ requestedDocuments, uploadedDocuments }:
                           className="sr-only"
                           onChange={(e) => handleFileChange(docType, e.target.files?.[0] ?? null)}
                         />
-                        <RotateCcw className="w-3 h-3" /> Changer
+                        <RotateCcw className="w-3 h-3" /> {t("change")}
                       </label>
                     )}
                   </div>

@@ -1,0 +1,113 @@
+{
+  "checking": "Vérification du lien…",
+  "invalidTitle": "Lien invalide",
+  "invalidDefault": "Ce lien de retour n'est pas valide ou a expiré.",
+  "sentTitle": "Demande envoyée",
+  "sentMessage": "Votre demande de retour a bien été enregistrée.",
+  "caseNumber": "Numéro de dossier",
+  "confirmationSent": "Confirmation envoyée à <b>{email}</b>",
+  "telegramFollow": "Suivre sur Telegram",
+  "telegramFollowHint": "Recevez la décision directement sur Telegram. Le lien est valable 30 minutes.",
+  "closeTab": "Vous pouvez fermer cet onglet.",
+  "partnerShop": "Boutique partenaire",
+  "orderSummary": "Récapitulatif de la commande",
+  "shop": "Boutique",
+  "required": "(requis)",
+  "optional": "(optionnel)",
+  "selectPlaceholder": "Sélectionnez…",
+  "dataUse": {
+    "title": "Utilisation de vos données",
+    "decideTitle": "Décider de votre demande",
+    "decideText": "Les informations de cette demande — commande, produit, motif, coordonnées — servent à analyser votre réclamation et à proposer une décision à la boutique.",
+    "trainTitle": "Entraîner notre modèle",
+    "trainText": "Ces mêmes informations, ainsi que la décision finale, alimentent le modèle qui produit ces analyses, afin de le rendre plus juste au fil du temps.",
+    "historyTitle": "Historique des retours",
+    "historyText": "Votre email et votre téléphone rapprochent cette demande de vos retours précédents chez les boutiques partenaires, pour distinguer un client régulier d’un usage abusif.",
+    "footnote": "Ces données ne sont ni revendues, ni utilisées à des fins publicitaires, ni exploitées pour un autre usage que le traitement des retours. Pour toute question les concernant, contactez {shop}.",
+    "consent": "J’accepte que Flowmerce utilise les informations de cette demande pour les usages décrits ci-dessus, y compris l’entraînement de son modèle d’analyse."
+  },
+  "keepProduct": "Conservez le produit en bon état jusqu'à la confirmation de votre retour. Le dossier sera traité sous <b>{days, plural, =1 {# jour ouvré} other {# jours ouvrés}}</b> par {shop}.",
+  "submitting": "Envoi en cours…",
+  "submit": "Soumettre la demande de retour",
+  "completeRequired": "Complétez les champs obligatoires pour continuer.",
+  "acceptConsent": "Cochez l’accord d’utilisation des données pour continuer.",
+  "poweredBy": "Propulsé par <b>Flowmerce</b> · Gestion intelligente des retours",
+  "errors": {
+    "checkFailed": "Impossible de vérifier le lien.",
+    "network": "Impossible de contacter le serveur. Réessayez plus tard.",
+    "generic": "Une erreur est survenue.",
+    "invalidData": "Certaines informations sont invalides. Vérifiez le formulaire et réessayez.",
+    "duplicate": "Une demande de retour existe déjà pour cette commande.",
+    "tooMany": "Trop de demandes. Réessayez plus tard.",
+    "rateLimited": "Trop de requêtes. Réessayez dans 1 heure.",
+    "notFound": "Lien de retour introuvable.",
+    "expired": "Ce lien de retour a expiré.",
+    "keyDisabled": "Cette clé API est désactivée.",
+    "vendorNotApproved": "Ce compte vendeur n'est pas encore approuvé."
+  },
+  "form": {
+    "title": "Demande de retour",
+    "description": "Complétez le formulaire ci-dessous pour soumettre votre demande de retour.",
+    "sections": {
+      "order": {
+        "title": "Informations de commande",
+        "description": "Renseignez les informations de la commande concernée."
+      },
+      "reason": {
+        "title": "Motif du retour"
+      },
+      "resolution": {
+        "title": "Résolution souhaitée"
+      },
+      "description": {
+        "title": "Détails de la demande"
+      }
+    },
+    "fields": {
+      "order_id": {
+        "label": "Numéro de commande"
+      },
+      "customer_name": {
+        "label": "Nom complet"
+      },
+      "customer_email": {
+        "label": "Adresse e-mail"
+      },
+      "customer_phone": {
+        "label": "Téléphone"
+      },
+      "product_name": {
+        "label": "Produit"
+      },
+      "order_date": {
+        "label": "Date de commande"
+      },
+      "reason": {
+        "label": "Motif du retour",
+        "placeholder": "Sélectionnez un motif…"
+      },
+      "desired_resolution": {
+        "label": "Résolution souhaitée"
+      },
+      "description": {
+        "label": "Description",
+        "placeholder": "Décrivez votre problème en détail pour accélérer le traitement…"
+      },
+      "customer_id": {
+        "label": "Identifiant client"
+      },
+      "customer_wilaya": {
+        "label": "Wilaya"
+      },
+      "payment_method": {
+        "label": "Mode de paiement"
+      },
+      "shipping_method": {
+        "label": "Mode de livraison"
+      },
+      "shipping_cost": {
+        "label": "Frais de livraison"
+      }
+    }
+  }
+}

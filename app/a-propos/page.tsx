@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
+import { getTranslations } from "next-intl/server";
 
 export const metadata: Metadata = pageMetadata({
   title: "À propos de nous",
@@ -31,40 +32,12 @@ const FOUNDERS = [
   },
 ];
 
-const DEGREE = "Diplômé d’un master en informatique, Systèmes d’information et données";
 
-const SKILLS = [
-  {
-    title: "Gestion de projet",
-    desc: "Méthodologie Scrum (Scrum Master), planification en sprints, backlog produit.",
-  },
-  {
-    title: "Machine learning",
-    desc: "scikit-learn, feature engineering, gestion du déséquilibre de classes, évaluation des modèles (précision et rappel en contexte de fraude).",
-  },
-  {
-    title: "Backend",
-    desc: "FastAPI (Python), architecture API REST, déploiement de modèles ML en production.",
-  },
-  {
-    title: "Base de données",
-    desc: "PostgreSQL, Prisma ORM, conception de schéma multi-tenant.",
-  },
-  {
-    title: "Infrastructure et MLOps",
-    desc: "Hébergement des modèles (Hugging Face Hub), déploiement (Render), stockage (Supabase Storage).",
-  },
-  {
-    title: "Sécurité",
-    desc: "Authentification, gestion des accès multi-tenant, URLs signées.",
-  },
-  {
-    title: "Domaine métier",
-    desc: "Connaissance du paiement à la livraison et de l’e-commerce algérien, règles de fraude propres au marché.",
-  },
-];
+// `key` : clé de traduction sous `about.skills`.
+const SKILLS = ["project", "ml", "backend", "database", "infra", "security", "domain"] as const;
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const t = await getTranslations("about");
   return (
     <div className="site min-h-dvh">
       <SiteHeader />
@@ -74,13 +47,8 @@ export default function AboutPage() {
         <section className="bg-paper-2 pt-[calc(var(--nav-height)+var(--section-gap-s))] pb-(--section-gap-s)">
           <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="min-w-0 lg:col-span-7">
-              <h1 className="break-words">
-                Une équipe fondatrice technique, polyvalente sur l’ensemble du projet.
-              </h1>
-              <p className="lead mt-6 text-ink-2">
-                Deux co-fondateurs qui construisent Flowmerce de bout en bout,
-                du modèle de fraude à l’API.
-              </p>
+              <h1 className="break-words">{t("title")}</h1>
+              <p className="lead mt-6 text-ink-2">{t("lead")}</p>
             </div>
 
             <ul className="m-0 list-none self-end border-t border-rule p-0 lg:col-span-5">
@@ -88,15 +56,15 @@ export default function AboutPage() {
                 <li key={f.name} className="flex items-center gap-5 border-b border-rule py-6">
                   <Image
                     src={f.photo}
-                    alt={`Portrait de ${f.name}`}
+                    alt={t("portrait", { name: f.name })}
                     width={64}
                     height={64}
                     className="size-16 shrink-0 rounded-full bg-paper-3 object-cover"
                   />
                   <div className="min-w-0">
                     <h2 className="text-title">{f.name}</h2>
-                    <p className="mt-1 text-sm text-ink-2">Co-fondateur</p>
-                    <p className="mt-1 text-sm text-muted">{DEGREE}</p>
+                    <p className="mt-1 text-sm text-ink-2">{t("cofounder")}</p>
+                    <p className="mt-1 text-sm text-muted">{t("degree")}</p>
                   </div>
                 </li>
               ))}
@@ -108,20 +76,18 @@ export default function AboutPage() {
         <section className="py-(--section-gap)">
           <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-4 lg:sticky lg:top-32 lg:self-start">
-              <h2>Ce que nous couvrons à deux</h2>
-              <p className="lead mt-6 text-ink-2">
-                Chaque brique de Flowmerce est conçue et maintenue par l’équipe.
-              </p>
+              <h2>{t("skillsTitle")}</h2>
+              <p className="lead mt-6 text-ink-2">{t("skillsLead")}</p>
             </div>
 
             <ul className="m-0 list-none border-t border-rule p-0 lg:col-span-8 lg:col-start-5">
-              {SKILLS.map((s) => (
+              {SKILLS.map((key) => (
                 <li
-                  key={s.title}
+                  key={key}
                   className="grid grid-cols-1 gap-y-2 border-b border-rule py-7 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-x-8"
                 >
-                  <h3>{s.title}</h3>
-                  <p className="text-ink-2 md:pt-1">{s.desc}</p>
+                  <h3>{t(`skills.${key}.title`)}</h3>
+                  <p className="text-ink-2 md:pt-1">{t(`skills.${key}.desc`)}</p>
                 </li>
               ))}
             </ul>
@@ -132,19 +98,15 @@ export default function AboutPage() {
         <section className="bg-paper-2 py-(--section-gap-s)">
           <div className="frame grid grid-cols-1 gap-y-10 lg:grid-cols-12 lg:gap-x-8">
             <div className="min-w-0 lg:col-span-7">
-              <h2>Une équipe resserrée, pour commencer.</h2>
-              <p className="lead mt-6 text-ink-2">
-                L’équipe est volontairement réduite pendant la phase initiale, pour
-                limiter les charges fixes. Le renfort commercial, support et DevOps
-                est prévu au rythme de la croissance de l’activité.
-              </p>
+              <h2>{t("nextTitle")}</h2>
+              <p className="lead mt-6 text-ink-2">{t("nextLead")}</p>
             </div>
             <div className="flex flex-wrap items-end gap-3 lg:col-span-5 lg:justify-end">
               <Link href="/liste-attente" className={BTN_PRIMARY}>
-                Rejoindre la liste d’attente
+                {t("joinWaitlist")}
               </Link>
               <Link href="/contact" className={BTN_QUIET}>
-                Nous écrire
+                {t("write")}
               </Link>
             </div>
           </div>

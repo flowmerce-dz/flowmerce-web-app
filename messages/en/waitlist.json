@@ -1,0 +1,33 @@
+{
+  "page": {
+    "asideTitle": "Access by invitation",
+    "asideText": "Leave us your details: our team creates your merchant account and sends you a link to set your password.",
+    "title": "Join the waitlist",
+    "subtitle": "A few details about you and your store.",
+    "alreadyAccount": "Already have an account?",
+    "signIn": "Sign in"
+  },
+  "form": {
+    "errorDefault": "Sign-up failed. Try again in a few minutes.",
+    "network": "Could not reach the server.",
+    "sentTitle": "Thank you, your request has been recorded.",
+    "sentText": "We will contact you as soon as your account is ready. You will then receive an email to set your password.",
+    "backToSite": "Back to website",
+    "honeypot": "Do not fill in",
+    "name": "Full name",
+    "shopName": "Store name",
+    "phone": "Phone",
+    "email": "Email",
+    "sending": "Sending",
+    "submit": "Join the waitlist"
+  },
+  "errors": {
+    "invalidBody": "Invalid JSON body",
+    "invalid": "Invalid form",
+    "nameShort": "Name too short",
+    "shopNameShort": "Store name too short",
+    "phoneInvalid": "Invalid Algerian phone number",
+    "emailInvalid": "Invalid email address",
+    "unavailable": "Sign-up is unavailable right now. Try again in a few minutes."
+  }
+}

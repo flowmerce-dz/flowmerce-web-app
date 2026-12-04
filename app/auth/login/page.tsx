@@ -4,6 +4,7 @@ import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { loginAction } from "./actions";
 import {
   AuthShell,
@@ -17,20 +18,16 @@ import {
   AUTH_NOTICE_OK,
 } from "@/components/auth/AuthShell";
 
-const BENEFITS = [
-  "Décisions proposées par l’IA",
-  "Réseau anti-fraude inter-boutiques",
-  "Politique de retour personnalisable",
-];
+// `key` : clé de traduction sous `auth.login.benefits`.
+const BENEFITS = ["ai", "network", "policy"] as const;
 
 function LoginAside() {
+  const t = useTranslations("auth.login");
   return (
     <>
       <div>
-        <p className={AUTH_ASIDE_TITLE}>Espace vendeur</p>
-        <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>
-          Vos réclamations, votre politique de retour et vos décisions, au même endroit.
-        </p>
+        <p className={AUTH_ASIDE_TITLE}>{t("asideTitle")}</p>
+        <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>{t("asideText")}</p>
       </div>
 
       <ul className="mt-8 flex flex-col gap-3 list-none p-0">
@@ -42,7 +39,7 @@ function LoginAside() {
             >
               <Check size={10} strokeWidth={3} className="text-paper" />
             </span>
-            <span className="text-[13px] leading-snug text-on-ink">{b}</span>
+            <span className="text-[13px] leading-snug text-on-ink">{t(`benefits.${b}`)}</span>
           </li>
         ))}
       </ul>
@@ -50,12 +47,12 @@ function LoginAside() {
       <div className="mt-auto pt-8">
         <div className="mb-4 h-px bg-rule-on-ink" />
         <p className="text-[13px] text-on-ink">
-          Pas encore vendeur ?{" "}
+          {t("notVendorYet")}{" "}
           <Link
             href="/liste-attente"
             className="rounded-control font-semibold text-paper hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
           >
-            Rejoindre la liste d’attente
+            {t("joinWaitlist")}
           </Link>
         </p>
       </div>
@@ -64,6 +61,7 @@ function LoginAside() {
 }
 
 function LoginForm() {
+  const t = useTranslations("auth");
   const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
@@ -95,14 +93,14 @@ function LoginForm() {
 
   return (
     <AuthShell
-      title="Connexion"
-      subtitle="Accédez à votre espace vendeur."
+      title={t("login.title")}
+      subtitle={t("login.subtitle")}
       aside={<LoginAside />}
       footer={
         <>
-          Pas encore de compte ?{" "}
+          {t("login.noAccount")}{" "}
           <Link href="/liste-attente" className={AUTH_LINK}>
-            Rejoindre la liste d’attente
+            {t("login.joinWaitlist")}
           </Link>
         </>
       }
@@ -110,7 +108,7 @@ function LoginForm() {
       {registered && (
         <p role="status" className={`mb-6 ${AUTH_NOTICE_OK}`}>
           <CheckCircle2 size={16} className="mt-px shrink-0" aria-hidden />
-          Compte créé. Votre inscription est en cours de vérification.
+          {t("login.registered")}
         </p>
       )}
 
@@ -124,7 +122,7 @@ function LoginForm() {
       <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
         <div>
           <label htmlFor="email" className={AUTH_LABEL}>
-            Email
+            {t("email")}
           </label>
           <input
             id="email"
@@ -141,7 +139,7 @@ function LoginForm() {
 
         <div>
           <label htmlFor="password" className={AUTH_LABEL}>
-            Mot de passe
+            {t("password")}
           </label>
           <div className="relative">
             <input
@@ -153,14 +151,14 @@ function LoginForm() {
               disabled={loading}
               value={form.password}
               onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
-              className={`${AUTH_INPUT} pr-11`}
+              className={`${AUTH_INPUT} pe-11`}
             />
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+              aria-label={showPassword ? t("hidePassword") : t("showPassword")}
               aria-pressed={showPassword}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-control p-1 text-faint transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="absolute end-3 top-1/2 -translate-y-1/2 rounded-control p-1 text-faint transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {showPassword ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
             </button>
@@ -169,7 +167,7 @@ function LoginForm() {
 
         <button type="submit" disabled={loading} className={`${AUTH_BTN_PRIMARY} mt-1 w-full`}>
           {loading && <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />}
-          {loading ? "Connexion en cours" : "Se connecter"}
+          {loading ? t("login.submitting") : t("login.submit")}
         </button>
       </form>
     </AuthShell>

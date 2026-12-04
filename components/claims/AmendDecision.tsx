@@ -12,7 +12,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, PenLine, AlertTriangle } from "lucide-react";
-import { VENDOR_DECISION_LABELS, type VendorDecision } from "@/lib/constants";
+import { useTranslations } from "next-intl";
+import type { VendorDecision } from "@/lib/constants";
+import { domainLabels } from "@/i18n/domain";
 import { AMENDMENT_REASON_MAX, AMENDMENT_REASON_MIN } from "@/lib/claim-transitions";
 
 type Props = {
@@ -37,6 +39,8 @@ const RESOLUTION_OPTIONS: { value: VendorDecision; dot: string; cls: string }[] 
 
 export function AmendDecision({ claimId, currentDecision, scope = "admin", allowed }: Props) {
   const router = useRouter();
+  const t = useTranslations("claimActions");
+  const d = domainLabels(useTranslations("domain"));
 
   const [open,       setOpen]       = useState(false);
   const [loading,    setLoading]    = useState(false);
@@ -72,7 +76,7 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
 
     if (!res?.ok) {
       const detail = await res?.json().catch(() => null);
-      setError(detail?.error ?? "La correction a échoué. Réessayez.");
+      setError(detail?.error ?? t("amend.failed"));
       return;
     }
 
@@ -87,7 +91,7 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
         className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors border border-edge bg-surface text-ink hover:bg-page active:bg-line flex items-center gap-1 w-fit"
       >
         <PenLine className="w-3 h-3" />
-        Corriger la décision
+        {t("amend.button")}
       </button>
 
       {open && (
@@ -100,14 +104,14 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div>
-                <h3 id="amend-title" className="text-sm font-semibold text-ink">Corriger la décision</h3>
+                <h3 id="amend-title" className="text-sm font-semibold text-ink">{t("amend.title")}</h3>
                 <p className="text-xs text-body mt-0.5">
-                  La correction et son motif restent dans l&apos;historique de la réclamation.
+                  {t("amend.hint")}
                 </p>
               </div>
               <button
                 onClick={() => setOpen(false)}
-                aria-label="Fermer"
+                aria-label={t("close")}
                 className="text-faint hover:text-body transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -116,17 +120,17 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
 
             <div className="px-5 py-4 space-y-4">
               <div className="bg-page border border-line rounded-lg px-3 py-2.5">
-                <p className="text-xs text-body font-medium">Décision actuelle</p>
+                <p className="text-xs text-body font-medium">{t("amend.current")}</p>
                 <p className="text-sm font-semibold text-ink mt-0.5">
                   {currentDecision
-                    ? VENDOR_DECISION_LABELS[currentDecision as VendorDecision] ?? currentDecision
-                    : "Aucune"}
+                    ? d.decision(currentDecision)
+                    : t("none")}
                 </p>
               </div>
 
               <fieldset>
                 <legend className="block text-xs font-semibold text-ink mb-2">
-                  Nouvelle décision <span className="text-error font-normal normal-case">*</span>
+                  {t("amend.newDecision")} <span className="text-error font-normal normal-case">*</span>
                 </legend>
                 <div className="grid grid-cols-2 gap-2">
                   {options.map(opt => {
@@ -151,25 +155,25 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
                           onChange={() => setResolution(opt.value)}
                           className="sr-only"
                         />
-                        <span className="text-xs font-medium">{VENDOR_DECISION_LABELS[opt.value]}</span>
-                        {isCurrent && <span className="ml-auto text-[12px]">actuelle</span>}
+                        <span className="text-xs font-medium">{d.decision(opt.value)}</span>
+                        {isCurrent && <span className="ms-auto text-[12px]">{t("amend.currentBadge")}</span>}
                       </label>
                     );
                   })}
                 </div>
                 {allowed && (
                   <p className="text-xs text-faint mt-2">
-                    Seules les résolutions prévues par la politique de retour ou demandées par le client sont proposées.
+                    {t("amend.allowedOnly")}
                   </p>
                 )}
                 {unchanged && (
-                  <p className="text-xs text-warning mt-2">C&apos;est déjà la décision actuelle.</p>
+                  <p className="text-xs text-warning mt-2">{t("amend.unchanged")}</p>
                 )}
               </fieldset>
 
               <div>
                 <label htmlFor="amend-reason" className="block text-xs font-semibold text-ink mb-2">
-                  Motif de la correction <span className="text-error font-normal normal-case">*</span>
+                  {t("amend.reason")} <span className="text-error font-normal normal-case">*</span>
                 </label>
                 <textarea
                   id="amend-reason"
@@ -177,7 +181,7 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
                   value={reason}
                   maxLength={AMENDMENT_REASON_MAX}
                   onChange={e => setReason(e.target.value)}
-                  placeholder="Pourquoi la décision change (note interne, non envoyée au client)…"
+                  placeholder={t("amend.reasonPlaceholder")}
                   aria-describedby="amend-reason-hint"
                   className="w-full border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-faint focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none transition"
                 />
@@ -186,8 +190,8 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
                   className={`text-xs mt-1 ${missing > 0 && reasonLength > 0 ? "text-warning" : "text-faint"}`}
                 >
                   {missing > 0
-                    ? `Encore ${missing} caractère${missing > 1 ? "s" : ""} (au moins ${AMENDMENT_REASON_MIN}).`
-                    : `${reasonLength} / ${AMENDMENT_REASON_MAX} caractères.`}
+                    ? t("amend.missing", { missing, min: AMENDMENT_REASON_MIN })
+                    : t("amend.length", { length: reasonLength, max: AMENDMENT_REASON_MAX })}
                 </p>
               </div>
 
@@ -198,7 +202,7 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
                   onChange={e => setNotify(e.target.checked)}
                   className="mt-0.5"
                 />
-                <span>Prévenir le client de la nouvelle décision</span>
+                <span>{t("amend.notify")}</span>
               </label>
 
               {error && (
@@ -214,14 +218,14 @@ export function AmendDecision({ claimId, currentDecision, scope = "admin", allow
                 onClick={() => setOpen(false)}
                 className="flex-1 border border-line text-body py-2 rounded-lg text-sm font-medium hover:bg-page active:bg-line transition-colors"
               >
-                Annuler
+                {t("cancel")}
               </button>
               <button
                 onClick={submit}
                 disabled={!canSubmit}
                 className="flex-1 py-2 rounded-lg text-sm font-medium text-on-brand transition-colors disabled:opacity-50 bg-brand hover:bg-brand-dark"
               >
-                {loading ? "Enregistrement…" : "Enregistrer la correction"}
+                {loading ? t("amend.saving") : t("amend.save")}
               </button>
             </div>
           </div>

@@ -3,6 +3,7 @@ import { pageMetadata } from '@/lib/seo'
 import { SiteHeader } from '@/components/layout/SiteHeader'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DeveloperDocs } from '@/components/docs/DeveloperDocs'
+import { FrenchOnly } from '@/components/i18n/FrenchOnly'
 
 export const metadata: Metadata = pageMetadata({
   title: "Documentation développeur",
@@ -18,7 +19,9 @@ export default function DocsDeveloperPage() {
   return (
     <div className="min-h-dvh bg-page text-ink font-sans">
       <SiteHeader />
-      <DeveloperDocs />
+      <FrenchOnly>
+        <DeveloperDocs />
+      </FrenchOnly>
       <SiteFooter />
     </div>
   )

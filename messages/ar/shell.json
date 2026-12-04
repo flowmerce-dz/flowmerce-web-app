@@ -1,0 +1,25 @@
+{
+  "openMenu": "فتح القائمة",
+  "closeMenu": "إغلاق القائمة",
+  "collapseMenu": "تصغير القائمة",
+  "expandMenu": "توسيع القائمة",
+  "signOut": "تسجيل الخروج",
+  "vendorSpace": "فضاء البائع",
+  "mainNav": "التنقل الرئيسي",
+  "menu": "القائمة",
+  "site": "الموقع",
+  "home": "الرئيسية",
+  "docs": "التوثيق",
+  "contact": "اتصل بنا",
+  "adminPanel": "لوحة الإدارة",
+  "adminPanelHint": "إدارة البائعين",
+  "links": {
+    "dashboard": { "label": "لوحة التحكم", "hint": "نظرة عامة" },
+    "returnPolicy": { "label": "سياسة الإرجاع", "hint": "قواعدك" },
+    "apiKeys": { "label": "مفاتيح API", "hint": "الربط والوصول" },
+    "claims": { "label": "الشكاوى", "hint": "طلبات العملاء" },
+    "customers": { "label": "العملاء", "hint": "السجل والمخاطر" },
+    "products": { "label": "تحليل المنتجات", "hint": "المنتجات الأكثر إرجاعًا" },
+    "notifications": { "label": "الإشعارات", "hint": "تيليغرام وقنوات أخرى" }
+  }
+}

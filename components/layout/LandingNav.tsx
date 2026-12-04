@@ -5,6 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { signOut } from "next-auth/react";
 import { ChevronDown, LayoutDashboard, Menu, X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 
 /** Ce que la nav a besoin de connaître de la session. Volontairement minimal :
  *  la nav est rendue sur des pages publiques, on n'y fait transiter ni rôle
@@ -23,12 +25,13 @@ function initials(user: NavUser): string {
   return letters.join("").toUpperCase() || "?";
 }
 
+// `key` : clé de traduction sous `site.nav`.
 const ACCOUNT_LINKS = [
-  { label: "Tableau de bord", href: "/dashboard" },
-  { label: "Réclamations", href: "/dashboard/claims" },
-  { label: "Politique de retour", href: "/dashboard/return-policy" },
-  { label: "Clés API", href: "/dashboard/api-keys" },
-];
+  { key: "dashboard", href: "/dashboard" },
+  { key: "claims", href: "/dashboard/claims" },
+  { key: "returnPolicy", href: "/dashboard/return-policy" },
+  { key: "apiKeys", href: "/dashboard/api-keys" },
+] as const;
 
 // Anneau de focus partagé : aucun élément interactif de la landing n'en sort.
 const FOCUS =
@@ -63,6 +66,7 @@ function LogoLockup({ compact = false }: { compact?: boolean }) {
 
 /** Avatar + menu de compte. Rendu uniquement quand une session existe. */
 function AccountMenu({ user }: { user: NavUser }) {
+  const t = useTranslations("site.nav");
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
 
@@ -91,8 +95,8 @@ function AccountMenu({ user }: { user: NavUser }) {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Compte de ${user.name || user.email || "l’utilisateur"}`}
-        className={`flex items-center gap-2 rounded-control border border-rule bg-paper py-1.5 pl-1.5 pr-2.5 transition-colors hover:border-edge ${FOCUS}`}
+        aria-label={t("accountOf", { name: user.name || user.email || t("theUser") })}
+        className={`flex items-center gap-2 rounded-control border border-rule bg-paper py-1.5 ps-1.5 pe-2.5 transition-colors hover:border-edge ${FOCUS}`}
       >
         <span
           aria-hidden
@@ -111,8 +115,8 @@ function AccountMenu({ user }: { user: NavUser }) {
       {open && (
         <div
           role="menu"
-          aria-label="Menu du compte"
-          className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-card border border-rule bg-paper shadow-card"
+          aria-label={t("accountMenu")}
+          className="absolute end-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-card border border-rule bg-paper shadow-card"
         >
           <div className="border-b border-rule px-4 py-3">
             {user.name && (
@@ -133,7 +137,7 @@ function AccountMenu({ user }: { user: NavUser }) {
                 className={`flex items-center gap-2 rounded-control px-2.5 py-2 text-sm text-ink-2 transition-colors hover:bg-paper-2 hover:text-ink ${FOCUS}`}
               >
                 {i === 0 && <LayoutDashboard size={15} strokeWidth={1.75} aria-hidden />}
-                <span className={i === 0 ? "" : "pl-5.75"}>{l.label}</span>
+                <span className={i === 0 ? "" : "ps-5.75"}>{t(l.key)}</span>
               </Link>
             ))}
           </div>
@@ -143,9 +147,9 @@ function AccountMenu({ user }: { user: NavUser }) {
               type="button"
               role="menuitem"
               onClick={() => signOut({ callbackUrl: "/" })}
-              className={`w-full rounded-control px-2.5 py-2 text-left text-sm text-ink-2 transition-colors hover:bg-paper-2 hover:text-error ${FOCUS}`}
+              className={`w-full rounded-control px-2.5 py-2 text-start text-sm text-ink-2 transition-colors hover:bg-paper-2 hover:text-error ${FOCUS}`}
             >
-              Se déconnecter
+              {t("signOut")}
             </button>
           </div>
         </div>
@@ -158,6 +162,7 @@ function AccountMenu({ user }: { user: NavUser }) {
 // (1024 px). En dessous, le logo, le bouton liste d’attente et le menu ; sous
 // 380 px le bouton passe dans le tiroir pour que la rangée tienne en 320 px.
 export function LandingNav({ user = null }: { user?: NavUser | null }) {
+  const t = useTranslations("site.nav");
   const [open, setOpen] = useState(false);
 
   return (
@@ -171,33 +176,34 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
 
           <div className="hidden lg:flex items-center gap-7 shrink-0">
             <Link href="/" className={NAV_LINK}>
-              Accueil
+              {t("home")}
             </Link>
             {/* Ancres préfixées par « / » : depuis /contact ou /docs, un simple
                 « #tarifs » ne pointerait sur rien. */}
             <Link href="/#tarifs" className={NAV_LINK}>
-              Tarifs
+              {t("pricing")}
             </Link>
             <Link href="/docs" className={NAV_LINK}>
-              Documentation
+              {t("docs")}
             </Link>
             <Link href="/contact" className={NAV_LINK}>
-              Contact
+              {t("contact")}
             </Link>
 
             {/* Sépare les destinations du site des actions de compte. */}
             <span aria-hidden className="h-5 w-px bg-rule" />
 
             <div className="flex items-center gap-2">
+              <LanguageSwitcher variant="compact" align="end" />
               {user ? (
                 <AccountMenu user={user} />
               ) : (
                 <>
                   <Link href="/auth/login" className={NAV_BTN_GHOST}>
-                    Se connecter
+                    {t("signIn")}
                   </Link>
                   <Link href="/liste-attente" className={NAV_BTN_PRIMARY}>
-                    Rejoindre la liste d’attente
+                    {t("joinWaitlist")}
                   </Link>
                 </>
               )}
@@ -208,7 +214,7 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
             {user ? (
               <Link
                 href="/dashboard"
-                aria-label="Tableau de bord"
+                aria-label={t("dashboard")}
                 className={`flex size-11 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-ink ${FOCUS}`}
               >
                 {initials(user)}
@@ -218,13 +224,13 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
                 href="/liste-attente"
                 className={`max-[379px]:hidden inline-flex items-center h-11 bg-accent text-accent-ink text-sm font-semibold px-3.5 rounded-control hover:bg-accent-hover active:translate-y-px transition-[background-color,transform] duration-(--dur-short) whitespace-nowrap ${FOCUS}`}
               >
-                Liste d’attente
+                {t("waitlistShort")}
               </Link>
             )}
             <button
               type="button"
               onClick={() => setOpen(true)}
-              aria-label="Ouvrir le menu"
+              aria-label={t("openMenu")}
               aria-expanded={open}
               aria-controls="landing-drawer"
               className={`size-11 flex items-center justify-center rounded-control border border-rule bg-paper text-ink-2 hover:bg-paper-2 transition-colors ${FOCUS}`}
@@ -246,7 +252,7 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
       <div
         id="landing-drawer"
         inert={!open}
-        className={`fixed top-0 right-0 z-50 h-full w-72 max-w-full bg-paper border-l border-rule flex flex-col transition-[opacity,visibility] duration-(--dur-short) ease-out lg:hidden ${
+        className={`fixed top-0 end-0 z-50 h-full w-72 max-w-full bg-paper border-s border-rule flex flex-col transition-[opacity,visibility] duration-(--dur-short) ease-out lg:hidden ${
           open ? "opacity-100 visible" : "opacity-0 invisible pointer-events-none"
         }`}
       >
@@ -255,7 +261,7 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            aria-label="Fermer le menu"
+            aria-label={t("closeMenu")}
             className={`size-11 flex items-center justify-center rounded-control text-ink-2 hover:bg-paper-2 transition-colors ${FOCUS}`}
           >
             <X size={18} strokeWidth={1.75} />
@@ -264,23 +270,29 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
 
         <div className="flex flex-col px-4 py-3 gap-0.5 flex-1">
           <Link href="/" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            Accueil
+            {t("home")}
           </Link>
           <Link href="/#etapes" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            Comment ça marche
+            {t("howItWorks")}
           </Link>
           <Link href="/#plateforme" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            La plateforme
+            {t("platform")}
           </Link>
           <Link href="/#tarifs" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            Tarifs
+            {t("pricing")}
           </Link>
           <Link href="/docs" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            Documentation
+            {t("docs")}
           </Link>
           <Link href="/contact" onClick={() => setOpen(false)} className={DRAWER_LINK}>
-            Contact
+            {t("contact")}
           </Link>
+        </div>
+
+        {/* Sous lg, le sélecteur de langue n'est que dans le tiroir : la rangée
+            logo, bouton et menu doit tenir en 320 px. */}
+        <div className="px-5 pb-3">
+          <LanguageSwitcher side="top" />
         </div>
 
         <div className="px-4 pb-8 pt-4 flex flex-col gap-2 border-t border-rule shrink-0">
@@ -309,14 +321,14 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
                 onClick={() => setOpen(false)}
                 className={`w-full inline-flex items-center justify-center h-12 bg-accent text-accent-ink text-md font-semibold px-4 rounded-control hover:bg-accent-hover active:translate-y-px transition-[background-color,transform] duration-(--dur-short) ${FOCUS}`}
               >
-                Tableau de bord
+                {t("dashboard")}
               </Link>
               <button
                 type="button"
                 onClick={() => signOut({ callbackUrl: "/" })}
                 className={`w-full h-12 text-md text-ink-2 hover:text-error hover:bg-paper-2 px-4 rounded-control transition-colors text-center border border-rule ${FOCUS}`}
               >
-                Se déconnecter
+                {t("signOut")}
               </button>
             </>
           ) : (
@@ -326,14 +338,14 @@ export function LandingNav({ user = null }: { user?: NavUser | null }) {
                 onClick={() => setOpen(false)}
                 className={`w-full inline-flex items-center justify-center h-12 bg-accent text-accent-ink text-md font-semibold px-4 rounded-control hover:bg-accent-hover active:translate-y-px transition-[background-color,transform] duration-(--dur-short) ${FOCUS}`}
               >
-                Rejoindre la liste d’attente
+                {t("joinWaitlist")}
               </Link>
               <Link
                 href="/auth/login"
                 onClick={() => setOpen(false)}
                 className={`w-full inline-flex items-center justify-center h-12 text-md text-ink-2 hover:text-ink hover:bg-paper-2 px-4 rounded-control transition-colors text-center border border-rule ${FOCUS}`}
               >
-                Se connecter
+                {t("signIn")}
               </Link>
             </>
           )}

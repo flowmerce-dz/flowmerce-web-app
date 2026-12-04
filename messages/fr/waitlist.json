@@ -1,0 +1,33 @@
+{
+  "page": {
+    "asideTitle": "Accès sur invitation",
+    "asideText": "Laissez-nous vos coordonnées : notre équipe crée votre compte marchand et vous envoie un lien pour définir votre mot de passe.",
+    "title": "Rejoindre la liste d’attente",
+    "subtitle": "Quelques informations sur vous et votre boutique.",
+    "alreadyAccount": "Déjà un compte ?",
+    "signIn": "Se connecter"
+  },
+  "form": {
+    "errorDefault": "Inscription impossible. Réessayez dans quelques minutes.",
+    "network": "Erreur de connexion au serveur.",
+    "sentTitle": "Merci, votre demande est enregistrée.",
+    "sentText": "Nous vous contacterons dès que votre compte sera prêt. Vous recevrez alors un email pour définir votre mot de passe.",
+    "backToSite": "Retour au site",
+    "honeypot": "Ne pas remplir",
+    "name": "Nom complet",
+    "shopName": "Nom de la boutique",
+    "phone": "Téléphone",
+    "email": "Email",
+    "sending": "Envoi en cours",
+    "submit": "Rejoindre la liste d’attente"
+  },
+  "errors": {
+    "invalidBody": "Body JSON invalide",
+    "invalid": "Formulaire invalide",
+    "nameShort": "Nom trop court",
+    "shopNameShort": "Nom de boutique trop court",
+    "phoneInvalid": "Numéro de téléphone algérien invalide",
+    "emailInvalid": "Adresse email invalide",
+    "unavailable": "Inscription impossible pour le moment. Réessayez dans quelques minutes."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "openMenu": "Open menu",
+  "closeMenu": "Close menu",
+  "collapseMenu": "Collapse menu",
+  "expandMenu": "Expand menu",
+  "signOut": "Sign out",
+  "vendorSpace": "Seller workspace",
+  "mainNav": "Main navigation",
+  "menu": "Menu",
+  "site": "Website",
+  "home": "Home",
+  "docs": "Documentation",
+  "contact": "Contact",
+  "adminPanel": "Admin panel",
+  "adminPanelHint": "Seller management",
+  "links": {
+    "dashboard": { "label": "Dashboard", "hint": "Overview" },
+    "returnPolicy": { "label": "Return policy", "hint": "Your rules" },
+    "apiKeys": { "label": "API keys", "hint": "Integration and access" },
+    "claims": { "label": "Claims", "hint": "Customer requests" },
+    "customers": { "label": "Customers", "hint": "History and risk" },
+    "products": { "label": "Product analytics", "hint": "Most returned products" },
+    "notifications": { "label": "Notifications", "hint": "Telegram and other channels" }
+  }
+}

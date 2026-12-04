@@ -29,6 +29,23 @@
 @import "./tokens.css";
 @import "./site.css" layer(base);
 
+/* `rtl:` suit la LANGUE de l'élément (:dir → :lang une fois compilé), et non
+   tout descendant d'un `[dir="rtl"]` comme la variante par défaut. Sinon les
+   zones gardées en français et de gauche à droite (admin, documentation,
+   `<div lang="fr" dir="ltr">`) recevraient les styles de l'arabe quand la page
+   est en arabe. */
+@custom-variant rtl (&:where(:dir(rtl)));
+
+/* Menu latéral réduit aux icônes (SidebarShell). Écran large uniquement :
+   sous md le menu est un tiroir qui s'ouvre toujours en entier. */
+@custom-variant collapsed {
+  @media (width >= 48rem) {
+    [data-sidebar-collapsed="true"] & {
+      @slot;
+    }
+  }
+}
+
 /* ─────────────────────────────────────────────────────────────
    Tokens de l'app (espace vendeur, admin, connexion, page de retour).
    Thème clair verrouillé. Les noms restent ceux de l'app, mais les
@@ -167,5 +184,37 @@ textarea::placeholder {
   :where(a[href], button, input, select, textarea, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Arabe : police arabe en tête (Plus Jakarta Sans n'a pas de glyphes
+   arabes), et aucun espacement de lettres — il casserait la liaison
+   des lettres cursives.
+   ───────────────────────────────────────────────────────────── */
+html:lang(ar) {
+  --font-sans: var(--font-arabic), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-arabic), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-arabic), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-app: var(--font-arabic), Arial, Helvetica, sans-serif;
+  --tracking-display: normal;
+}
+
+html:lang(ar) [class*="tracking-"],
+html:lang(ar) .site :where(h1, h2, h3) {
+  letter-spacing: normal;
+}
+
+/* Les titres latins sont serrés (leading 1.04 à 1.2). L'arabe a des points
+   et des hampes au-dessus et sous la ligne : à cet interligne, deux lignes
+   d'un même titre se chevauchent. */
+html:lang(ar) :is(h1, h2, h3) {
+  line-height: 1.45;
+}
+
+/* Hero : les vagues s'effacent du côté du texte, qui passe à droite. */
+@media (min-width: 64rem) {
+  html[dir="rtl"] .brand-waves {
+    mask-image: linear-gradient(to left, transparent 10%, var(--color-ink) 62%);
   }
 }

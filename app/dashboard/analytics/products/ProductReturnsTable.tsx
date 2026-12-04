@@ -11,6 +11,7 @@
 
 import { Fragment, useState } from 'react'
 import { BarChart3, ChevronDown } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { FOCUS, Pagination } from '@/components/dashboard/ui'
 import { segmentColor, RANK_COLORS } from './ReturnsDonut'
 
@@ -30,14 +31,17 @@ export interface ProductRow {
 
 const PAGE_SIZE = 10
 
-const pct = (share: number) => `${Math.round(share * 100)} %`
+function usePct() {
+  const t = useTranslations('productAnalytics')
+  return (share: number) => t('percent', { value: Math.round(share * 100) })
+}
 
-function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 'left' | 'right' }) {
+function Th({ children, align = 'start' }: { children?: React.ReactNode; align?: 'start' | 'end' }) {
   return (
     <th
       scope="col"
       className={`px-4 py-3 text-[12px] font-medium text-body ${
-        align === 'right' ? 'text-right' : 'text-left'
+        align === 'end' ? 'text-end' : 'text-start'
       }`}
     >
       {children}
@@ -46,6 +50,8 @@ function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 
 }
 
 export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
+  const t = useTranslations('productAnalytics')
+  const pct = usePct()
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
 
@@ -67,20 +73,20 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
   return (
     <div className="overflow-hidden rounded-card border border-line bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full text-left">
+        <table className="w-full text-start">
           <caption className="sr-only">
-            Produits retournés, du plus retourné au moins retourné, {products.length} au total, page {page}
+            {t('caption', { count: products.length, page })}
           </caption>
           <thead>
             <tr className="border-b border-line bg-page">
-              <Th>Rang</Th>
-              <Th>Produit</Th>
-              <Th align="right">Retours</Th>
-              <Th>Part des retours</Th>
-              <Th align="right">Clients</Th>
-              <Th>Motif principal</Th>
-              <Th align="right">Dernier retour</Th>
-              <Th><span className="sr-only">Détail</span></Th>
+              <Th>{t('columns.rank')}</Th>
+              <Th>{t('columns.product')}</Th>
+              <Th align="end">{t('columns.returns')}</Th>
+              <Th>{t('columns.share')}</Th>
+              <Th align="end">{t('columns.customers')}</Th>
+              <Th>{t('columns.topReason')}</Th>
+              <Th align="end">{t('columns.last')}</Th>
+              <Th><span className="sr-only">{t('columns.detail')}</span></Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -112,14 +118,14 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
                           aria-expanded={expanded}
                           aria-controls={detailId}
                           onClick={e => { e.stopPropagation(); toggle(p.productKey) }}
-                          className={`min-w-0 truncate rounded-control text-left text-[13px] font-semibold text-ink hover:text-brand-ink ${FOCUS}`}
+                          className={`min-w-0 truncate rounded-control text-start text-[13px] font-semibold text-ink hover:text-brand-ink ${FOCUS}`}
                           title={p.productName}
                         >
                           {p.productName}
                         </button>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right text-[13px] font-bold tabular-nums text-ink">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-end text-[13px] font-bold tabular-nums text-ink">
                       {p.returns}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5">
@@ -130,23 +136,23 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
                         <span className="text-[12px] font-semibold tabular-nums text-ink">{pct(p.share)}</span>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right text-[13px] tabular-nums text-body">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-end text-[13px] tabular-nums text-body">
                       {p.distinctCustomers}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-body">
                       {p.topReason ? (
                         <>
                           <span className="text-ink">{p.topReason.reason}</span>
-                          <span className="ml-1.5 text-[11px] tabular-nums text-faint">{pct(p.topReason.share)}</span>
+                          <span className="ms-1.5 text-[11px] tabular-nums text-faint">{pct(p.topReason.share)}</span>
                         </>
                       ) : (
-                        <span className="text-faint">Non renseigné</span>
+                        <span className="text-faint">{t('notProvided')}</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right text-[12px] tabular-nums text-body">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-end text-[12px] tabular-nums text-body">
                       {p.lastReturnLabel}
                     </td>
-                    <td className="px-4 py-3.5 text-right">
+                    <td className="px-4 py-3.5 text-end">
                       <ChevronDown
                         aria-hidden
                         size={16}
@@ -174,7 +180,7 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
           page={page}
           pageSize={PAGE_SIZE}
           total={products.length}
-          label="produits"
+          label={t('paginationLabel', { count: products.length })}
           onPageChange={setPage}
         />
       )}
@@ -183,15 +189,17 @@ export function ProductReturnsTable({ products }: { products: ProductRow[] }) {
 }
 
 function ProductDetail({ product }: { product: ProductRow }) {
+  const t = useTranslations('productAnalytics')
+  const pct = usePct()
   const maxMonthly = Math.max(1, ...product.monthly.map(m => m.count))
 
   return (
     <div className="grid gap-8 lg:grid-cols-3">
       {/* Répartition des motifs */}
       <div className="lg:col-span-2">
-        <h3 className="mb-3 text-[12px] font-semibold text-ink">Répartition des motifs</h3>
+        <h3 className="mb-3 text-[12px] font-semibold text-ink">{t('reasonsBreakdown')}</h3>
         {product.reasons.length === 0 && product.unknownReason === 0 ? (
-          <p className="text-[13px] text-faint">Aucun motif renseigné.</p>
+          <p className="text-[13px] text-faint">{t('noReason')}</p>
         ) : (
           <ul className="m-0 list-none space-y-3.5 p-0">
             {product.reasons.map(r => (
@@ -200,12 +208,12 @@ function ProductDetail({ product }: { product: ProductRow }) {
                   <span className="text-[13px] font-medium text-ink">{r.reason}</span>
                   <span className="text-[13px] font-bold tabular-nums text-ink">
                     {r.count}
-                    <span className="ml-1 text-[11px] font-medium text-faint">{pct(r.share)}</span>
+                    <span className="ms-1 text-[11px] font-medium text-faint">{pct(r.share)}</span>
                   </span>
                 </div>
                 <div
                   role="img"
-                  aria-label={`${r.reason} : ${r.count} retour(s), ${pct(r.share)} des retours du produit`}
+                  aria-label={t('reasonAria', { reason: r.reason, count: r.count, share: pct(r.share) })}
                   className="flex h-2 overflow-hidden rounded-full bg-surface"
                 >
                   <div className="rounded-full bg-brand" style={{ width: `${r.share * 100}%` }} />
@@ -214,7 +222,7 @@ function ProductDetail({ product }: { product: ProductRow }) {
             ))}
             {product.unknownReason > 0 && (
               <li className="flex items-baseline justify-between gap-3 text-[13px]">
-                <span className="text-faint">Motif non renseigné</span>
+                <span className="text-faint">{t('unknownReason')}</span>
                 <span className="tabular-nums text-faint">{product.unknownReason}</span>
               </li>
             )}
@@ -226,17 +234,17 @@ function ProductDetail({ product }: { product: ProductRow }) {
       <div>
         <h3 className="mb-3 flex items-center gap-1.5 text-[12px] font-semibold text-ink">
           <BarChart3 size={13} strokeWidth={1.75} className="text-faint" aria-hidden />
-          Retours par mois
+          {t('monthly')}
         </h3>
         <div
           role="img"
-          aria-label={product.monthly.map(m => `${m.label} : ${m.count}`).join(', ')}
+          aria-label={product.monthly.map(m => t('monthAria', { month: m.label, count: m.count })).join(', ')}
           className="flex h-24 items-end gap-2"
         >
           {product.monthly.map(m => (
             <div
               key={m.month}
-              title={`${m.label} : ${m.count} retour${m.count > 1 ? 's' : ''}`}
+              title={t('monthTitle', { month: m.label, count: m.count })}
               className="flex h-full flex-1 flex-col items-center justify-end gap-1"
             >
               <span className="text-[11px] tabular-nums text-faint">{m.count || ''}</span>

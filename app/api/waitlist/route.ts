@@ -16,15 +16,25 @@ import { escapeHtml, sendEmail } from '@/lib/email'
 import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
 import { WaitlistSchema } from '@/lib/waitlist'
+import { getTranslations } from 'next-intl/server'
 
 const TEAM_INBOX = 'contact@flowmerce-dz.com'
 
+// Message affiché au visiteur, dans sa langue, selon le champ refusé par le schéma.
+const FIELD_ERRORS = {
+  name:     'nameShort',
+  shopName: 'shopNameShort',
+  phone:    'phoneInvalid',
+  email:    'emailInvalid',
+} as const
+
 export async function POST(req: NextRequest) {
+  const t = await getTranslations('waitlist.errors')
   let body: unknown
   try {
     body = await req.json()
   } catch {
-    return NextResponse.json({ error: 'Body JSON invalide' }, { status: 400 })
+    return NextResponse.json({ error: t('invalidBody') }, { status: 400 })
   }
 
   // Le piège est contrôlé avant la validation : un robot qui remplit tous les
@@ -38,7 +48,7 @@ export async function POST(req: NextRequest) {
   const parsed = WaitlistSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? 'Formulaire invalide' },
+      { error: fieldError(parsed.error.issues[0]?.path[0], t) },
       { status: 422 },
     )
   }
@@ -53,7 +63,7 @@ export async function POST(req: NextRequest) {
     }
     log.error('waitlist.create_error', { err: String(err) })
     return NextResponse.json(
-      { error: 'Inscription impossible pour le moment. Réessayez dans quelques minutes.' },
+      { error: t('unavailable') },
       { status: 500 },
     )
   }
@@ -85,4 +95,13 @@ export async function POST(req: NextRequest) {
   )
 
   return NextResponse.json({ ok: true })
+}
+
+function fieldError(
+  field: PropertyKey | undefined,
+  t: Awaited<ReturnType<typeof getTranslations<'waitlist.errors'>>>,
+): string {
+  return typeof field === 'string' && field in FIELD_ERRORS
+    ? t(FIELD_ERRORS[field as keyof typeof FIELD_ERRORS])
+    : t('invalid')
 }

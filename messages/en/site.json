@@ -1,0 +1,33 @@
+{
+  "nav": {
+    "home": "Home",
+    "pricing": "Pricing",
+    "docs": "Documentation",
+    "contact": "Contact",
+    "howItWorks": "How it works",
+    "platform": "The platform",
+    "signIn": "Sign in",
+    "joinWaitlist": "Join the waitlist",
+    "waitlistShort": "Waitlist",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "dashboard": "Dashboard",
+    "claims": "Claims",
+    "returnPolicy": "Return policy",
+    "apiKeys": "API keys",
+    "signOut": "Sign out",
+    "accountOf": "{name}’s account",
+    "theUser": "the user",
+    "accountMenu": "Account menu"
+  },
+  "footer": {
+    "tagline": "Automated return decisions, and an anti-fraud network shared across Algerian stores.",
+    "navigation": "Navigation",
+    "company": "Company",
+    "whatWeOffer": "What we offer",
+    "about": "About us",
+    "soon": "{name} (coming soon)",
+    "rights": "© 2026 Flowmerce. All rights reserved.",
+    "madeFor": "Built for Algerian commerce"
+  }
+}

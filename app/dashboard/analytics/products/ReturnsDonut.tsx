@@ -13,6 +13,7 @@
 // une part : la légende écrit le nom, le nombre et le pourcentage de chacune.
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 
 // Rampe du bleu de marque, du plus retourné au moins retourné (jetons de globals.css).
 export const RANK_COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)'] as const
@@ -35,8 +36,6 @@ const CENTER    = SIZE / 2
 const OUTER     = 96
 const THICKNESS = 26
 const INNER     = OUTER - THICKNESS
-
-const pct = (share: number) => `${Math.round(share * 100)} %`
 
 // Arrondi au centième : Math.cos/sin peuvent différer au dernier chiffre entre
 // Node (rendu serveur) et le navigateur, ce qui casse l'hydratation.
@@ -66,6 +65,8 @@ export function ReturnsDonut({
   /** Retours représentés par le cercle (produit identifié). */
   total:    number
 }) {
+  const t = useTranslations('productAnalytics')
+  const pct = (share: number) => t('percent', { value: Math.round(share * 100) })
   const [active, setActive] = useState<string | null>(null)
   const hovered = segments.find(s => s.key === active) ?? null
 
@@ -85,9 +86,9 @@ export function ReturnsDonut({
           width={SIZE}
           height={SIZE}
           role="img"
-          aria-label={`Répartition des retours par produit : ${segments
-            .map(s => `${s.label} ${pct(s.share)}`)
-            .join(', ')}`}
+          aria-label={t('donutAria', {
+            parts: segments.map(s => `${s.label} ${pct(s.share)}`).join(', '),
+          })}
           onMouseLeave={() => setActive(null)}
         >
           {arcs.length === 1 ? (
@@ -124,13 +125,13 @@ export function ReturnsDonut({
               <span className="text-[22px] font-bold leading-none tabular-nums text-ink">{pct(hovered.share)}</span>
               <span className="mt-1.5 line-clamp-2 text-[11px] leading-tight text-body">{hovered.label}</span>
               <span className="mt-0.5 text-[11px] tabular-nums text-faint">
-                {hovered.count} retour{hovered.count > 1 ? 's' : ''}
+                {t('returnsCount', { count: hovered.count })}
               </span>
             </>
           ) : (
             <>
               <span className="text-[26px] font-bold leading-none tabular-nums text-ink">{total}</span>
-              <span className="mt-1.5 text-[11px] text-body">retour{total > 1 ? 's' : ''}</span>
+              <span className="mt-1.5 text-[11px] text-body">{t('returnsWord', { count: total })}</span>
             </>
           )}
         </div>
@@ -157,7 +158,7 @@ export function ReturnsDonut({
             <span className="shrink-0 text-[12px] tabular-nums text-faint">
               {s.count}
             </span>
-            <span className="w-11 shrink-0 text-right text-[13px] font-semibold tabular-nums text-ink">
+            <span className="w-11 shrink-0 text-end text-[13px] font-semibold tabular-nums text-ink">
               {pct(s.share)}
             </span>
           </li>

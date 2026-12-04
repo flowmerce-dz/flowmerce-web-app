@@ -1,0 +1,163 @@
+{
+  "hero": {
+    "title1": "AI recommends,",
+    "title2": "you stay in control of your returns.",
+    "lead": "Flowmerce automatically analyzes every return request with AI, cross-checking your policy, the customer’s history and the risk level to suggest the best decision — while you remain free to choose the final decision to apply.",
+    "joinWaitlist": "Join the waitlist",
+    "howItWorks": "How it works"
+  },
+  "preview": {
+    "alt": "Flowmerce dashboard screenshot: claims this month, average decision time, fraud blocked and the latest processed claims",
+    "realtime": "Real time",
+    "claims": "Claims",
+    "avgDecision": "Avg. decision time",
+    "avgDecisionValue": "4 sec",
+    "fraud": "Fraud",
+    "recent": "Recent claims",
+    "seeAll": "See all",
+    "rows": {
+      "r1": {
+        "product": "Leather jacket, size M",
+        "decision": "Exchange"
+      },
+      "r2": {
+        "product": "Sneakers 42, white",
+        "decision": "Refund"
+      },
+      "r3": {
+        "product": "Travel backpack, black",
+        "decision": "Repair"
+      }
+    },
+    "caption": "Preview of the Flowmerce dashboard with sample data: claims this month, average decision time, fraud blocked and latest processed claims."
+  },
+  "setup": {
+    "title": "Up and running in 4 steps",
+    "lead": "From sign-up to your first automatic decision.",
+    "steps": {
+      "s1": {
+        "title": "Connect your store",
+        "desc": "Link Flowmerce to your e-commerce platform in a few clicks."
+      },
+      "s2": {
+        "title": "Set your rules",
+        "desc": "Time limits, accepted reasons, allowed resolutions. Your terms, written once."
+      },
+      "s3": {
+        "title": "Generate your API key",
+        "desc": "One key from the dashboard, and your orders talk to Flowmerce."
+      },
+      "s4": {
+        "title": "Flowmerce takes over",
+        "desc": "Claims come in, get analyzed and wait for you, already reviewed."
+      }
+    }
+  },
+  "flow": {
+    "title": "From request to decision",
+    "lead": "What Flowmerce does before you approve.",
+    "items": {
+      "f1": {
+        "title": "The customer submits a request",
+        "desc": "On the portal under your brand, or through your store’s API."
+      },
+      "f2": {
+        "title": "Data and policy checked",
+        "desc": "Time limit, reason and return type, checked against your policy."
+      },
+      "f3": {
+        "title": "Risk level computed",
+        "desc": "The customer’s history and fraud signals from the Flowmerce network."
+      },
+      "f4": {
+        "title": "AI-suggested resolution",
+        "desc": "The claim, your policy and the customer context, cross-checked."
+      },
+      "f5": {
+        "title": "Manual or automatic approval",
+        "desc": "You decide, or let through what follows your rules."
+      },
+      "f6": {
+        "title": "Decision applied, customer notified",
+        "desc": "By email. Timestamped history: if there is a dispute, the record exists."
+      }
+    }
+  },
+  "fraud": {
+    "title": "A parcel refused at one merchant protects all the others",
+    "lead": "Every store in the network reports its refused parcels through the API. The score follows the customer from one store to the next.",
+    "seenBy": "Customer seen by 3 stores in the network",
+    "gaugeLabel": "Risk score: 75 out of 100, above the alert threshold of 70",
+    "bands": {
+      "low": {
+        "label": "Low",
+        "range": "0 to 39"
+      },
+      "mid": {
+        "label": "Watch",
+        "range": "40 to 70"
+      },
+      "high": {
+        "label": "Alert",
+        "range": "above 70"
+      }
+    },
+    "signals": {
+      "claims": "3 claims recorded",
+      "refused": "3 refused parcels reported",
+      "shops": "3 stores involved"
+    },
+    "thresholds": "Alert threshold of your choice: 40 in flexible mode, 70 in balanced (default), 85 in strict."
+  },
+  "policy": {
+    "title": "Your policy is the law.",
+    "lead": "Conditions by product, time limit or reason. No decision falls outside the framework you wrote, even in automatic mode."
+  },
+  "developers": {
+    "title": "One endpoint. All the business logic.",
+    "text": "The return form is generated from your policy and embedded in your store. You write no rules: you relay the JSON and get the answer.",
+    "docs": "Read the documentation"
+  },
+  "faq": {
+    "title": "Frequently asked questions",
+    "lead": "What merchants ask before connecting Flowmerce to their orders.",
+    "notHere": "Have a question that isn’t here?",
+    "write": "Write to us",
+    "items": {
+      "free": {
+        "q": "Is it really free?",
+        "a": "Yes. No payment method is requested at sign-up, and no feature is reserved for a paid plan: the anti-fraud network, the API and the customer portal are open to every store."
+      },
+      "privacy": {
+        "q": "Can other stores see my customers?",
+        "a": "No. A store only receives a score out of 100 and the number of stores that have dealt with this customer. Other merchants’ names, their orders and the details of their reports never leave their side."
+      },
+      "abuse": {
+        "q": "Can a competitor wrongly report my customers?",
+        "a": "Every report is attributed to the merchant who files it, tied to a specific order, counted once and capped by a quota. A single seller can’t go above 70 out of 100: without confirmation from other stores, their report carries little weight."
+      },
+      "consent": {
+        "q": "Can the AI decide without my approval?",
+        "a": "Not by default. When your account is created, every claim waits for your approval. Auto-approval exists, but it’s a setting you turn on yourself, once you’ve seen the model at work."
+      },
+      "outage": {
+        "q": "What happens to a claim if your model is unavailable?",
+        "a": "It’s recorded anyway, marked as unprocessed, then retried automatically every ten minutes until the decision goes through. No customer request is lost because of an outage on our side."
+      }
+    }
+  },
+  "pricing": {
+    "title": "Take back control of your returns.",
+    "free": "Free",
+    "text": "0 DZD per month, no credit card and no commitment.",
+    "login": "Sign in",
+    "includes": {
+      "unlimited": "Unlimited claim volume",
+      "portal": "Customer portal under your brand",
+      "api": "API keys and decision endpoint",
+      "network": "Cross-store anti-fraud network",
+      "policy": "Configurable return policy",
+      "history": "Timestamped history and email notifications"
+    }
+  }
+}

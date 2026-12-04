@@ -3,6 +3,7 @@ import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
+import { FrenchOnly } from "@/components/i18n/FrenchOnly";
 import { DocsTabs } from "@/components/docs/DocsTabs";
 import {
   BadgeCheck,
@@ -102,6 +103,7 @@ export default function DocsMerchantPage() {
   return (
     <div className="min-h-dvh bg-page text-ink font-sans">
       <SiteHeader />
+      <FrenchOnly>
 
       <section className="px-4 sm:px-6 pt-28 pb-10 sm:pt-32">
         <div className="max-w-4xl mx-auto">
@@ -298,6 +300,7 @@ export default function DocsMerchantPage() {
         </div>
       </main>
 
+      </FrenchOnly>
       <SiteFooter />
     </div>
   );

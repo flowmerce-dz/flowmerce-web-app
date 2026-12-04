@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Loader2, TriangleAlert } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -13,6 +14,8 @@ const LABEL = "block text-sm font-semibold text-ink mb-2";
 type Status = "idle" | "sending" | "sent" | "error";
 
 export function ContactForm() {
+  const t = useTranslations("contact.form");
+  const tErrors = useTranslations("contact.errors");
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
 
@@ -32,13 +35,13 @@ export function ContactForm() {
       const json = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setError(json.error ?? "Envoi impossible. Réessayez dans quelques minutes.");
+        setError(json.error ?? tErrors("sendFailed"));
         setStatus("error");
         return;
       }
       setStatus("sent");
     } catch {
-      setError("Impossible de contacter le serveur. Vérifiez votre connexion.");
+      setError(tErrors("network"));
       setStatus("error");
     }
   }
@@ -52,11 +55,8 @@ export function ContactForm() {
         <span className="mb-4 flex size-11 items-center justify-center rounded-full bg-paper-2 text-success">
           <Check size={20} strokeWidth={2.25} aria-hidden />
         </span>
-        <h2 className="text-title">Message envoyé</h2>
-        <p className="mt-2 text-ink-2">
-          Nous répondons directement à l’adresse que vous avez indiquée, en général
-          sous un jour ouvré.
-        </p>
+        <h2 className="text-title">{t("sentTitle")}</h2>
+        <p className="mt-2 text-ink-2">{t("sentText")}</p>
       </div>
     );
   }
@@ -71,14 +71,14 @@ export function ContactForm() {
     >
       {/* Piège à bots : invisible à l’écran, ignoré par les lecteurs d’écran. */}
       <div aria-hidden className="hidden">
-        <label htmlFor="website">Ne pas remplir</label>
+        <label htmlFor="website">{t("honeypot")}</label>
         <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" />
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label htmlFor="name" className={LABEL}>
-            Nom
+            {t("name")}
           </label>
           <input
             id="name"
@@ -95,7 +95,7 @@ export function ContactForm() {
 
         <div>
           <label htmlFor="email" className={LABEL}>
-            Email
+            {t("email")}
           </label>
           <input
             id="email"
@@ -112,7 +112,7 @@ export function ContactForm() {
 
       <div className="mt-5">
         <label htmlFor="shop" className={LABEL}>
-          Boutique <span className="font-normal text-muted">(facultatif)</span>
+          {t("shop")} <span className="font-normal text-muted">{t("optional")}</span>
         </label>
         <input
           id="shop"
@@ -123,14 +123,12 @@ export function ContactForm() {
           disabled={sending}
           className={FIELD}
         />
-        <p className="mt-2 text-sm text-muted">
-          Le nom ou l’adresse de votre boutique, si vous en avez une.
-        </p>
+        <p className="mt-2 text-sm text-muted">{t("shopHint")}</p>
       </div>
 
       <div className="mt-5">
         <label htmlFor="message" className={LABEL}>
-          Message
+          {t("message")}
         </label>
         <textarea
           id="message"
@@ -142,7 +140,7 @@ export function ContactForm() {
           disabled={sending}
           className={`${FIELD} resize-y`}
         />
-        <p className="mt-2 text-sm text-muted">20 caractères minimum.</p>
+        <p className="mt-2 text-sm text-muted">{t("messageHint")}</p>
       </div>
 
       {status === "error" && (
@@ -161,7 +159,7 @@ export function ContactForm() {
         className={`mt-8 inline-flex h-12 w-full items-center justify-center gap-2 rounded-control bg-accent px-6 text-md font-semibold text-accent-ink transition-[background-color,transform] duration-(--dur-short) hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto ${FOCUS}`}
       >
         {sending && <Loader2 size={16} className="animate-spin" aria-hidden />}
-        {sending ? "Envoi en cours" : "Envoyer le message"}
+        {sending ? t("sending") : t("send")}
       </button>
     </form>
   );

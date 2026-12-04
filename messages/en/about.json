@@ -1,0 +1,43 @@
+{
+  "title": "A technical founding team, versatile across the whole project.",
+  "lead": "Two co-founders building Flowmerce end to end, from the fraud model to the API.",
+  "portrait": "Portrait of {name}",
+  "cofounder": "Co-founder",
+  "degree": "Master’s degree in computer science, Information systems and data",
+  "skillsTitle": "What the two of us cover",
+  "skillsLead": "Every part of Flowmerce is designed and maintained by the team.",
+  "skills": {
+    "project": {
+      "title": "Project management",
+      "desc": "Scrum methodology (Scrum Master), sprint planning, product backlog."
+    },
+    "ml": {
+      "title": "Machine learning",
+      "desc": "scikit-learn, feature engineering, handling class imbalance, model evaluation (precision and recall in a fraud context)."
+    },
+    "backend": {
+      "title": "Backend",
+      "desc": "FastAPI (Python), REST API architecture, deploying ML models to production."
+    },
+    "database": {
+      "title": "Database",
+      "desc": "PostgreSQL, Prisma ORM, multi-tenant schema design."
+    },
+    "infra": {
+      "title": "Infrastructure and MLOps",
+      "desc": "Model hosting (Hugging Face Hub), deployment (Render), storage (Supabase Storage)."
+    },
+    "security": {
+      "title": "Security",
+      "desc": "Authentication, multi-tenant access control, signed URLs."
+    },
+    "domain": {
+      "title": "Business domain",
+      "desc": "Knowledge of cash on delivery and Algerian e-commerce, fraud rules specific to the market."
+    }
+  },
+  "nextTitle": "A small team, to start with.",
+  "nextLead": "The team is deliberately small during the initial phase, to keep fixed costs down. Sales, support and DevOps reinforcements are planned as the business grows.",
+  "joinWaitlist": "Join the waitlist",
+  "write": "Write to us"
+}

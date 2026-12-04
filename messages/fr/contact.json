@@ -1,0 +1,34 @@
+{
+  "title": "Parlons de vos retours.",
+  "lead": "Une question sur le réseau anti-fraude, la politique de retour ou l’intégration API ? Écrivez-nous, une personne vous répond.",
+  "points": {
+    "reply": "Réponse sous un jour ouvré, à l’adresse que vous indiquez.",
+    "private": "Rien n’est publié : votre message n’alimente aucun réseau ni aucun score."
+  },
+  "docs": "Lire la documentation",
+  "form": {
+    "honeypot": "Ne pas remplir",
+    "name": "Nom",
+    "email": "Email",
+    "shop": "Boutique",
+    "optional": "(facultatif)",
+    "shopHint": "Le nom ou l’adresse de votre boutique, si vous en avez une.",
+    "message": "Message",
+    "messageHint": "20 caractères minimum.",
+    "sending": "Envoi en cours",
+    "send": "Envoyer le message",
+    "sentTitle": "Message envoyé",
+    "sentText": "Nous répondons directement à l’adresse que vous avez indiquée, en général sous un jour ouvré."
+  },
+  "errors": {
+    "sendFailed": "Envoi impossible. Réessayez dans quelques minutes.",
+    "network": "Impossible de contacter le serveur. Vérifiez votre connexion.",
+    "invalidBody": "Body JSON invalide",
+    "invalid": "Formulaire invalide",
+    "nameShort": "Nom trop court",
+    "emailInvalid": "Adresse email invalide",
+    "messageShort": "Message trop court",
+    "rateLimited": "Trop de messages envoyés. Réessayez dans une heure.",
+    "unavailable": "Envoi impossible pour le moment. Réessayez dans quelques minutes."
+  }
+}

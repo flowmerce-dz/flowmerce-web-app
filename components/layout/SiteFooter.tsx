@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Facebook, Instagram } from "lucide-react";
 import { CONTACT, SOCIALS } from "@/lib/contact";
+import { getTranslations } from "next-intl/server";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -9,19 +10,21 @@ const FOCUS =
 const FOOTER_LINK = `text-sm text-ink-2 hover:text-ink transition-colors duration-(--dur-short) rounded-control ${FOCUS}`;
 
 // Les liens de la barre de navigation, repris à l'identique.
+// `key` : clé de traduction sous `site.nav`.
 const NAV_LINKS = [
-  { label: "Accueil", href: "/" },
-  { label: "Tarifs", href: "/#tarifs" },
-  { label: "Documentation", href: "/docs" },
-  { label: "Contact", href: "/contact" },
-];
+  { key: "home", href: "/" },
+  { key: "pricing", href: "/#tarifs" },
+  { key: "docs", href: "/docs" },
+  { key: "contact", href: "/contact" },
+] as const;
 
 // `href: null` = page pas encore écrite. On affiche l'entrée avec la mention
 // « bientôt » plutôt qu'un lien mort : un 404 depuis son propre pied de page
 // coûte plus cher en confiance qu'une promesse assumée.
-const COMPANY_LINKS: { label: string; href: string | null }[] = [
-  { label: "Ce que nous proposons", href: "/#plateforme" },
-  { label: "À propos de nous", href: "/a-propos" },
+// `key` : clé de traduction sous `site.footer`.
+const COMPANY_LINKS: { key: "whatWeOffer" | "about"; href: string | null }[] = [
+  { key: "whatWeOffer", href: "/#plateforme" },
+  { key: "about", href: "/a-propos" },
 ];
 
 // lucide ne fournit ni LinkedIn, ni TikTok, ni WhatsApp. Tracés officiels Simple Icons :
@@ -77,7 +80,8 @@ function FooterColumn({
   );
 }
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const t = await getTranslations("site");
   return (
     <footer className="pb-10">
       <div className="frame">
@@ -92,8 +96,7 @@ export function SiteFooter() {
               <Image src="/logos/logo-lockup.svg" alt="Flowmerce" width={175} height={35} />
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-2">
-              Décisions de retour automatisées, et un réseau anti-fraude partagé
-              entre boutiques algériennes.
+              {t("footer.tagline")}
             </p>
             <a
               href={`mailto:${CONTACT.email}`}
@@ -121,29 +124,29 @@ export function SiteFooter() {
             </ul>
           </div>
 
-          <FooterColumn title="Navigation" span="lg:col-span-3">
+          <FooterColumn title={t("footer.navigation")} span="lg:col-span-3">
             <ul className="space-y-2.5 list-none p-0">
               {NAV_LINKS.map((l) => (
-                <li key={l.label}>
+                <li key={l.key}>
                   <Link href={l.href} className={FOOTER_LINK}>
-                    {l.label}
+                    {t(`nav.${l.key}`)}
                   </Link>
                 </li>
               ))}
             </ul>
           </FooterColumn>
 
-          <FooterColumn title="Entreprise" span="lg:col-span-3">
+          <FooterColumn title={t("footer.company")} span="lg:col-span-3">
             <ul className="space-y-2.5 list-none p-0">
               {COMPANY_LINKS.map((l) => (
-                <li key={l.label}>
+                <li key={l.key}>
                   {l.href ? (
                     <Link href={l.href} className={FOOTER_LINK}>
-                      {l.label}
+                      {t(`footer.${l.key}`)}
                     </Link>
                   ) : (
                     <span className="text-sm text-muted">
-                      {l.label} (bientôt)
+                      {t("footer.soon", { name: t(`footer.${l.key}`) })}
                     </span>
                   )}
                 </li>
@@ -154,8 +157,8 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-rule pt-6 text-sm text-muted sm:flex-row sm:items-center">
-          <p>© 2026 Flowmerce. Tous droits réservés.</p>
-          <p>Conçu pour le commerce algérien</p>
+          <p>{t("footer.rights")}</p>
+          <p>{t("footer.madeFor")}</p>
         </div>
         </div>
       </div>

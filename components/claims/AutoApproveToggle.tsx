@@ -8,6 +8,7 @@
 
 import { useState } from 'react'
 import { Zap }      from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 interface Props {
   initialMode:    'MANUAL' | 'AI_AUTO'
@@ -18,6 +19,7 @@ interface Props {
 export function AutoApproveToggle({
   initialMode, pendingCount, onToggled,
 }: Props) {
+  const t = useTranslations('claimActions.auto')
   const [mode,    setMode]    = useState<'MANUAL' | 'AI_AUTO'>(initialMode)
   const [loading, setLoading] = useState(false)
   const [toast,   setToast]   = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
@@ -44,7 +46,7 @@ export function AutoApproveToggle({
       const data = await res.json().catch(() => ({}))
 
       if (!res.ok) {
-        showToast(data.error ?? 'Erreur lors de la mise à jour', 'error')
+        showToast(data.error ?? t('updateError'), 'error')
         return
       }
 
@@ -55,15 +57,15 @@ export function AutoApproveToggle({
         const n = data.approved ?? 0
         showToast(
           n > 0
-            ? `Auto-approuver activé : ${n} réclamation${n > 1 ? 's' : ''} approuvée${n > 1 ? 's' : ''}`
-            : 'Auto-approuver activé',
+            ? t('enabledApproved', { count: n })
+            : t('enabled'),
           'success'
         )
       } else {
-        showToast('Auto-approuver désactivé : mode manuel', 'success')
+        showToast(t('disabledToast'), 'success')
       }
     } catch {
-      showToast('Erreur réseau. Veuillez réessayer.', 'error')
+      showToast(t('networkError'), 'error')
     } finally {
       setLoading(false)
     }
@@ -73,16 +75,16 @@ export function AutoApproveToggle({
     <div className="relative flex items-center gap-2.5 shrink-0">
 
       {/* Label */}
-      <div className="text-right">
+      <div className="text-end">
         <p className="text-xs font-semibold text-body leading-tight">
-          Auto-approuver
+          {t('label')}
         </p>
         <p className={`text-[11px] font-medium leading-tight ${
           isOn ? 'text-success' : 'text-faint'
         }`}>
           {isOn
-            ? `Actif${pendingCount > 0 ? `, ${pendingCount} en attente` : ''}`
-            : 'Désactivé'}
+            ? (pendingCount > 0 ? t('activePending', { count: pendingCount }) : t('active'))
+            : t('disabled')}
         </p>
       </div>
 
@@ -91,7 +93,7 @@ export function AutoApproveToggle({
         onClick={toggle}
         disabled={loading}
         aria-pressed={isOn}
-        aria-label={isOn ? 'Désactiver l\'auto-approbation' : 'Activer l\'auto-approbation'}
+        aria-label={isOn ? t('disable') : t('enable')}
         className={`
           relative inline-flex h-7 w-13 items-center rounded-full
           transition-colors duration-200 ease-out
@@ -110,7 +112,7 @@ export function AutoApproveToggle({
             inline-flex items-center justify-center
             h-5 w-5 rounded-full bg-surface shadow-md
             transition-transform duration-200 ease-out motion-reduce:transition-none
-            ${isOn ? 'translate-x-7' : 'translate-x-1'}
+            ${isOn ? 'translate-x-7 rtl:-translate-x-7' : 'translate-x-1 rtl:-translate-x-1'}
           `}
         >
           {loading ? (
@@ -128,7 +130,7 @@ export function AutoApproveToggle({
         <div
           role="status"
           className={`
-            absolute right-0 top-10 z-50 whitespace-nowrap
+            absolute end-0 top-10 z-50 whitespace-nowrap
             px-3 py-2 rounded-lg text-xs font-medium shadow-lg
             animate-in fade-in slide-in-from-top-1 duration-200 motion-reduce:animate-none
             ${toast.type === 'success'

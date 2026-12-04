@@ -3,11 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { AUTH_BTN_PRIMARY, AUTH_INPUT, AUTH_LABEL, AUTH_LINK } from "@/components/auth/AuthShell";
 
 type Status = "idle" | "sending" | "sent";
 
 export function WaitlistForm() {
+  const t = useTranslations("waitlist.form");
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
 
@@ -26,13 +28,13 @@ export function WaitlistForm() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(json.error ?? "Inscription impossible. Réessayez dans quelques minutes.");
+        setError(json.error ?? t("errorDefault"));
         setStatus("idle");
         return;
       }
       setStatus("sent");
     } catch {
-      setError("Erreur de connexion au serveur.");
+      setError(t("network"));
       setStatus("idle");
     }
   }
@@ -44,14 +46,11 @@ export function WaitlistForm() {
           <CheckCircle2 size={20} aria-hidden />
         </span>
         <div>
-          <p className="text-[15px] font-semibold text-ink">Merci, votre demande est enregistrée.</p>
-          <p className="mt-1 text-[14px] leading-relaxed text-body">
-            Nous vous contacterons dès que votre compte sera prêt. Vous recevrez alors un email
-            pour définir votre mot de passe.
-          </p>
+          <p className="text-[15px] font-semibold text-ink">{t("sentTitle")}</p>
+          <p className="mt-1 text-[14px] leading-relaxed text-body">{t("sentText")}</p>
         </div>
         <Link href="/" className={AUTH_LINK}>
-          Retour au site
+          {t("backToSite")}
         </Link>
       </div>
     );
@@ -76,7 +75,7 @@ export function WaitlistForm() {
           « website », il était rempli par le navigateur et les vraies
           inscriptions étaient écartées comme des robots. */}
       <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="fm_hp">Ne pas remplir</label>
+        <label htmlFor="fm_hp">{t("honeypot")}</label>
         <input
           id="fm_hp"
           name="fm_hp"
@@ -91,7 +90,7 @@ export function WaitlistForm() {
 
       <div>
         <label htmlFor="name" className={AUTH_LABEL}>
-          Nom complet
+          {t("name")}
         </label>
         <input
           id="name"
@@ -106,7 +105,7 @@ export function WaitlistForm() {
       </div>
       <div>
         <label htmlFor="shopName" className={AUTH_LABEL}>
-          Nom de la boutique
+          {t("shopName")}
         </label>
         <input
           id="shopName"
@@ -122,7 +121,7 @@ export function WaitlistForm() {
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label htmlFor="phone" className={AUTH_LABEL}>
-            Téléphone
+            {t("phone")}
           </label>
           <input
             id="phone"
@@ -136,7 +135,7 @@ export function WaitlistForm() {
         </div>
         <div>
           <label htmlFor="email" className={AUTH_LABEL}>
-            Email
+            {t("email")}
           </label>
           <input
             id="email"
@@ -153,7 +152,7 @@ export function WaitlistForm() {
       <div className="mt-3 border-t border-line pt-5">
         <button type="submit" disabled={sending} className={`${AUTH_BTN_PRIMARY} w-full sm:w-auto`}>
           {sending && <Loader2 size={15} className="animate-spin" aria-hidden />}
-          {sending ? "Envoi en cours" : "Rejoindre la liste d’attente"}
+          {sending ? t("sending") : t("submit")}
         </button>
       </div>
     </form>

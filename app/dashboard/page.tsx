@@ -2,12 +2,10 @@ import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import {
-  VENDOR_STATUS_LABELS,
-  CLAIM_STATUS_LABELS,
-  formatClaimType,
-  formatDate,
-} from "@/lib/utils";
+import { getLocale, getTranslations } from "next-intl/server";
+import type { Locale } from "@/i18n/config";
+import { domainLabels } from "@/i18n/domain";
+import { formatDate } from "@/i18n/format";
 import { DocumentUploadSection } from "@/components/vendor/DocumentUploadSection";
 import {
   BTN_PRIMARY,
@@ -41,6 +39,9 @@ export default async function DashboardPage() {
   if (!session) redirect("/auth/login");
 
   const user = session.user;
+  const t = await getTranslations("dashboard");
+  const d = domainLabels(await getTranslations("domain"));
+  const locale = (await getLocale()) as Locale;
 
   const vendor = await prisma.vendor.findUnique({
     where: { userId: user.id },
@@ -56,36 +57,35 @@ export default async function DashboardPage() {
   if (!vendor && user?.role === "ADMIN") {
     return (
       <div className="w-full max-w-5xl p-5 sm:p-10">
-        <PageHeader title={user.name} subtitle="Compte administrateur" />
+        <PageHeader title={user.name} subtitle={t("adminAccount")} />
 
         <div className="space-y-4">
           <Notice
             icon={Shield}
-            title="Vous n’avez pas encore de profil vendeur"
+            title={t("noVendorProfile")}
             action={
               <Link href="/dashboard/setup-vendor" className={BTN_PRIMARY}>
-                Créer mon profil vendeur
+                {t("createVendorProfile")}
               </Link>
             }
           >
-            En tant qu’administrateur, un profil vendeur vous donne accès à
-            l’ensemble des fonctionnalités du tableau de bord.
+            {t("adminProfileHint")}
           </Notice>
 
           <Card>
-            <CardTitle>Administration</CardTitle>
+            <CardTitle>{t("administration")}</CardTitle>
             <div className="grid gap-3 sm:grid-cols-2">
               <NavCard
                 href="/admin/vendors"
                 icon={Shield}
-                title="Vendeurs"
-                hint="Validation et suivi des comptes"
+                title={t("adminVendors")}
+                hint={t("adminVendorsHint")}
               />
               <NavCard
                 href="/admin/clients"
                 icon={Inbox}
-                title="Clients"
-                hint="Historique et signalements"
+                title={t("adminClients")}
+                hint={t("adminClientsHint")}
               />
             </div>
           </Card>
@@ -125,48 +125,47 @@ export default async function DashboardPage() {
     isSuspended || vendor.status === "PENDING" || vendor.status === "DOCUMENTS_REQUESTED";
 
   const segments = [
-    { label: "En attente", count: pendingClaims, color: "bg-warning-fill" },
-    { label: "Approuvées", count: approvedClaims, color: "bg-success-fill" },
-    { label: "Refusées", count: rejectedClaims, color: "bg-error-fill" },
-    { label: "En cours", count: inProgressClaims, color: "bg-brand" },
+    { label: t("segments.pending"), count: pendingClaims, color: "bg-warning-fill" },
+    { label: t("segments.approved"), count: approvedClaims, color: "bg-success-fill" },
+    { label: t("segments.rejected"), count: rejectedClaims, color: "bg-error-fill" },
+    { label: t("segments.inProgress"), count: inProgressClaims, color: "bg-brand" },
   ].map((s) => ({ ...s, pct: totalClaims > 0 ? (s.count / totalClaims) * 100 : 0 }));
 
   return (
     <div className="w-full max-w-5xl p-5 sm:p-10">
       <PageHeader
         title={vendor.companyName}
-        subtitle={`${user.name}, compte ${(VENDOR_STATUS_LABELS[vendor.status] ?? vendor.status).toLowerCase()}`}
+        subtitle={t("accountStatus", { name: user.name ?? "", status: d.vendorStatus(vendor.status).toLowerCase() })}
       />
 
       {/* ── Bandeaux d’état du compte ── */}
       {isBlocked && (
         <div className="mb-6">
           {isSuspended && (
-            <Notice tone="danger" icon={XCircle} title="Votre compte a été suspendu">
+            <Notice tone="danger" icon={XCircle} title={t("suspended")}>
               {suspendReason && (
                 <p>
-                  <strong>Motif :</strong> {suspendReason}
+                  <strong>{t("reasonLabel")}</strong> {suspendReason}
                 </p>
               )}
-              <p className="mt-1">Contactez le support pour rétablir votre accès.</p>
+              <p className="mt-1">{t("contactSupport")}</p>
             </Notice>
           )}
 
           {vendor.status === "PENDING" && (
-            <Notice tone="warning" icon={Clock} title="Compte en cours de vérification">
-              Vous pouvez déjà configurer votre politique de retour et vos clés API.
-              Les réclamations réelles arriveront dès l’approbation de votre compte.
+            <Notice tone="warning" icon={Clock} title={t("pendingTitle")}>
+              {t("pendingWithKeys")} {t("pendingClaims")}
             </Notice>
           )}
 
           {vendor.status === "DOCUMENTS_REQUESTED" && (
-            <Notice tone="warning" icon={FileText} title="Documents supplémentaires requis">
+            <Notice tone="warning" icon={FileText} title={t("documentsTitle")}>
               {vendor.rejectionReason ? (
                 <p>
-                  <strong>Message de l’équipe :</strong> {vendor.rejectionReason}
+                  <strong>{t("teamMessage")}</strong> {vendor.rejectionReason}
                 </p>
               ) : (
-                <p>Déposez les pièces demandées ci-dessous pour poursuivre la vérification.</p>
+                <p>{t("documentsHint")}</p>
               )}
             </Notice>
           )}
@@ -186,13 +185,13 @@ export default async function DashboardPage() {
 
       {vendor.status === "REJECTED" && !isSuspended && (
         <div className="mb-6">
-          <Notice tone="danger" icon={AlertCircle} title="Inscription refusée">
+          <Notice tone="danger" icon={AlertCircle} title={t("rejectedTitle")}>
             {vendor.rejectionReason ? (
               <p>
-                <strong>Motif :</strong> {vendor.rejectionReason}
+                <strong>{t("reasonLabel")}</strong> {vendor.rejectionReason}
               </p>
             ) : (
-              <p>Contactez le support pour connaître les suites possibles.</p>
+              <p>{t("rejectedHint")}</p>
             )}
           </Notice>
         </div>
@@ -202,25 +201,25 @@ export default async function DashboardPage() {
       {vendor.status === "APPROVED" && (
         <div className="space-y-8">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatTile label="Réclamations" value={totalClaims} />
+            <StatTile label={t("stats.claims")} value={totalClaims} />
             <StatTile
-              label="En attente"
+              label={t("stats.pending")}
               value={pendingClaims}
               tone={pendingClaims > 0 ? "warning" : "neutral"}
-              hint={pendingClaims > 0 ? "À arbitrer" : "Rien à traiter"}
+              hint={pendingClaims > 0 ? t("stats.toArbitrate") : t("stats.nothingToDo")}
             />
             <StatTile
-              label="Taux d’approbation"
-              value={approvalRate !== null ? `${approvalRate} %` : "Aucune donnée"}
+              label={t("stats.approvalRate")}
+              value={approvalRate !== null ? t("stats.percent", { value: approvalRate }) : t("stats.noData")}
               tone={approvalRate !== null ? "positive" : "neutral"}
               icon={CheckCircle2}
             />
             <StatTile
-              label="Décisions IA"
+              label={t("stats.aiDecisions")}
               value={aiDecisions}
               tone="brand"
               icon={Cpu}
-              hint={`sur ${totalClaims} dossier${totalClaims > 1 ? "s" : ""}`}
+              hint={t("stats.outOf", { count: totalClaims })}
             />
           </div>
 
@@ -230,18 +229,18 @@ export default async function DashboardPage() {
                 <CardTitle
                   aside={
                     <span className="text-[12px] tabular-nums text-faint">
-                      {totalClaims} au total
+                      {t("total", { count: totalClaims })}
                     </span>
                   }
                 >
-                  Répartition des statuts
+                  {t("statusBreakdown")}
                 </CardTitle>
 
                 <div
                   role="img"
                   aria-label={segments
                     .filter((s) => s.count > 0)
-                    .map((s) => `${s.label} : ${s.count}`)
+                    .map((s) => t("segmentAria", { label: s.label, count: s.count }))
                     .join(", ")}
                   className="mb-4 flex h-2 gap-px overflow-hidden rounded-full bg-page"
                 >
@@ -260,8 +259,8 @@ export default async function DashboardPage() {
                         <dt className="truncate text-[12px] text-body">{s.label}</dt>
                         <dd className="m-0 text-[14px] font-bold tabular-nums text-ink">
                           {s.count}
-                          <span className="ml-1 text-[11px] font-medium text-faint">
-                            {Math.round(s.pct)} %
+                          <span className="ms-1 text-[11px] font-medium text-faint">
+                            {t("stats.percent", { value: Math.round(s.pct) })}
                           </span>
                         </dd>
                       </div>
@@ -271,7 +270,7 @@ export default async function DashboardPage() {
               </Card>
 
               <Card>
-                <CardTitle>Au-dessus de votre seuil</CardTitle>
+                <CardTitle>{t("overThreshold")}</CardTitle>
                 <p
                   className={`text-3xl font-extrabold tabular-nums ${
                     overThreshold > 0 ? "text-risk-high" : "text-ink"
@@ -281,14 +280,13 @@ export default async function DashboardPage() {
                 </p>
                 <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-relaxed text-body">
                   <ShieldAlert size={13} strokeWidth={1.75} className="mt-px shrink-0" aria-hidden />
-                  Dossiers dont le score de fraude dépasse {alertThreshold}, le seuil
-                  d’alerte que vous avez configuré.
+                  {t("overThresholdHint", { threshold: alertThreshold })}
                 </p>
                 <Link
                   href="/dashboard/return-policy"
                   className={`mt-3 inline-flex rounded-control text-[12px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
                 >
-                  Ajuster le seuil
+                  {t("adjustThreshold")}
                 </Link>
               </Card>
             </div>
@@ -296,35 +294,35 @@ export default async function DashboardPage() {
 
           <Card padded={false}>
             <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
-              <h2 className="text-[13px] font-semibold text-ink">Réclamations récentes</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t("recentClaims")}</h2>
               <Link
                 href="/dashboard/claims"
                 className={`inline-flex items-center gap-1 rounded-control text-[12px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
               >
-                Voir tout
-                <ChevronRight size={13} aria-hidden />
+                {t("seeAll")}
+                <ChevronRight size={13} aria-hidden className="rtl:-scale-x-100" />
               </Link>
             </div>
 
             {recentClaims.length === 0 ? (
               <EmptyState
                 icon={Inbox}
-                title="Aucune réclamation pour le moment"
-                hint="Dès que votre boutique enverra sa première demande de retour, elle apparaîtra ici, déjà instruite."
+                title={t("noClaims")}
+                hint={t("noClaimsHint")}
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <caption className="sr-only">Cinq dernières réclamations reçues</caption>
+                <table className="w-full text-start">
+                  <caption className="sr-only">{t("recentCaption")}</caption>
                   <thead>
                     <tr className="border-b border-line">
-                      {["Client", "Type", "Statut", "Risque", "Date"].map((h) => (
+                      {(["customer", "type", "status", "risk", "date"] as const).map((key) => (
                         <th
-                          key={h}
+                          key={key}
                           scope="col"
-                          className="px-6 py-3 text-[12px] font-medium text-body"
+                          className="px-6 py-3 text-start text-[12px] font-medium text-body"
                         >
-                          {h}
+                          {t(`columns.${key}`)}
                         </th>
                       ))}
                     </tr>
@@ -339,19 +337,19 @@ export default async function DashboardPage() {
                           <p className="text-[12px] text-body">{claim.customerEmail}</p>
                         </td>
                         <td className="px-6 py-4 text-[13px] text-body">
-                          {formatClaimType(claim.type)}
+                          {d.claimType(claim.type)}
                         </td>
                         <td className="px-6 py-4">
                           <StatusBadge
                             status={claim.status}
-                            label={CLAIM_STATUS_LABELS[claim.status] ?? claim.status}
+                            label={d.claimStatus(claim.status)}
                           />
                         </td>
                         <td className="px-6 py-4">
                           <RiskBadge score={claim.fraudScore} />
                         </td>
                         <td className="px-6 py-4 text-[12px] tabular-nums text-body">
-                          {formatDate(claim.createdAt)}
+                          {formatDate(claim.createdAt, locale)}
                         </td>
                       </tr>
                     ))}
@@ -365,33 +363,33 @@ export default async function DashboardPage() {
             <NavCard
               href="/dashboard/return-policy"
               icon={FileText}
-              title="Politique de retour"
+              title={t("nav.returnPolicy")}
               hint={
                 vendor.returnPolicy
-                  ? `${vendor.returnPolicy.maxClaimDays} jours, ${
-                      vendor.returnPolicy.validationMode === "AI_AUTO"
-                        ? "automatique"
-                        : "validation manuelle"
-                    }`
-                  : "Non configurée"
+                  ? t("nav.policyHint", {
+                      days: vendor.returnPolicy.maxClaimDays,
+                      mode:
+                        vendor.returnPolicy.validationMode === "AI_AUTO"
+                          ? t("nav.automatic")
+                          : t("nav.manual"),
+                    })
+                  : t("nav.notConfigured")
               }
             />
             <NavCard
               href="/dashboard/api-keys"
               icon={Key}
-              title="Clés API"
-              hint={`${vendor.apiKeys.length} clé${vendor.apiKeys.length !== 1 ? "s" : ""} active${
-                vendor.apiKeys.length !== 1 ? "s" : ""
-              } sur 5`}
+              title={t("nav.apiKeys")}
+              hint={t("nav.apiKeysHint", { count: vendor.apiKeys.length })}
             />
             <NavCard
               href="/dashboard/claims"
               icon={Inbox}
-              title="Réclamations"
+              title={t("nav.claims")}
               hint={
                 pendingClaims > 0
-                  ? `${pendingClaims} en attente d’arbitrage`
-                  : `${totalClaims} au total`
+                  ? t("nav.pendingArbitration", { count: pendingClaims })
+                  : t("total", { count: totalClaims })
               }
               badge={pendingClaims}
             />

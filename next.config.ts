@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
+
+// Langues de l'interface : configuration par requête dans i18n/request.ts.
+const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
 const nextConfig: NextConfig = {
   // Build Docker uniquement : produit .next/standalone (serveur Node autonome).
@@ -51,4 +55,4 @@ const nextConfig: NextConfig = {
 }
 };
 
-export default nextConfig;
+export default withNextIntl(nextConfig);

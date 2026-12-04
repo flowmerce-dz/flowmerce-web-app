@@ -1,0 +1,85 @@
+{
+  "title": "Customers",
+  "subtitle": "Every customer who returned something to you, with their history and risk level.",
+  "empty": "No customers yet",
+  "emptyHint": "Your customers will appear here after their first return request.",
+  "stats": {
+    "customers": "Customers",
+    "repeat": "Repeat customers",
+    "repeatHint": "{value}% made 2 or more returns",
+    "alert": "On alert",
+    "alertHint": "Fraud score above 70",
+    "open": "Open returns"
+  },
+  "search": "Search for a customer",
+  "searchPlaceholder": "Name, email or phone",
+  "period": "Period",
+  "periods": {
+    "all": "Any time",
+    "30": "Last 30 days",
+    "90": "Last 90 days",
+    "365": "Last 12 months"
+  },
+  "risk": "Risk",
+  "risks": {
+    "all": "All risk levels",
+    "low": "Low",
+    "watch": "Watch",
+    "alert": "Alert"
+  },
+  "returnsCount": "Number of returns",
+  "returnsCounts": {
+    "all": "All customers",
+    "2": "2 or more returns",
+    "3": "3 or more returns",
+    "5": "5 or more returns"
+  },
+  "status": "Status",
+  "statuses": {
+    "all": "All statuses",
+    "open": "With an open return",
+    "rejected": "With a declined return"
+  },
+  "count": "<b>{count}</b> {count, plural, one {customer} other {customers}}",
+  "countOf": "<b>{count}</b> {count, plural, one {customer} other {customers}} of {total}",
+  "reset": "Reset",
+  "filter": "Filter",
+  "noMatch": "No customer matches these filters",
+  "noMatchHint": "Widen the period or remove a filter.",
+  "paginationLabel": "{count, plural, one {customer} other {customers}}",
+  "footnote": "A customer is identified by email, or by phone if there is no email. The risk shown is the fraud score computed at their latest return. Click a customer to see their returns.",
+  "columns": {
+    "customer": "Customer",
+    "returns": "Returns",
+    "outcome": "Outcome",
+    "rejectRate": "Decline rate",
+    "risk": "Risk",
+    "topReason": "Main reason",
+    "last": "Latest return",
+    "detail": "Details"
+  },
+  "caption": "Customers with at least one return",
+  "approved": "Approved",
+  "rejected": "Declined",
+  "openTitle": "Pending or in progress",
+  "openCount": "{count} open",
+  "percent": "{value}%",
+  "email": "Email",
+  "phone": "Phone",
+  "firstReturn": "First return",
+  "lastReturn": "Latest return",
+  "returnsOf": "Returns from {name}",
+  "detailColumns": {
+    "date": "Date",
+    "order": "Order",
+    "product": "Product",
+    "reason": "Reason",
+    "status": "Status",
+    "link": "Link"
+  },
+  "detailAria": "Claim details {orderId}",
+  "detail": "Details",
+  "noContact": "No contact",
+  "none": "None",
+  "notSpecified": "Not specified"
+}

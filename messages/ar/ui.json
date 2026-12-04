@@ -1,0 +1,16 @@
+{
+  "risk": {
+    "high": "تنبيه",
+    "mid": "للمراقبة",
+    "low": "منخفض",
+    "none": "غير محسوب"
+  },
+  "pagination": {
+    "label": "ترقيم الصفحات",
+    "range": "<b>{first}–{last}</b> من <b>{total}</b> {label}",
+    "items": "عناصر",
+    "previous": "السابق",
+    "next": "التالي",
+    "page": "الصفحة {page}"
+  }
+}

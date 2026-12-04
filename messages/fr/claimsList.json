@@ -1,0 +1,53 @@
+{
+  "title": "Réclamations",
+  "filteredOn": "Filtré sur : <b>{scope}</b>",
+  "subtitle": "Suivez et traitez les demandes clients, avec décisions automatiques et détection de fraude.",
+  "allShops": "Toutes boutiques",
+  "allSources": "Toutes sources",
+  "pendingCount": "{count} en attente",
+  "pendingRefunds": "{count, plural, one {# remboursement en attente} other {# remboursements en attente}}",
+  "filterByKey": "Filtrer par clé API",
+  "source": "Source",
+  "kpi": {
+    "total": "Total",
+    "pending": "En attente",
+    "actionRequired": "Action requise",
+    "autoDecisions": "Décisions auto.",
+    "shareOfTotal": "{value} % du total",
+    "highRisk": "Risque élevé",
+    "checkRequired": "Vérification requise"
+  },
+  "filterAll": "Toutes",
+  "empty": "Aucune réclamation",
+  "emptyHint": "Les demandes clients apparaîtront ici une fois reçues.",
+  "caption": "Réclamations reçues, {count} au total, page {page}",
+  "columns": {
+    "vendor": "Vendeur",
+    "customer": "Client et commande",
+    "product": "Produit",
+    "recommendation": "Recommandation",
+    "risk": "Risque",
+    "status": "Statut",
+    "date": "Date",
+    "action": "Action"
+  },
+  "portal": "Portail",
+  "modified": "Modifiée",
+  "automatic": "Automatique",
+  "confidence": "({value} %)",
+  "refundPossible": "Remboursement possible",
+  "notAnalyzed": "Non analysée",
+  "checkAdvised": "Contrôle conseillé",
+  "detailAria": "Détail de la réclamation de {name}",
+  "detail": "Détail",
+  "paginationLabel": "{count, plural, one {réclamation} other {réclamations}}",
+  "autoPaused": "Décision automatique désactivée temporairement",
+  "productUnknown": "Non précisé",
+  "vendorUnknown": "Non calculé",
+  "statusBadge": {
+    "PENDING": "En attente",
+    "APPROVED": "Approuvée",
+    "REJECTED": "Refusée",
+    "IN_PROGRESS": "En cours"
+  }
+}

@@ -28,29 +28,34 @@ import { checkRateLimit } from '@/lib/rate-limit'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
+import { getTranslations } from 'next-intl/server'
 
 const CONTACT_INBOX = 'contact@flowmerce-dz.com'
 
-const ContactSchema = z.object({
-  name:    z.string().trim().min(2, 'Nom trop court').max(120),
-  email:   z.string().trim().email('Adresse email invalide').max(200),
+type ContactT = Awaited<ReturnType<typeof getTranslations<'contact.errors'>>>
+
+// Messages dans la langue du visiteur : le schéma est construit par requête.
+const contactSchema = (t: ContactT) => z.object({
+  name:    z.string().trim().min(2, t('nameShort')).max(120),
+  email:   z.string().trim().email(t('emailInvalid')).max(200),
   shop:    z.string().trim().max(200).optional().or(z.literal('')),
-  message: z.string().trim().min(20, 'Message trop court').max(4000),
+  message: z.string().trim().min(20, t('messageShort')).max(4000),
   website: z.string().optional(), // piège à bots, doit rester vide
 })
 
 export async function POST(req: NextRequest) {
+  const t = await getTranslations('contact.errors')
   let body: unknown
   try {
     body = await req.json()
   } catch {
-    return NextResponse.json({ error: 'Body JSON invalide' }, { status: 400 })
+    return NextResponse.json({ error: t('invalidBody') }, { status: 400 })
   }
 
-  const parsed = ContactSchema.safeParse(body)
+  const parsed = contactSchema(t).safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? 'Formulaire invalide' },
+      { error: parsed.error.issues[0]?.message ?? t('invalid') },
       { status: 422 },
     )
   }
@@ -71,7 +76,7 @@ export async function POST(req: NextRequest) {
   const allowed = await checkRateLimit(`contact:${ip}`, 3, 60 * 60 * 1000)
   if (!allowed) {
     return NextResponse.json(
-      { error: 'Trop de messages envoyés. Réessayez dans une heure.' },
+      { error: t('rateLimited') },
       { status: 429 },
     )
   }
@@ -134,7 +139,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     log.error('contact.email_error', { err: String(err) })
     return NextResponse.json(
-      { error: 'Envoi impossible pour le moment. Réessayez dans quelques minutes.' },
+      { error: t('unavailable') },
       { status: 502 },
     )
   }

@@ -1,0 +1,42 @@
+{
+  "title": "المنتجات الأكثر إرجاعًا",
+  "subtitle": "المنتجات التي يُرجعها عملاؤك أكثر من غيرها، ولأيّ أسباب.",
+  "empty": "لا توجد مرتجعات للتحليل حاليًا",
+  "emptyHint": "ستظهر الإحصائيات فور تقديم عملائك أولى طلبات الإرجاع.",
+  "stats": {
+    "returns": "المرتجعات",
+    "customers": "العملاء المعنيّون",
+    "products": "المنتجات المُرجعة",
+    "withoutProduct": "{count, plural, zero {# مرتجع} one {مرتجع واحد} two {مرتجعان} few {# مرتجعات} many {# مرتجعًا} other {# مرتجع}} دون اسم منتج"
+  },
+  "identified": "{count, plural, zero {# مرتجع} one {مرتجع واحد} two {مرتجعان} few {# مرتجعات} many {# مرتجعًا} other {# مرتجع}} بمنتج محدّد",
+  "breakdown": "توزيع المرتجعات حسب المنتج",
+  "otherProducts": "منتجات أخرى ({count})",
+  "allProducts": "كل المنتجات المُرجعة",
+  "clickHint": "انقر على منتج لعرض تفاصيله.",
+  "footnote": "لا تعرف Flowmerce مبيعاتك: تُحسب النسب من بين المرتجعات، وليس من الطلبيات المُسلَّمة.",
+  "percent": "{value}%",
+  "donutAria": "توزيع المرتجعات حسب المنتج: {parts}",
+  "returnsCount": "{count, plural, zero {# مرتجع} one {مرتجع واحد} two {مرتجعان} few {# مرتجعات} many {# مرتجعًا} other {# مرتجع}}",
+  "returnsWord": "{count, plural, zero {مرتجع} one {مرتجع} two {مرتجعان} few {مرتجعات} many {مرتجعًا} other {مرتجع}}",
+  "caption": "المنتجات المُرجعة، من الأكثر إلى الأقل إرجاعًا، {count} إجمالًا، الصفحة {page}",
+  "columns": {
+    "rank": "الترتيب",
+    "product": "المنتج",
+    "returns": "المرتجعات",
+    "share": "حصة المرتجعات",
+    "customers": "العملاء",
+    "topReason": "السبب الرئيسي",
+    "last": "آخر مرتجع",
+    "detail": "التفاصيل"
+  },
+  "notProvided": "غير محدّد",
+  "paginationLabel": "{count, plural, zero {منتج} one {منتج} two {منتجين} few {منتجات} many {منتجًا} other {منتج}}",
+  "reasonsBreakdown": "توزيع الأسباب",
+  "noReason": "لم يُحدَّد أي سبب.",
+  "reasonAria": "{reason}: {count, plural, zero {# مرتجع} one {مرتجع واحد} two {مرتجعان} few {# مرتجعات} many {# مرتجعًا} other {# مرتجع}}، {share} من مرتجعات المنتج",
+  "unknownReason": "سبب غير محدّد",
+  "monthly": "المرتجعات حسب الشهر",
+  "monthAria": "{month}: {count}",
+  "monthTitle": "{month}: {count, plural, zero {# مرتجع} one {مرتجع واحد} two {مرتجعان} few {# مرتجعات} many {# مرتجعًا} other {# مرتجع}}"
+}

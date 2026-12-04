@@ -8,6 +8,7 @@
 
 import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { FOCUS, StatusBadge } from '@/components/dashboard/ui'
 
 export interface CustomerRow {
@@ -44,17 +45,15 @@ export interface SortHeader {
   href:     string
   /** Sens actif sur cette colonne, ou null si elle ne trie pas la liste. */
   active:   'asc' | 'desc' | null
-  align?:   'left' | 'right'
+  align?:   'start' | 'end'
 }
 
-const pct = (share: number) => `${Math.round(share * 100)} %`
-
-function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 'left' | 'right' }) {
+function Th({ children, align = 'start' }: { children?: React.ReactNode; align?: 'start' | 'end' }) {
   return (
     <th
       scope="col"
       className={`whitespace-nowrap px-4 py-3 text-[12px] font-medium text-body ${
-        align === 'right' ? 'text-right' : 'text-left'
+        align === 'end' ? 'text-end' : 'text-start'
       }`}
     >
       {children}
@@ -63,12 +62,12 @@ function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 
 }
 
 function SortTh({ header }: { header: SortHeader }) {
-  const right = header.align === 'right'
+  const end = header.align === 'end'
   return (
     <th
       scope="col"
       aria-sort={header.active === 'asc' ? 'ascending' : header.active === 'desc' ? 'descending' : undefined}
-      className={`whitespace-nowrap px-4 py-3 text-[12px] ${right ? 'text-right' : 'text-left'}`}
+      className={`whitespace-nowrap px-4 py-3 text-[12px] ${end ? 'text-end' : 'text-start'}`}
     >
       <a
         href={header.href}
@@ -92,6 +91,9 @@ export function CustomersTable({
   /** Colonnes triables : returns, last, fraud, rejectRate, name. */
   headers:   Record<string, SortHeader>
 }) {
+  const t = useTranslations('customers')
+  const tUi = useTranslations('ui')
+  const pct = (share: number) => t('percent', { value: Math.round(share * 100) })
   const [open, setOpen] = useState<Set<string>>(() => new Set())
 
   function toggle(key: string) {
@@ -105,18 +107,18 @@ export function CustomersTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left">
-        <caption className="sr-only">Clients ayant fait au moins un retour</caption>
+      <table className="w-full text-start">
+        <caption className="sr-only">{t('caption')}</caption>
         <thead>
           <tr className="border-b border-line bg-page">
             <SortTh header={headers.name} />
             <SortTh header={headers.returns} />
-            <Th>Issue</Th>
+            <Th>{t('columns.outcome')}</Th>
             <SortTh header={headers.rejectRate} />
             <SortTh header={headers.fraud} />
-            <Th>Motif principal</Th>
+            <Th>{t('columns.topReason')}</Th>
             <SortTh header={headers.last} />
-            <Th><span className="sr-only">Détail</span></Th>
+            <Th><span className="sr-only">{t('columns.detail')}</span></Th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -135,41 +137,41 @@ export function CustomersTable({
                       aria-expanded={expanded}
                       aria-controls={detailId}
                       onClick={e => { e.stopPropagation(); toggle(c.key) }}
-                      className={`block max-w-full rounded-control text-left ${FOCUS}`}
+                      className={`block max-w-full rounded-control text-start ${FOCUS}`}
                     >
                       <span className="block truncate text-[13px] font-semibold text-ink hover:text-brand-ink">{c.name}</span>
-                      <span className="block truncate text-[12px] text-faint">{c.email ?? c.phone ?? 'Sans contact'}</span>
+                      <span className="block truncate text-[12px] text-faint">{c.email ? <bdi>{c.email}</bdi> : c.phone ? <bdi dir="ltr">{c.phone}</bdi> : t('noContact')}</span>
                     </button>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] font-bold tabular-nums text-ink">
                     {c.returns}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] tabular-nums">
-                    <span className="text-success" title="Approuvés">{c.approved} ✓</span>
+                    <span className="text-success" title={t('approved')}>{c.approved} ✓</span>
                     <span className="mx-1.5 text-line">|</span>
-                    <span className="text-error" title="Refusés">{c.rejected} ✕</span>
+                    <span className="text-error" title={t('rejected')}>{c.rejected} ✕</span>
                     {c.open > 0 && (
                       <>
                         <span className="mx-1.5 text-line">|</span>
-                        <span className="text-warning" title="En attente ou en cours">{c.open} en cours</span>
+                        <span className="text-warning" title={t('openTitle')}>{t('openCount', { count: c.open })}</span>
                       </>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] tabular-nums text-body">
-                    {c.rejectRate !== null ? pct(c.rejectRate) : <span className="text-faint">Aucun</span>}
+                    {c.rejectRate !== null ? pct(c.rejectRate) : <span className="text-faint">{t('none')}</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] font-semibold tabular-nums">
                     {c.fraudScore !== null && c.riskText
                       ? <span className={c.riskText}>{Math.round(c.fraudScore)} <span className="font-medium">{c.riskLabel}</span></span>
-                      : <span className="font-normal text-faint">Non calculé</span>}
+                      : <span className="font-normal text-faint">{tUi('risk.none')}</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-body">
-                    {c.topReason ?? <span className="text-faint">Non précisé</span>}
+                    {c.topReason ?? <span className="text-faint">{t('notSpecified')}</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-[12px] tabular-nums text-body">
                     {c.lastLabel}
                   </td>
-                  <td className="px-4 py-3.5 text-right">
+                  <td className="px-4 py-3.5 text-end">
                     <ChevronDown
                       aria-hidden
                       size={16}
@@ -195,26 +197,27 @@ export function CustomersTable({
 }
 
 function CustomerDetail({ customer }: { customer: CustomerRow }) {
+  const t = useTranslations('customers')
   return (
     <div className="space-y-4">
       <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 text-[12px]">
-        {customer.email && <Info label="E-mail">{customer.email}</Info>}
-        {customer.phone && <Info label="Téléphone">{customer.phone}</Info>}
-        <Info label="Premier retour">{customer.firstLabel}</Info>
-        <Info label="Dernier retour">{customer.lastLabel}</Info>
+        {customer.email && <Info label={t('email')}><bdi>{customer.email}</bdi></Info>}
+        {customer.phone && <Info label={t('phone')}><bdi dir="ltr">{customer.phone}</bdi></Info>}
+        <Info label={t('firstReturn')}>{customer.firstLabel}</Info>
+        <Info label={t('lastReturn')}>{customer.lastLabel}</Info>
       </dl>
 
       <div className="overflow-hidden rounded-control border border-line bg-surface">
-        <table className="w-full text-left">
-          <caption className="sr-only">Retours de {customer.name}</caption>
+        <table className="w-full text-start">
+          <caption className="sr-only">{t('returnsOf', { name: customer.name })}</caption>
           <thead>
             <tr className="border-b border-line">
-              <Th>Date</Th>
-              <Th>Commande</Th>
-              <Th>Produit</Th>
-              <Th>Motif</Th>
-              <Th>Statut</Th>
-              <Th><span className="sr-only">Lien</span></Th>
+              <Th>{t('detailColumns.date')}</Th>
+              <Th>{t('detailColumns.order')}</Th>
+              <Th>{t('detailColumns.product')}</Th>
+              <Th>{t('detailColumns.reason')}</Th>
+              <Th>{t('detailColumns.status')}</Th>
+              <Th><span className="sr-only">{t('detailColumns.link')}</span></Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -222,22 +225,22 @@ function CustomerDetail({ customer }: { customer: CustomerRow }) {
               <tr key={claim.id}>
                 <td className="whitespace-nowrap px-4 py-2.5 text-[12px] tabular-nums text-body">{claim.dateLabel}</td>
                 <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-ink">{claim.orderId}</td>
-                <td className="max-w-[220px] truncate px-4 py-2.5 text-[13px] text-ink">{claim.productName ?? 'Non précisé'}</td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-body">{claim.reason ?? 'Non précisé'}</td>
+                <td className="max-w-[220px] truncate px-4 py-2.5 text-[13px] text-ink">{claim.productName ?? t('notSpecified')}</td>
+                <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-body">{claim.reason ?? t('notSpecified')}</td>
                 <td className="whitespace-nowrap px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <StatusBadge status={claim.status} label={claim.statusLabel} />
                     {claim.decisionLabel && <span className="text-[12px] text-body">{claim.decisionLabel}</span>}
                   </div>
                 </td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                <td className="whitespace-nowrap px-4 py-2.5 text-end">
                   <a
                     href={`/dashboard/claims/${claim.id}`}
-                    aria-label={`Détail de la réclamation ${claim.orderId}`}
+                    aria-label={t('detailAria', { orderId: claim.orderId })}
                     className={`inline-flex items-center gap-0.5 rounded-control text-[12px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
                   >
-                    Détail
-                    <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+                    {t('detail')}
+                    <ChevronRight className="size-3.5 shrink-0 rtl:-scale-x-100" aria-hidden />
                   </a>
                 </td>
               </tr>

@@ -1,0 +1,26 @@
+import language from './language.json'
+import shell from './shell.json'
+import auth from './auth.json'
+import domain from './domain.json'
+import returnPortal from './returnPortal.json'
+import ui from './ui.json'
+import dashboard from './dashboard.json'
+import claimsList from './claimsList.json'
+import claimActions from './claimActions.json'
+import claimDetail from './claimDetail.json'
+import customers from './customers.json'
+import productAnalytics from './productAnalytics.json'
+import apiKeys from './apiKeys.json'
+import returnPolicy from './returnPolicy.json'
+import vendorDocs from './vendorDocs.json'
+import site from './site.json'
+import landing from './landing.json'
+import contact from './contact.json'
+import frenchOnly from './frenchOnly.json'
+import about from './about.json'
+import waitlist from './waitlist.json'
+import notifications from './notifications.json'
+
+const messages = { language, shell, auth, domain, returnPortal, ui, dashboard, claimsList, claimActions, claimDetail, customers, productAnalytics, apiKeys, returnPolicy, vendorDocs, site, landing, contact, frenchOnly, about, waitlist, notifications }
+
+export default messages

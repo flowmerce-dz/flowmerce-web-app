@@ -1,0 +1,25 @@
+{
+  "openMenu": "Ouvrir le menu",
+  "closeMenu": "Fermer le menu",
+  "collapseMenu": "Réduire le menu",
+  "expandMenu": "Agrandir le menu",
+  "signOut": "Se déconnecter",
+  "vendorSpace": "Espace vendeur",
+  "mainNav": "Navigation principale",
+  "menu": "Menu",
+  "site": "Site",
+  "home": "Accueil",
+  "docs": "Documentation",
+  "contact": "Contact",
+  "adminPanel": "Panel admin",
+  "adminPanelHint": "Gestion des vendeurs",
+  "links": {
+    "dashboard": { "label": "Tableau de bord", "hint": "Vue d’ensemble" },
+    "returnPolicy": { "label": "Politique de retour", "hint": "Vos règles" },
+    "apiKeys": { "label": "Clés API", "hint": "Intégration et accès" },
+    "claims": { "label": "Réclamations", "hint": "Demandes clients" },
+    "customers": { "label": "Clients", "hint": "Historique et risque" },
+    "products": { "label": "Analyse produits", "hint": "Produits les plus retournés" },
+    "notifications": { "label": "Notifications", "hint": "Telegram et autres canaux" }
+  }
+}

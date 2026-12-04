@@ -2,10 +2,12 @@
 
 import { useActionState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { AUTH_BTN_PRIMARY, AUTH_INPUT, AUTH_LABEL, AUTH_NOTICE_ERROR } from "@/components/auth/AuthShell";
 import { acceptInvitationAction, type InviteFormState } from "./actions";
 
 export function InviteForm({ token, email }: { token: string; email: string }) {
+  const t = useTranslations("auth");
   const [state, formAction, pending] = useActionState<InviteFormState, FormData>(
     acceptInvitationAction.bind(null, token),
     {},
@@ -18,7 +20,7 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           <span>
             {state.error}
-            {state.expired && " Contactez-nous pour recevoir une nouvelle invitation."}
+            {state.expired && ` ${t("invite.contactUs")}`}
           </span>
         </p>
       )}
@@ -28,7 +30,7 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
 
       <div>
         <label htmlFor="password" className={AUTH_LABEL}>
-          Mot de passe
+          {t("password")}
         </label>
         <input
           id="password"
@@ -42,12 +44,12 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
           className={AUTH_INPUT}
         />
         <p id="password-hint" className="mt-1.5 text-xs text-faint">
-          8 caractères minimum.
+          {t("invite.passwordHint")}
         </p>
       </div>
       <div>
         <label htmlFor="confirm" className={AUTH_LABEL}>
-          Confirmer le mot de passe
+          {t("invite.confirm")}
         </label>
         <input
           id="confirm"
@@ -64,7 +66,7 @@ export function InviteForm({ token, email }: { token: string; email: string }) {
       <div className="mt-3 border-t border-line pt-5">
         <button type="submit" disabled={pending} className={`${AUTH_BTN_PRIMARY} w-full sm:w-auto`}>
           {pending && <Loader2 size={15} className="motion-safe:animate-spin" aria-hidden />}
-          {pending ? "Enregistrement" : "Définir mon mot de passe"}
+          {pending ? t("invite.saving") : t("invite.submit")}
         </button>
       </div>
     </form>

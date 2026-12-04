@@ -3,19 +3,24 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { acceptInvitation } from "@/lib/services/invitation";
+import { getTranslations } from "next-intl/server";
 
-const PasswordSchema = z
-  .object({
-    password: z
-      .string()
-      .min(8, "8 caractères minimum.")
-      // Au-delà, bcrypt ignore les octets suivants.
-      .max(72, "72 caractères maximum."),
-    confirm: z.string(),
-  })
-  .refine((d) => d.password === d.confirm, {
-    message: "Les deux mots de passe ne correspondent pas.",
-  });
+type InviteErrorsT = Awaited<ReturnType<typeof getTranslations<"auth.invite.errors">>>;
+
+// Messages dans la langue du visiteur : le schéma est construit par requête.
+const passwordSchema = (t: InviteErrorsT) =>
+  z
+    .object({
+      password: z
+        .string()
+        .min(8, t("min"))
+        // Au-delà, bcrypt ignore les octets suivants.
+        .max(72, t("max")),
+      confirm: z.string(),
+    })
+    .refine((d) => d.password === d.confirm, {
+      message: t("mismatch"),
+    });
 
 export type InviteFormState = { error?: string; expired?: boolean };
 
@@ -24,12 +29,13 @@ export async function acceptInvitationAction(
   _prev: InviteFormState,
   formData: FormData,
 ): Promise<InviteFormState> {
-  const parsed = PasswordSchema.safeParse({
+  const t = await getTranslations("auth.invite.errors");
+  const parsed = passwordSchema(t).safeParse({
     password: String(formData.get("password") ?? ""),
     confirm:  String(formData.get("confirm") ?? ""),
   });
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Mot de passe invalide." };
+    return { error: parsed.error.issues[0]?.message ?? t("invalid") };
   }
 
   const result = await acceptInvitation(token, parsed.data.password);
@@ -37,9 +43,7 @@ export async function acceptInvitationAction(
     return {
       expired: true,
       error:
-        result.reason === "EXPIRED"
-          ? "Ce lien d’invitation a expiré."
-          : "Ce lien d’invitation n’est plus valide.",
+        result.reason === "EXPIRED" ? t("expired") : t("notValid"),
     };
   }
 

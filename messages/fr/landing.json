@@ -1,0 +1,163 @@
+{
+  "hero": {
+    "title1": "L’IA recommande,",
+    "title2": "Vous maîtrisez vos retours.",
+    "lead": "Flowmerce analyse automatiquement chaque demande de retour avec l’IA, en croisant votre politique, l’historique client et le niveau de risque pour proposer la meilleure décision — vous restez libre de choisir la décision finale à appliquer.",
+    "joinWaitlist": "Rejoindre la liste d’attente",
+    "howItWorks": "Comment ça marche"
+  },
+  "preview": {
+    "alt": "Capture du tableau de bord Flowmerce : réclamations du mois, temps de décision moyen, fraudes bloquées et dernières réclamations traitées",
+    "realtime": "Temps réel",
+    "claims": "Réclamations",
+    "avgDecision": "Décision moyenne",
+    "avgDecisionValue": "4 sec",
+    "fraud": "Fraudes",
+    "recent": "Réclamations récentes",
+    "seeAll": "Voir tout",
+    "rows": {
+      "r1": {
+        "product": "Veste en cuir, taille M",
+        "decision": "Échange"
+      },
+      "r2": {
+        "product": "Sneakers 42, blanc",
+        "decision": "Remboursement"
+      },
+      "r3": {
+        "product": "Sac à dos voyage, noir",
+        "decision": "Réparation"
+      }
+    },
+    "caption": "Aperçu du tableau de bord Flowmerce avec des données d’illustration : réclamations du mois, temps de décision moyen, fraudes bloquées et dernières réclamations traitées."
+  },
+  "setup": {
+    "title": "Opérationnel en 4 étapes",
+    "lead": "De l’inscription à la première décision automatique.",
+    "steps": {
+      "s1": {
+        "title": "Connectez votre boutique",
+        "desc": "Reliez Flowmerce à votre plateforme e-commerce en quelques clics."
+      },
+      "s2": {
+        "title": "Définissez vos règles",
+        "desc": "Délais, motifs acceptés, résolutions autorisées. Vos conditions, écrites une fois."
+      },
+      "s3": {
+        "title": "Générez votre clé API",
+        "desc": "Une clé depuis le tableau de bord, et vos commandes parlent à Flowmerce."
+      },
+      "s4": {
+        "title": "Flowmerce prend le relais",
+        "desc": "Les réclamations arrivent, sont analysées et vous attendent, déjà instruites."
+      }
+    }
+  },
+  "flow": {
+    "title": "De la demande à la décision",
+    "lead": "Ce que Flowmerce fait avant votre validation.",
+    "items": {
+      "f1": {
+        "title": "Le client dépose sa demande",
+        "desc": "Sur le portail à votre marque, ou via l’API de votre boutique."
+      },
+      "f2": {
+        "title": "Données et politique vérifiées",
+        "desc": "Délai, motif et type de retour, confrontés à votre politique."
+      },
+      "f3": {
+        "title": "Niveau de risque calculé",
+        "desc": "Historique du client et signaux de fraude du réseau Flowmerce."
+      },
+      "f4": {
+        "title": "Résolution proposée par l’IA",
+        "desc": "La réclamation, votre politique et le contexte client, croisés."
+      },
+      "f5": {
+        "title": "Validation manuelle ou automatique",
+        "desc": "Vous arbitrez, ou laissez passer ce qui respecte vos règles."
+      },
+      "f6": {
+        "title": "Décision appliquée, client notifié",
+        "desc": "Par email. Historique horodaté : en cas de litige, la trace existe."
+      }
+    }
+  },
+  "fraud": {
+    "title": "Le colis refusé chez un marchand protège tous les autres",
+    "lead": "Chaque boutique du réseau signale ses colis refusés via l’API. Le score suit le client d’une boutique à l’autre.",
+    "seenBy": "Client vu par 3 boutiques du réseau",
+    "gaugeLabel": "Score de risque : 75 sur 100, au-delà du seuil d’alerte de 70",
+    "bands": {
+      "low": {
+        "label": "Faible",
+        "range": "0 à 39"
+      },
+      "mid": {
+        "label": "À surveiller",
+        "range": "40 à 70"
+      },
+      "high": {
+        "label": "Alerte",
+        "range": "au-delà de 70"
+      }
+    },
+    "signals": {
+      "claims": "3 réclamations enregistrées",
+      "refused": "3 colis refusés signalés",
+      "shops": "3 boutiques concernées"
+    },
+    "thresholds": "Seuil d’alerte au choix : 40 en mode flexible, 70 en équilibré (par défaut), 85 en strict."
+  },
+  "policy": {
+    "title": "Votre politique fait loi.",
+    "lead": "Conditions par produit, délai ou motif. Aucune décision ne sort du cadre que vous avez écrit, y compris en automatique."
+  },
+  "developers": {
+    "title": "Un seul endpoint. Toute la logique métier.",
+    "text": "Le formulaire de retour est généré à partir de votre politique et embarqué dans votre boutique. Vous n’écrivez aucune règle : vous relayez le JSON et vous obtenez la réponse.",
+    "docs": "Lire la documentation"
+  },
+  "faq": {
+    "title": "Questions fréquentes",
+    "lead": "Ce que les marchands demandent avant de brancher Flowmerce sur leurs commandes.",
+    "notHere": "Une question qui n’est pas ici ?",
+    "write": "Nous écrire",
+    "items": {
+      "free": {
+        "q": "C’est vraiment gratuit ?",
+        "a": "Oui. Aucun moyen de paiement n’est demandé à l’inscription, et aucune fonctionnalité n’est réservée à une offre payante : le réseau anti-fraude, l’API et le portail client sont ouverts à toutes les boutiques."
+      },
+      "privacy": {
+        "q": "Les autres boutiques voient-elles mes clients ?",
+        "a": "Non. Une boutique ne reçoit qu’un score sur 100 et le nombre de boutiques ayant croisé ce client. Ni les noms des autres marchands, ni leurs commandes, ni le détail de leurs signalements ne sortent de chez eux."
+      },
+      "abuse": {
+        "q": "Un concurrent peut-il signaler mes clients à tort ?",
+        "a": "Chaque signalement est imputable au marchand qui l’émet, rattaché à une commande précise, compté une seule fois et plafonné par un quota. Un vendeur seul ne peut pas dépasser 70 sur 100 : sans la confirmation d’autres boutiques, son signalement pèse peu."
+      },
+      "consent": {
+        "q": "L’IA peut-elle trancher sans mon accord ?",
+        "a": "Pas par défaut. À la création de votre compte, chaque réclamation attend votre validation. L’approbation automatique existe, mais c’est un réglage que vous activez vous-même, quand vous avez vu le modèle travailler."
+      },
+      "outage": {
+        "q": "Que devient une réclamation si votre modèle est indisponible ?",
+        "a": "Elle est enregistrée quand même, marquée comme non traitée, puis rejouée automatiquement toutes les dix minutes jusqu’à ce que la décision aboutisse. Aucune demande client n’est perdue à cause d’une panne de notre côté."
+      }
+    }
+  },
+  "pricing": {
+    "title": "Reprenez la main sur vos retours.",
+    "free": "Gratuit",
+    "text": "0 DA par mois, sans carte bancaire et sans engagement.",
+    "login": "Se connecter",
+    "includes": {
+      "unlimited": "Réclamations sans limite de volume",
+      "portal": "Portail client à votre marque",
+      "api": "Clés API et endpoint de décision",
+      "network": "Réseau anti-fraude inter-boutiques",
+      "policy": "Politique de retour configurable",
+      "history": "Historique horodaté et notifications par email"
+    }
+  }
+}

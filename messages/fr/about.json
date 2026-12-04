@@ -1,0 +1,43 @@
+{
+  "title": "Une équipe fondatrice technique, polyvalente sur l’ensemble du projet.",
+  "lead": "Deux co-fondateurs qui construisent Flowmerce de bout en bout, du modèle de fraude à l’API.",
+  "portrait": "Portrait de {name}",
+  "cofounder": "Co-fondateur",
+  "degree": "Diplômé d’un master en informatique, Systèmes d’information et données",
+  "skillsTitle": "Ce que nous couvrons à deux",
+  "skillsLead": "Chaque brique de Flowmerce est conçue et maintenue par l’équipe.",
+  "skills": {
+    "project": {
+      "title": "Gestion de projet",
+      "desc": "Méthodologie Scrum (Scrum Master), planification en sprints, backlog produit."
+    },
+    "ml": {
+      "title": "Machine learning",
+      "desc": "scikit-learn, feature engineering, gestion du déséquilibre de classes, évaluation des modèles (précision et rappel en contexte de fraude)."
+    },
+    "backend": {
+      "title": "Backend",
+      "desc": "FastAPI (Python), architecture API REST, déploiement de modèles ML en production."
+    },
+    "database": {
+      "title": "Base de données",
+      "desc": "PostgreSQL, Prisma ORM, conception de schéma multi-tenant."
+    },
+    "infra": {
+      "title": "Infrastructure et MLOps",
+      "desc": "Hébergement des modèles (Hugging Face Hub), déploiement (Render), stockage (Supabase Storage)."
+    },
+    "security": {
+      "title": "Sécurité",
+      "desc": "Authentification, gestion des accès multi-tenant, URLs signées."
+    },
+    "domain": {
+      "title": "Domaine métier",
+      "desc": "Connaissance du paiement à la livraison et de l’e-commerce algérien, règles de fraude propres au marché."
+    }
+  },
+  "nextTitle": "Une équipe resserrée, pour commencer.",
+  "nextLead": "L’équipe est volontairement réduite pendant la phase initiale, pour limiter les charges fixes. Le renfort commercial, support et DevOps est prévu au rythme de la croissance de l’activité.",
+  "joinWaitlist": "Rejoindre la liste d’attente",
+  "write": "Nous écrire"
+}

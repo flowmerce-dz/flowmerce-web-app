@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
@@ -26,6 +28,7 @@ export function AuthShell({
   footer: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const t = useTranslations("auth");
   return (
     <div className="min-h-dvh bg-page text-ink font-sans flex flex-col">
 
@@ -40,13 +43,17 @@ export function AuthShell({
               priority
             />
           </Link>
-          <Link
-            href="/"
-            className={`inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-[13px] font-semibold text-body transition-colors hover:text-ink ${FOCUS}`}
-          >
-            <ArrowLeft size={15} strokeWidth={2} aria-hidden />
-            Retour au site
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className={`inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-[13px] font-semibold text-body transition-colors hover:text-ink ${FOCUS}`}
+            >
+              <ArrowLeft size={15} strokeWidth={2} aria-hidden className="rtl:-scale-x-100" />
+              <span className="hidden sm:inline">{t("backToSite")}</span>
+              <span className="sr-only sm:hidden">{t("backToSite")}</span>
+            </Link>
+            <LanguageSwitcher align="end" />
+          </div>
         </div>
       </header>
 

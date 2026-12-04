@@ -5,6 +5,7 @@ import { SiteFooter } from "@/components/layout/SiteFooter";
 import { whatsappUrl } from "@/lib/contact";
 import { HeroWaves } from "@/components/landing/HeroWaves";
 import { homeJsonLd, pageMetadata, SITE_NAME, SITE_TAGLINE } from "@/lib/seo";
+import { getTranslations } from "next-intl/server";
 import { Check, Mail, MessageCircle, Plus } from "lucide-react";
 
 // Icônes : lucide-react, déjà utilisé par le reste de l'app.
@@ -20,146 +21,68 @@ const BTN_QUIET = `inline-flex items-center justify-center gap-2 h-12 bg-paper t
 
 // ── Données ───────────────────────────────────────────────────────────────────
 
-const SETUP_STEPS = [
-  {
-    title: "Connectez votre boutique",
-    desc: "Reliez Flowmerce à votre plateforme e-commerce en quelques clics.",
-  },
-  {
-    title: "Définissez vos règles",
-    desc: "Délais, motifs acceptés, résolutions autorisées. Vos conditions, écrites une fois.",
-  },
-  {
-    title: "Générez votre clé API",
-    desc: "Une clé depuis le tableau de bord, et vos commandes parlent à Flowmerce.",
-  },
-  {
-    title: "Flowmerce prend le relais",
-    desc: "Les réclamations arrivent, sont analysées et vous attendent, déjà instruites.",
-  },
-];
+const SETUP_STEPS = ["s1", "s2", "s3", "s4"] as const;
 
 // Le parcours d’une réclamation. Les lignes ont été resserrées pour tenir
 // l’écran (gate 58) ; les faits des anciennes tuiles « plateforme » (portail à
 // votre marque, approbation automatique, trace en cas de litige) y sont repris.
-const FLOW = [
-  {
-    title: "Le client dépose sa demande",
-    desc: "Sur le portail à votre marque, ou via l’API de votre boutique.",
-  },
-  {
-    title: "Données et politique vérifiées",
-    desc: "Délai, motif et type de retour, confrontés à votre politique.",
-  },
-  {
-    title: "Niveau de risque calculé",
-    desc: "Historique du client et signaux de fraude du réseau Flowmerce.",
-  },
-  {
-    title: "Résolution proposée par l’IA",
-    desc: "La réclamation, votre politique et le contexte client, croisés.",
-  },
-  {
-    title: "Validation manuelle ou automatique",
-    desc: "Vous arbitrez, ou laissez passer ce qui respecte vos règles.",
-  },
-  {
-    title: "Décision appliquée, client notifié",
-    desc: "Par email. Historique horodaté : en cas de litige, la trace existe.",
-  },
-];
+const FLOW = ["f1", "f2", "f3", "f4", "f5", "f6"] as const;
 
 // Décomposition réelle du score : cf. computeFraudScore() dans lib/fraud-score.ts
 // claims × 5 (max 30) + refus × 10 (max 40) + (marchands − 1) × 15 (max 30)
 const FRAUD_SIGNALS = [
-  { label: "3 réclamations enregistrées", value: "+15" },
-  { label: "3 colis refusés signalés", value: "+30" },
-  { label: "3 boutiques concernées", value: "+30" },
-];
+  { key: "claims", value: "+15" },
+  { key: "refused", value: "+30" },
+  { key: "shops", value: "+30" },
+] as const;
 
 // Bornes calées sur les seuils configurables réels (FRAUD_LEVELS dans
 // app/dashboard/return-policy) : 40 flexible, 70 équilibré, 85 strict.
 const FRAUD_BANDS = [
-  { label: "Faible", range: "0 à 39", tone: "text-risk-low-2" },
-  { label: "À surveiller", range: "40 à 70", tone: "text-risk-mid-2" },
-  { label: "Alerte", range: "au-delà de 70", tone: "text-risk-high-2" },
-];
+  { key: "low", tone: "text-risk-low-2" },
+  { key: "mid", tone: "text-risk-mid-2" },
+  { key: "high", tone: "text-risk-high-2" },
+] as const;
 
 // Objections réelles d’un marchand qui hésite à brancher Flowmerce sur son
 // flux de commandes. Chaque réponse est vérifiable dans le code, la référence
 // est indiquée en commentaire.
 const FAQ = [
-  {
-    q: "C’est vraiment gratuit ?",
-    // Aucun modèle plan/subscription/billing dans prisma/schema.prisma.
-    a: "Oui. Aucun moyen de paiement n’est demandé à l’inscription, et aucune fonctionnalité n’est réservée à une offre payante : le réseau anti-fraude, l’API et le portail client sont ouverts à toutes les boutiques.",
-  },
-  {
-    q: "Les autres boutiques voient-elles mes clients ?",
-    // /api/predict ne renvoie que fraud_score_applied: { value, source }.
-    a: "Non. Une boutique ne reçoit qu’un score sur 100 et le nombre de boutiques ayant croisé ce client. Ni les noms des autres marchands, ni leurs commandes, ni le détail de leurs signalements ne sortent de chez eux.",
-  },
-  {
-    q: "Un concurrent peut-il signaler mes clients à tort ?",
-    // report-refusal : signalement imputable, quota par vendeur, unique vendorId+orderId.
-    a: "Chaque signalement est imputable au marchand qui l’émet, rattaché à une commande précise, compté une seule fois et plafonné par un quota. Un vendeur seul ne peut pas dépasser 70 sur 100 : sans la confirmation d’autres boutiques, son signalement pèse peu.",
-  },
-  {
-    q: "L’IA peut-elle trancher sans mon accord ?",
-    // ValidationMode @default(MANUAL) dans prisma/schema.prisma.
-    a: "Pas par défaut. À la création de votre compte, chaque réclamation attend votre validation. L’approbation automatique existe, mais c’est un réglage que vous activez vous-même, quand vous avez vu le modèle travailler.",
-  },
-  {
-    q: "Que devient une réclamation si votre modèle est indisponible ?",
-    // mlFailed + worker de reprise /api/cron/retry-ml toutes les 10 min.
-    a: "Elle est enregistrée quand même, marquée comme non traitée, puis rejouée automatiquement toutes les dix minutes jusqu’à ce que la décision aboutisse. Aucune demande client n’est perdue à cause d’une panne de notre côté.",
-  },
-];
+  // Aucun modèle plan/subscription/billing dans prisma/schema.prisma.
+  "free",
+  // /api/predict ne renvoie que fraud_score_applied: { value, source }.
+  "privacy",
+  // report-refusal : signalement imputable, quota par vendeur, unique vendorId+orderId.
+  "abuse",
+  // ValidationMode @default(MANUAL) dans prisma/schema.prisma.
+  "consent",
+  // mlFailed + worker de reprise /api/cron/retry-ml toutes les 10 min.
+  "outage",
+] as const;
 
 // Aucun modèle de facturation dans le schéma, aucun quota par marchand :
 // « gratuit » et « sans limite de volume » sont exacts au moment d’écrire.
-const PRICING_INCLUDES = [
-  "Réclamations sans limite de volume",
-  "Portail client à votre marque",
-  "Clés API et endpoint de décision",
-  "Réseau anti-fraude inter-boutiques",
-  "Politique de retour configurable",
-  "Historique horodaté et notifications par email",
-];
+const PRICING_INCLUDES = ["unlimited", "portal", "api", "network", "policy", "history"] as const;
 
 // Aperçu du tableau de bord : données d’illustration.
 const MOCK_ROWS = [
-  {
-    id: "#REC-4821",
-    product: "Veste en cuir, taille M",
-    decision: "Échange",
-    cls: "bg-accent/10 text-accent",
-  },
-  {
-    id: "#REC-4820",
-    product: "Sneakers 42, blanc",
-    decision: "Remboursement",
-    cls: "bg-paper-3 text-ink",
-  },
-  {
-    id: "#REC-4819",
-    product: "Sac à dos voyage, noir",
-    decision: "Réparation",
-    cls: "bg-risk-mid-2/10 text-risk-mid-2",
-  },
-];
+  { id: "#REC-4821", key: "r1", cls: "bg-accent/10 text-accent" },
+  { id: "#REC-4820", key: "r2", cls: "bg-paper-3 text-ink" },
+  { id: "#REC-4819", key: "r3", cls: "bg-risk-mid-2/10 text-risk-mid-2" },
+] as const;
 
 // ── Sous-composants ───────────────────────────────────────────────────────────
 
 // Aperçu du tableau de bord, rétabli à la demande du propriétaire. Données
 // d’illustration. Construit en attendant une capture réelle, qui le remplace
 // sans toucher la mise en page (data-slot="hero").
-function DashboardPreview() {
+async function DashboardPreview() {
+  const t = await getTranslations("landing.preview");
   return (
     <figure
       data-slot="hero"
       data-kind="product"
-      data-alt="Capture du tableau de bord Flowmerce : réclamations du mois, temps de décision moyen, fraudes bloquées et dernières réclamations traitées"
+      data-alt={t("alt")}
       className="m-0 overflow-hidden rounded-card border border-rule bg-paper shadow-card"
     >
       <div className="flex items-center gap-3 border-b border-rule bg-paper-2 px-3 py-2.5">
@@ -172,53 +95,49 @@ function DashboardPreview() {
           flowmerce.app/dashboard
         </span>
         <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
-          Temps réel
+          {t("realtime")}
         </span>
       </div>
 
       <div className="p-3 sm:p-4">
         <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
           <div className="rounded-control bg-accent/8 p-2.5">
-            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">Réclamations</p>
+            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">{t("claims")}</p>
             <p className="text-lg font-extrabold text-accent num">248</p>
           </div>
           <div className="rounded-control bg-success/8 p-2.5">
-            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">Décision moyenne</p>
-            <p className="text-lg font-extrabold text-success num">4 sec</p>
+            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">{t("avgDecision")}</p>
+            <p className="text-lg font-extrabold text-success num">{t("avgDecisionValue")}</p>
           </div>
           <div className="rounded-control bg-risk-high-2/8 p-2.5">
-            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">Fraudes</p>
+            <p className="mb-0.5 text-xs leading-tight text-ink-2 hyphens-auto break-words">{t("fraud")}</p>
             <p className="text-lg font-extrabold text-risk-high-2 num">14</p>
           </div>
         </div>
 
         <div className="mb-1 flex items-center justify-between">
-          <span className="text-xs font-semibold text-ink">Réclamations récentes</span>
-          <span className="text-xs font-semibold text-accent">Voir tout</span>
+          <span className="text-xs font-semibold text-ink">{t("recent")}</span>
+          <span className="text-xs font-semibold text-accent">{t("seeAll")}</span>
         </div>
 
         <ul className="m-0 list-none divide-y divide-rule p-0">
           {MOCK_ROWS.map((row) => (
             <li key={row.id} className="flex items-center justify-between gap-3 py-2.5">
               <span className="min-w-0">
-                <span className="block font-mono text-xs text-muted">{row.id}</span>
-                <span className="block truncate text-xs font-semibold text-ink">{row.product}</span>
+                <span className="block font-mono text-xs text-muted"><bdi>{row.id}</bdi></span>
+                <span className="block truncate text-xs font-semibold text-ink">{t(`rows.${row.key}.product`)}</span>
               </span>
               <span
                 className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${row.cls}`}
               >
-                {row.decision}
+                {t(`rows.${row.key}.decision`)}
               </span>
             </li>
           ))}
         </ul>
       </div>
 
-      <figcaption className="sr-only">
-        Aperçu du tableau de bord Flowmerce avec des données d’illustration :
-        réclamations du mois, temps de décision moyen, fraudes bloquées et
-        dernières réclamations traitées.
-      </figcaption>
+      <figcaption className="sr-only">{t("caption")}</figcaption>
     </figure>
   );
 }
@@ -236,7 +155,8 @@ export const metadata: Metadata = pageMetadata({
 // `<` échappé : une chaîne du JSON ne peut pas fermer la balise <script>.
 const JSON_LD = JSON.stringify(homeJsonLd()).replace(/</g, "\\u003c");
 
-export default function HomePage() {
+export default async function HomePage() {
+  const t = await getTranslations("landing");
   return (
     <div className="site min-h-dvh">
       <script
@@ -252,22 +172,19 @@ export default function HomePage() {
           <div className="frame grid min-h-[calc(100dvh-var(--nav-height))] grid-cols-1 items-center gap-y-12 py-16 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-x-16 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:py-12">
             <div className="fm-enter">
               <h1>
-                L’IA recommande,
+                {t("hero.title1")}
                 <br />
-                Vous maîtrisez vos retours.
+                {t("hero.title2")}
               </h1>
               <p className="mt-6 max-w-[52ch] text-md text-ink-2 sm:text-lg sm:leading-relaxed">
-                Flowmerce analyse automatiquement chaque demande de retour avec
-                l’IA, en croisant votre politique, l’historique client et le
-                niveau de risque pour proposer la meilleure décision — vous restez
-                libre de choisir la décision finale à appliquer.
+                {t("hero.lead")}
               </p>
               <div className="mt-10 flex flex-col gap-3 sm:flex-row">
                 <Link href="/liste-attente" className={BTN_PRIMARY}>
-                  Rejoindre la liste d’attente
+                  {t("hero.joinWaitlist")}
                 </Link>
                 <a href="#etapes" className={BTN_QUIET}>
-                  Comment ça marche
+                  {t("hero.howItWorks")}
                 </a>
               </div>
             </div>
@@ -276,7 +193,7 @@ export default function HomePage() {
               {/* Cadre décalé : ancre la carte au lieu de la laisser flotter. */}
               <div
                 aria-hidden
-                className="absolute inset-0 translate-x-3 translate-y-3 rounded-card border border-accent/30 sm:translate-x-5 sm:translate-y-5"
+                className="absolute inset-0 translate-x-3 translate-y-3 rounded-card border border-accent/30 rtl:-translate-x-3 sm:translate-x-5 sm:translate-y-5 sm:rtl:-translate-x-5"
               />
               <div className="relative">
                 <DashboardPreview />
@@ -289,17 +206,17 @@ export default function HomePage() {
         <section id="etapes" className="py-(--section-gap)">
           <div className="frame">
             <div className="grid grid-cols-1 gap-y-6 lg:grid-cols-12 lg:items-end lg:gap-x-8">
-              <h2 className="lg:col-span-6">Opérationnel en 4 étapes</h2>
+              <h2 className="lg:col-span-6">{t("setup.title")}</h2>
               <p className="lead text-ink-2 lg:col-span-5 lg:col-start-8">
-                De l’inscription à la première décision automatique.
+                {t("setup.lead")}
               </p>
             </div>
 
             <ol className="steps mt-16 grid list-none grid-cols-1 gap-x-8 gap-y-12 p-0 sm:grid-cols-2 lg:grid-cols-4">
-              {SETUP_STEPS.map((s) => (
-                <li key={s.title} className="border-t border-ink pt-6">
-                  <h3>{s.title}</h3>
-                  <p className="mt-3 text-ink-2">{s.desc}</p>
+              {SETUP_STEPS.map((key) => (
+                <li key={key} className="border-t border-ink pt-6">
+                  <h3>{t(`setup.steps.${key}.title`)}</h3>
+                  <p className="mt-3 text-ink-2">{t(`setup.steps.${key}.desc`)}</p>
                 </li>
               ))}
             </ol>
@@ -310,20 +227,18 @@ export default function HomePage() {
         <section id="flux" className="bg-paper-2 py-(--section-gap-s)">
           <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-4 lg:sticky lg:top-32 lg:self-start">
-              <h2>De la demande à la décision</h2>
-              <p className="lead mt-6 text-ink-2">
-                Ce que Flowmerce fait avant votre validation.
-              </p>
+              <h2>{t("flow.title")}</h2>
+              <p className="lead mt-6 text-ink-2">{t("flow.lead")}</p>
             </div>
 
             <ol className="list-none m-0 p-0 border-t border-rule lg:col-span-8 lg:col-start-5">
-              {FLOW.map((item) => (
+              {FLOW.map((key) => (
                 <li
-                  key={item.title}
+                  key={key}
                   className="grid grid-cols-1 gap-y-2 border-b border-rule py-7 md:grid-cols-2 md:gap-x-8"
                 >
-                  <h3>{item.title}</h3>
-                  <p className="text-ink-2 md:pt-1">{item.desc}</p>
+                  <h3>{t(`flow.items.${key}.title`)}</h3>
+                  <p className="text-ink-2 md:pt-1">{t(`flow.items.${key}.desc`)}</p>
                 </li>
               ))}
             </ol>
@@ -334,18 +249,15 @@ export default function HomePage() {
         <section className="py-(--section-gap)">
           <div className="frame grid grid-cols-1 items-center gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-5">
-              <h2>Le colis refusé chez un marchand protège tous les autres</h2>
-              <p className="lead mt-6 text-ink-2">
-                Chaque boutique du réseau signale ses colis refusés via l’API.
-                Le score suit le client d’une boutique à l’autre.
-              </p>
+              <h2>{t("fraud.title")}</h2>
+              <p className="lead mt-6 text-ink-2">{t("fraud.lead")}</p>
             </div>
 
             <div className="rounded-block bg-paper-2 p-8 sm:p-10 lg:col-span-6 lg:col-start-7">
               <div className="flex items-start justify-between gap-6">
                 <div className="min-w-0">
-                  <p className="text-ink">Client vu par 3 boutiques du réseau</p>
-                  <p className="mt-1 text-sm text-muted">amine.k@…</p>
+                  <p className="text-ink">{t("fraud.seenBy")}</p>
+                  <p className="mt-1 text-sm text-muted"><bdi>amine.k@…</bdi></p>
                 </div>
                 <p className="shrink-0 text-display font-extrabold leading-none tracking-(--tracking-display) text-risk-high-2 num">
                   75
@@ -357,34 +269,33 @@ export default function HomePage() {
               <div
                 className="relative mt-8 h-2 rounded-full bg-paper-3"
                 role="img"
-                aria-label="Score de risque : 75 sur 100, au-delà du seuil d’alerte de 70"
+                aria-label={t("fraud.gaugeLabel")}
               >
-                <div className="h-full w-3/4 rounded-full bg-linear-to-r from-risk-low-2 via-risk-mid-2 to-risk-high-2" />
-                <span aria-hidden className="absolute -top-1 left-[40%] h-4 w-px bg-ink-2" />
-                <span aria-hidden className="absolute -top-1 left-[70%] h-4 w-px bg-ink-2" />
+                <div className="h-full w-3/4 rounded-full bg-linear-to-r from-risk-low-2 via-risk-mid-2 to-risk-high-2 rtl:bg-linear-to-l" />
+                <span aria-hidden className="absolute -top-1 start-[40%] h-4 w-px bg-ink-2" />
+                <span aria-hidden className="absolute -top-1 start-[70%] h-4 w-px bg-ink-2" />
               </div>
 
               <dl className="mt-4 grid grid-cols-3 gap-4 text-sm">
                 {FRAUD_BANDS.map((b) => (
-                  <div key={b.label}>
-                    <dt className={`font-semibold ${b.tone}`}>{b.label}</dt>
-                    <dd className="m-0 text-ink-2 num">{b.range}</dd>
+                  <div key={b.key}>
+                    <dt className={`font-semibold ${b.tone}`}>{t(`fraud.bands.${b.key}.label`)}</dt>
+                    <dd className="m-0 text-ink-2 num">{t(`fraud.bands.${b.key}.range`)}</dd>
                   </div>
                 ))}
               </dl>
 
               <dl className="mt-8 space-y-3 border-t border-rule pt-6">
                 {FRAUD_SIGNALS.map((s) => (
-                  <div key={s.label} className="flex items-center justify-between gap-4">
-                    <dt className="text-ink-2">{s.label}</dt>
+                  <div key={s.key} className="flex items-center justify-between gap-4">
+                    <dt className="text-ink-2">{t(`fraud.signals.${s.key}`)}</dt>
                     <dd className="m-0 shrink-0 font-semibold text-ink num">{s.value}</dd>
                   </div>
                 ))}
               </dl>
 
               <p className="mt-6 border-t border-rule pt-5 text-sm text-ink-2">
-                Seuil d’alerte au choix : 40 en mode flexible, 70 en équilibré
-                (par défaut), 85 en strict.
+                {t("fraud.thresholds")}
               </p>
             </div>
           </div>
@@ -394,11 +305,10 @@ export default function HomePage() {
         <section id="plateforme" className="py-(--section-gap-l)">
           <div className="frame grid grid-cols-1 gap-y-10 border-t border-rule pt-(--section-gap-s) lg:grid-cols-12 lg:gap-x-8">
             <h2 className="max-w-none text-display leading-none lg:col-span-10">
-              Votre politique fait loi.
+              {t("policy.title")}
             </h2>
             <p className="lead text-ink-2 lg:col-span-6 lg:col-start-7">
-              Conditions par produit, délai ou motif. Aucune décision ne sort du
-              cadre que vous avez écrit, y compris en automatique.
+              {t("policy.lead")}
             </p>
           </div>
         </section>
@@ -407,21 +317,17 @@ export default function HomePage() {
         <section className="pb-(--section-gap)">
           <div className="frame grid grid-cols-1 items-center gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:order-2 lg:col-span-4 lg:col-start-9">
-              <h2>Un seul endpoint. Toute la logique métier.</h2>
-              <p className="mt-6 text-ink-2">
-                Le formulaire de retour est généré à partir de votre politique
-                et embarqué dans votre boutique. Vous n’écrivez aucune règle :
-                vous relayez le JSON et vous obtenez la réponse.
-              </p>
+              <h2>{t("developers.title")}</h2>
+              <p className="mt-6 text-ink-2">{t("developers.text")}</p>
               <Link
                 href="/docs"
                 className={`mt-8 inline-flex text-md font-semibold text-accent underline decoration-1 underline-offset-4 hover:text-accent-hover rounded-control ${FOCUS}`}
               >
-                Lire la documentation
+                {t("developers.docs")}
               </Link>
             </div>
 
-            <div className="overflow-x-auto rounded-block bg-ink p-8 sm:p-12 lg:order-1 lg:col-span-7">
+            <div dir="ltr" className="overflow-x-auto rounded-block bg-ink p-8 sm:p-12 lg:order-1 lg:col-span-7">
               <pre className="m-0 font-mono text-sm leading-relaxed text-code sm:text-md">
                 <code>
                   <span className="font-semibold text-code-verb">POST</span>{" "}
@@ -456,19 +362,16 @@ export default function HomePage() {
         <section id="faq" className="bg-paper-2 py-(--section-gap-s)">
           <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-4">
-              <h2>Questions fréquentes</h2>
-              <p className="lead mt-6 text-ink-2">
-                Ce que les marchands demandent avant de brancher Flowmerce sur
-                leurs commandes.
-              </p>
+              <h2>{t("faq.title")}</h2>
+              <p className="lead mt-6 text-ink-2">{t("faq.lead")}</p>
 
               {/* Second canal : le formulaire d’inscription ne convient pas à
                   quelqu’un qui a encore une question. */}
-              <p className="mt-10 text-ink-2">Une question qui n’est pas ici ?</p>
+              <p className="mt-10 text-ink-2">{t("faq.notHere")}</p>
               <div className="mt-4 flex flex-wrap gap-3">
                 <Link href="/contact" className={BTN_QUIET}>
                   <Mail size={18} strokeWidth={STROKE} aria-hidden />
-                  Nous écrire
+                  {t("faq.write")}
                 </Link>
                 {whatsappUrl && (
                   <a
@@ -485,12 +388,12 @@ export default function HomePage() {
             </div>
 
             <div className="border-t border-rule lg:col-span-7 lg:col-start-6">
-              {FAQ.map((item) => (
-                <details key={item.q} className="group border-b border-rule">
+              {FAQ.map((key) => (
+                <details key={key} className="group border-b border-rule">
                   <summary
                     className={`flex cursor-pointer list-none items-start justify-between gap-6 py-7 text-title font-semibold leading-snug text-ink [&::-webkit-details-marker]:hidden rounded-control ${FOCUS}`}
                   >
-                    {item.q}
+                    {t(`faq.items.${key}.q`)}
                     <Plus
                       size={22}
                       strokeWidth={2}
@@ -498,7 +401,7 @@ export default function HomePage() {
                       className="mt-1 shrink-0 text-accent transition-transform duration-(--dur-short) group-open:rotate-45"
                     />
                   </summary>
-                  <p className="max-w-[65ch] pb-7 text-ink-2">{item.a}</p>
+                  <p className="max-w-[65ch] pb-7 text-ink-2">{t(`faq.items.${key}.a`)}</p>
                 </details>
               ))}
             </div>
@@ -509,30 +412,28 @@ export default function HomePage() {
         <section id="tarifs" className="bg-ink py-(--section-gap-s) text-paper">
           <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-6">
-              <h2 className="text-paper">Reprenez la main sur vos retours.</h2>
+              <h2 className="text-paper">{t("pricing.title")}</h2>
               <p className="mt-10 font-display text-display font-extrabold leading-none tracking-(--tracking-display) text-paper">
-                Gratuit
+                {t("pricing.free")}
               </p>
-              <p className="lead mt-4 text-on-ink">
-                0 DA par mois, sans carte bancaire et sans engagement.
-              </p>
+              <p className="lead mt-4 text-on-ink">{t("pricing.text")}</p>
               <div className="mt-10 flex flex-col gap-3 sm:flex-row">
                 <Link href="/liste-attente" className={BTN_PRIMARY}>
-                  Rejoindre la liste d’attente
+                  {t("hero.joinWaitlist")}
                 </Link>
                 <Link
                   href="/auth/login"
                   className={`inline-flex h-12 items-center justify-center whitespace-nowrap rounded-control border border-rule-on-ink px-6 text-md font-semibold text-paper transition-[border-color,transform] duration-(--dur-short) hover:border-on-ink active:translate-y-px ${FOCUS}`}
                 >
-                  Se connecter
+                  {t("pricing.login")}
                 </Link>
               </div>
             </div>
 
             <ul className="m-0 list-none border-t border-rule-on-ink p-0 lg:col-span-5 lg:col-start-8 lg:self-end">
-              {PRICING_INCLUDES.map((item) => (
+              {PRICING_INCLUDES.map((key) => (
                 <li
-                  key={item}
+                  key={key}
                   className="flex items-start gap-3 border-b border-rule-on-ink py-4 text-md text-paper"
                 >
                   <Check
@@ -541,7 +442,7 @@ export default function HomePage() {
                     aria-hidden
                     className="mt-1 shrink-0 text-code-string"
                   />
-                  <span>{item}</span>
+                  <span>{t(`pricing.includes.${key}`)}</span>
                 </li>
               ))}
             </ul>

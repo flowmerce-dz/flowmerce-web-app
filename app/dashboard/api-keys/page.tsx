@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { formatDate } from "@/i18n/format";
+import type { Locale } from "@/i18n/config";
 import { VendorAccessGuard } from "@/components/vendor/VendorAccessGuard";
 import {
   BTN_GHOST,
@@ -38,9 +41,10 @@ type ApiKey = {
   createdAt: string;
 };
 
-const fmtDate = (v: string) => new Date(v).toLocaleDateString("fr-FR");
-
 export default function ApiKeysPage() {
+  const t = useTranslations("apiKeys");
+  const locale = useLocale() as Locale;
+  const fmtDate = (v: string) => formatDate(v, locale);
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -56,14 +60,14 @@ export default function ApiKeysPage() {
     try {
       const res = await fetch("/api/api-keys");
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Chargement impossible");
+      if (!res.ok) throw new Error(data.error ?? t("loadFailed"));
       setKeys(data.keys || []);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "Chargement impossible");
+      setLoadError(e instanceof Error ? e.message : t("loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetchKeys();
@@ -77,7 +81,7 @@ export default function ApiKeysPage() {
     if (!name) return;
 
     if (keys.some((k) => k.name.toLowerCase() === name.toLowerCase())) {
-      setError("Une clé porte déjà ce nom.");
+      setError(t("duplicateName"));
       return;
     }
 
@@ -92,7 +96,7 @@ export default function ApiKeysPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Création impossible.");
+        setError(data.error || t("createFailed"));
         return;
       }
       const rawKey: string = data.key.key;
@@ -102,14 +106,14 @@ export default function ApiKeysPage() {
       setNewKeyName("");
       setShowForm(false);
     } catch {
-      setError("Impossible de contacter le serveur.");
+      setError(t("network"));
     } finally {
       setCreating(false);
     }
   };
 
   const revokeKey = async (id: string, name: string) => {
-    if (!confirm(`Révoquer la clé « ${name} » ? Toute intégration qui l’utilise cessera immédiatement de fonctionner.`))
+    if (!confirm(t("revokeConfirm", { name })))
       return;
     await fetch(`/api/api-keys/${id}`, { method: "DELETE" });
     setKeys((prev) => prev.filter((k) => k.id !== id));
@@ -126,10 +130,8 @@ export default function ApiKeysPage() {
       <VendorAccessGuard />
 
       <PageHeader
-        title="Clés API"
-        subtitle={`${keys.length} clé${keys.length !== 1 ? "s" : ""} active${
-          keys.length !== 1 ? "s" : ""
-        } sur ${MAX_KEYS}.`}
+        title={t("title")}
+        subtitle={t("subtitle", { count: keys.length, max: MAX_KEYS })}
         action={
           !showForm && (
             <button
@@ -139,11 +141,11 @@ export default function ApiKeysPage() {
                 setError("");
               }}
               disabled={atLimit}
-              title={atLimit ? `Maximum ${MAX_KEYS} clés actives` : undefined}
+              title={atLimit ? t("maxKeys", { max: MAX_KEYS }) : undefined}
               className={BTN_PRIMARY}
             >
               <Plus size={15} strokeWidth={2} aria-hidden />
-              Nouvelle clé
+              {t("newKey")}
             </button>
           )
         }
@@ -151,8 +153,8 @@ export default function ApiKeysPage() {
 
       <div className="space-y-5">
         {atLimit && !showForm && (
-          <Notice tone="warning" icon={AlertTriangle} title={`Limite de ${MAX_KEYS} clés atteinte`}>
-            Révoquez une clé existante pour pouvoir en créer une nouvelle.
+          <Notice tone="warning" icon={AlertTriangle} title={t("limitTitle", { max: MAX_KEYS })}>
+            {t("limitText")}
           </Notice>
         )}
 
@@ -166,20 +168,20 @@ export default function ApiKeysPage() {
                     setShowForm(false);
                     setError("");
                   }}
-                  aria-label="Fermer le formulaire"
+                  aria-label={t("closeForm")}
                   className={`rounded-control p-1 text-faint transition-colors hover:text-ink ${FOCUS}`}
                 >
                   <X size={16} aria-hidden />
                 </button>
               }
             >
-              Créer une clé
+              {t("createTitle")}
             </CardTitle>
 
             <form onSubmit={createKey} className="space-y-3">
               <div>
                 <label htmlFor="key-name" className="mb-2 block text-[13px] font-semibold text-ink">
-                  Nom de la clé
+                  {t("keyName")}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -194,11 +196,11 @@ export default function ApiKeysPage() {
                   />
                   <button type="submit" disabled={creating} className={`${BTN_PRIMARY} shrink-0`}>
                     {creating && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
-                    {creating ? "Création" : "Créer"}
+                    {creating ? t("creating") : t("create")}
                   </button>
                 </div>
                 <p id="key-name-hint" className="mt-1.5 text-[12px] text-faint">
-                  Un nom qui identifie l’environnement, par exemple « Production » ou « Préprod ».
+                  {t("keyNameHint")}
                 </p>
               </div>
 
@@ -218,9 +220,9 @@ export default function ApiKeysPage() {
             <Skeleton className="h-4 w-48" />
           </Card>
         ) : loadError ? (
-          <Notice tone="danger" icon={AlertTriangle} title="Chargement impossible" action={
+          <Notice tone="danger" icon={AlertTriangle} title={t("loadFailed")} action={
             <button type="button" onClick={fetchKeys} className={BTN_GHOST}>
-              Réessayer
+              {t("retry")}
             </button>
           }>
             {loadError}
@@ -229,12 +231,12 @@ export default function ApiKeysPage() {
           <Card padded={false}>
             <EmptyState
               icon={Key}
-              title="Aucune clé API"
-              hint="La clé relie vos commandes à Flowmerce. Créez-en une, puis transmettez-la à votre développeur."
+              title={t("empty")}
+              hint={t("emptyHint")}
               action={
                 <button type="button" onClick={() => setShowForm(true)} className={BTN_PRIMARY}>
                   <Plus size={15} strokeWidth={2} aria-hidden />
-                  Créer ma première clé
+                  {t("createFirst")}
                 </button>
               }
             />
@@ -248,10 +250,10 @@ export default function ApiKeysPage() {
                     <div className="min-w-0">
                       <p className="text-[14px] font-bold text-ink">{key.name}</p>
                       <p className="mt-0.5 text-[12px] text-body">
-                        Créée le {fmtDate(key.createdAt)}
+                        {t("createdOn", { date: fmtDate(key.createdAt) })}
                         {key.lastUsedAt
-                          ? `, utilisée le ${fmtDate(key.lastUsedAt)}`
-                          : ", jamais utilisée"}
+                          ? t("usedOn", { date: fmtDate(key.lastUsedAt) })
+                          : t("neverUsed")}
                       </p>
                     </div>
                     <button
@@ -260,12 +262,12 @@ export default function ApiKeysPage() {
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1 text-[12px] font-semibold text-error transition-colors hover:bg-error-soft ${FOCUS}`}
                     >
                       <Trash2 size={14} strokeWidth={1.75} aria-hidden />
-                      Révoquer
+                      {t("revoke")}
                     </button>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-control border border-line bg-page px-3 py-2 font-mono text-[12px] text-ink">
+                    <code dir="ltr" className="min-w-0 flex-1 truncate rounded-control border border-line bg-page px-3 py-2 font-mono text-[12px] text-ink">
                       {revealed[key.id] ?? key.key}
                     </code>
                     {revealed[key.id] && (
@@ -277,12 +279,12 @@ export default function ApiKeysPage() {
                         {copiedId === key.id ? (
                           <>
                             <Check size={14} className="text-success" aria-hidden />
-                            Copié
+                            {t("copied")}
                           </>
                         ) : (
                           <>
                             <Copy size={14} aria-hidden />
-                            Copier
+                            {t("copy")}
                           </>
                         )}
                       </button>
@@ -295,7 +297,7 @@ export default function ApiKeysPage() {
                       className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-warning"
                     >
                       <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden />
-                      Copiez cette clé maintenant : elle ne sera plus jamais affichée.
+                      {t("copyNow")}
                     </p>
                   )}
                 </li>
@@ -305,19 +307,18 @@ export default function ApiKeysPage() {
         )}
 
         <Card>
-          <CardTitle>Utilisation</CardTitle>
+          <CardTitle>{t("usage")}</CardTitle>
           <p className="mb-3 text-[13px] text-body">
-            Votre serveur ajoute la clé dans l’en-tête de chaque requête. Elle ne doit jamais
-            apparaître côté navigateur.
+            {t("usageText")}
           </p>
-          <code className="block overflow-x-auto rounded-control bg-ink px-4 py-3 font-mono text-[12px] text-code">
-            Authorization: Bearer flk_votre_cle_api
+          <code dir="ltr" className="block overflow-x-auto rounded-control bg-ink px-4 py-3 text-start font-mono text-[12px] text-code">
+            {t("usageExample")}
           </code>
           <Link
             href="/docs/developpeurs"
             className={`mt-3 inline-flex rounded-control text-[12px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
           >
-            Documentation technique
+            {t("docs")}
           </Link>
         </Card>
       </div>

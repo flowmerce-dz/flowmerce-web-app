@@ -3,6 +3,7 @@
 import { signIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AuthError } from "next-auth";
+import { getTranslations } from "next-intl/server";
 
 export async function loginAction(
   formData: FormData,
@@ -10,15 +11,17 @@ export async function loginAction(
   const email    = String(formData.get("email")    ?? "");
   const password = String(formData.get("password") ?? "");
 
+  const t = await getTranslations("auth.login.errors");
+
   if (!email || !password) {
-    return { error: "Email et mot de passe requis" };
+    return { error: t("required") };
   }
 
   try {
     await signIn("credentials", { email, password, redirect: false });
   } catch (error) {
     if (error instanceof AuthError) {
-      return { error: "Email ou mot de passe incorrect" };
+      return { error: t("invalid") };
     }
     throw error;
   }

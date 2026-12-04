@@ -1,0 +1,86 @@
+{
+  "title": "Return policy",
+  "subtitle": "The framework Flowmerce applies to every request. No decision, even automatic, will fall outside it.",
+  "loading": "Loading…",
+  "loadFailed": "Couldn’t load your return policy",
+  "saveFailed": "Something went wrong while saving",
+  "network": "Could not reach the server. Check your connection.",
+  "saved": "Saved",
+  "saving": "Saving",
+  "save": "Save",
+  "active": "Policy active",
+  "notConfigured": "Not configured",
+  "saveErrorTitle": "Couldn’t save",
+  "accepted": {
+    "title": "What you accept",
+    "description": "Choose the solutions you offer your customers when something goes wrong.",
+    "exchange": "Exchange",
+    "exchangeDesc": "Replacement with a new product",
+    "refund": "Refund",
+    "refundDesc": "Refund of the amount paid",
+    "repair": "Repair",
+    "repairDesc": "Repaired and sent back",
+    "required": "Select at least one option to save."
+  },
+  "delay": {
+    "title": "Return window",
+    "description": "How long do your customers have to submit a request after delivery?",
+    "label": "Number of days",
+    "unit": "days after delivery",
+    "range": "Between 1 and 90 days.",
+    "granted": "{count, plural, one {day granted} other {days granted}}"
+  },
+  "decisions": {
+    "title": "Who makes the decisions?",
+    "description": "Choose whether you review requests yourself or let them be processed automatically.",
+    "manual": "I review every request",
+    "manualDesc": "Every return is submitted to you before processing. Flowmerce suggests a decision: you accept, change or decline it.",
+    "auto": "Automatic decisions",
+    "autoDesc": "Flowmerce processes requests according to your rules, without you having to step in. Ideal for high volumes.",
+    "manualInfo": "In manual mode, you get a notification for every request. The final decision is always yours."
+  },
+  "recommended": "Recommended",
+  "fraud": {
+    "title": "Abuse protection",
+    "description": "How strictly do you want to filter unusual return requests?",
+    "levels": {
+      "STRICT": {
+        "label": "Strict",
+        "tagline": "Strongly reduces abuse",
+        "impact": "Better protection of your revenue",
+        "warning": "May block some legitimate customers"
+      },
+      "BALANCED": {
+        "label": "Balanced",
+        "tagline": "Good security / sales trade-off",
+        "impact": "Ideal for most stores"
+      },
+      "FLEXIBLE": {
+        "label": "Flexible",
+        "tagline": "Favors sales",
+        "impact": "Less friction, better conversion",
+        "warning": "Accepts more risk of abuse"
+      }
+    }
+  },
+  "threshold": {
+    "title": "Fraud detection threshold",
+    "description": "After how many returns from the same customer should the system flag suspected fraud?",
+    "label": "Number of returns that triggers the alert",
+    "unit": "returns per customer",
+    "hint": "Default: 4 returns. A customer reaching this threshold is automatically flagged as suspicious.",
+    "max": "{count, plural, one {return max} other {returns max}}"
+  },
+  "summary": {
+    "title": "Summary",
+    "accepted": "Accepted options",
+    "none": "None",
+    "delay": "Return window",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "processing": "Processing",
+    "automatic": "Automatic",
+    "manual": "Manual (you review)",
+    "protection": "Protection"
+  },
+  "listSeparator": ", "
+}

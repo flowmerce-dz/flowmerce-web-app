@@ -1,0 +1,53 @@
+{
+  "title": "Claims",
+  "filteredOn": "Filtered on: <b>{scope}</b>",
+  "subtitle": "Track and process customer requests, with automatic decisions and fraud detection.",
+  "allShops": "All stores",
+  "allSources": "All sources",
+  "pendingCount": "{count} pending",
+  "pendingRefunds": "{count, plural, one {# pending refund} other {# pending refunds}}",
+  "filterByKey": "Filter by API key",
+  "source": "Source",
+  "kpi": {
+    "total": "Total",
+    "pending": "Pending",
+    "actionRequired": "Action required",
+    "autoDecisions": "Auto decisions",
+    "shareOfTotal": "{value}% of total",
+    "highRisk": "High risk",
+    "checkRequired": "Review required"
+  },
+  "filterAll": "All",
+  "empty": "No claims",
+  "emptyHint": "Customer requests will appear here once received.",
+  "caption": "Claims received, {count} total, page {page}",
+  "columns": {
+    "vendor": "Seller",
+    "customer": "Customer and order",
+    "product": "Product",
+    "recommendation": "Recommendation",
+    "risk": "Risk",
+    "status": "Status",
+    "date": "Date",
+    "action": "Action"
+  },
+  "portal": "Portal",
+  "modified": "Modified",
+  "automatic": "Automatic",
+  "confidence": "({value}%)",
+  "refundPossible": "Refund possible",
+  "notAnalyzed": "Not analyzed",
+  "checkAdvised": "Review advised",
+  "detailAria": "Claim details for {name}",
+  "detail": "Details",
+  "paginationLabel": "{count, plural, one {claim} other {claims}}",
+  "autoPaused": "Automatic decisions temporarily disabled",
+  "productUnknown": "Not specified",
+  "vendorUnknown": "Unknown",
+  "statusBadge": {
+    "PENDING": "Pending",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "IN_PROGRESS": "In progress"
+  }
+}

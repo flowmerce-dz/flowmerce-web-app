@@ -1,0 +1,42 @@
+{
+  "title": "Produits les plus retournés",
+  "subtitle": "Les produits que vos clients retournent le plus, et pour quels motifs.",
+  "empty": "Aucun retour à analyser pour le moment",
+  "emptyHint": "Les statistiques apparaîtront dès que vos clients auront soumis leurs premières demandes de retour.",
+  "stats": {
+    "returns": "Retours",
+    "customers": "Clients concernés",
+    "products": "Produits retournés",
+    "withoutProduct": "{count, plural, one {# retour sans nom de produit} other {# retours sans nom de produit}}"
+  },
+  "identified": "{count, plural, one {# retour avec un produit identifié} other {# retours avec un produit identifié}}",
+  "breakdown": "Répartition des retours par produit",
+  "otherProducts": "Autres produits ({count})",
+  "allProducts": "Tous les produits retournés",
+  "clickHint": "Cliquez sur un produit pour afficher son détail.",
+  "footnote": "Flowmerce ne connaît pas vos ventes : les pourcentages sont calculés parmi les retours, et non sur les commandes livrées.",
+  "percent": "{value} %",
+  "donutAria": "Répartition des retours par produit : {parts}",
+  "returnsCount": "{count, plural, one {# retour} other {# retours}}",
+  "returnsWord": "{count, plural, one {retour} other {retours}}",
+  "caption": "Produits retournés, du plus retourné au moins retourné, {count} au total, page {page}",
+  "columns": {
+    "rank": "Rang",
+    "product": "Produit",
+    "returns": "Retours",
+    "share": "Part des retours",
+    "customers": "Clients",
+    "topReason": "Motif principal",
+    "last": "Dernier retour",
+    "detail": "Détail"
+  },
+  "notProvided": "Non renseigné",
+  "paginationLabel": "{count, plural, one {produit} other {produits}}",
+  "reasonsBreakdown": "Répartition des motifs",
+  "noReason": "Aucun motif renseigné.",
+  "reasonAria": "{reason} : {count, plural, one {# retour} other {# retours}}, {share} des retours du produit",
+  "unknownReason": "Motif non renseigné",
+  "monthly": "Retours par mois",
+  "monthAria": "{month} : {count}",
+  "monthTitle": "{month} : {count, plural, one {# retour} other {# retours}}"
+}

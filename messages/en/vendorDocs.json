@@ -1,0 +1,48 @@
+{
+  "types": {
+    "ID_CARD": "National ID card or passport",
+    "BUSINESS_REGISTRATION": "Business registration",
+    "ADDRESS_PROOF": "Proof of address",
+    "TAX_CERTIFICATE": "Tax identification number (NIF)",
+    "OTHER": "Other document"
+  },
+  "hints": {
+    "ID_CARD": "Front and back required",
+    "BUSINESS_REGISTRATION": "Original extract or certified copy",
+    "ADDRESS_PROOF": "Certificate of residence or water / gas / electricity bill (< 3 months)",
+    "TAX_CERTIFICATE": "Certificate issued by the tax authority"
+  },
+  "title": "Required documents",
+  "formats": "Accepted formats: PDF, JPG, PNG, {max} MB at most. Images are compressed automatically.",
+  "progress": "Progress",
+  "progressCount": "{done} / {total} documents",
+  "allSubmitted": "All documents have been submitted. Our team will review them as soon as possible.",
+  "submitted": "Submitted",
+  "waiting": "Pending",
+  "ready": "Ready to send",
+  "compressing": "Compressing…",
+  "sending": "Sending…",
+  "error": "Error",
+  "compressed": "compressed",
+  "optimizing": "Optimizing image…",
+  "uploading": "Uploading to server…",
+  "processing": "Processing…",
+  "view": "View document",
+  "confirm": "Confirm upload",
+  "cancel": "Cancel",
+  "uploadingLong": "Uploading…",
+  "replace": "Replace",
+  "choose": "Choose a file",
+  "change": "Change",
+  "errors": {
+    "unsupported": "Unsupported format. Use PDF, JPG or PNG.",
+    "imageFailed": "Couldn’t process the image. Try again.",
+    "invalidResponse": "Invalid server response.",
+    "uploadFailed": "Upload failed.",
+    "network": "Network error. Try again.",
+    "tooLarge": "PDF file too large (max {max} MB)."
+  },
+  "sizeKb": "{value} KB",
+  "sizeMb": "{value} MB",
+  "noDocs": "No specific document was requested. Contact support for more information."
+}

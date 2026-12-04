@@ -1,0 +1,42 @@
+{
+  "title": "Most returned products",
+  "subtitle": "The products your customers return most, and why.",
+  "empty": "No returns to analyze yet",
+  "emptyHint": "Statistics will appear once your customers submit their first return requests.",
+  "stats": {
+    "returns": "Returns",
+    "customers": "Customers involved",
+    "products": "Returned products",
+    "withoutProduct": "{count, plural, one {# return without a product name} other {# returns without a product name}}"
+  },
+  "identified": "{count, plural, one {# return with an identified product} other {# returns with an identified product}}",
+  "breakdown": "Returns by product",
+  "otherProducts": "Other products ({count})",
+  "allProducts": "All returned products",
+  "clickHint": "Click a product to see its details.",
+  "footnote": "Flowmerce doesn’t know your sales: percentages are computed among returns, not delivered orders.",
+  "percent": "{value}%",
+  "donutAria": "Returns by product: {parts}",
+  "returnsCount": "{count, plural, one {# return} other {# returns}}",
+  "returnsWord": "{count, plural, one {return} other {returns}}",
+  "caption": "Returned products, from most to least returned, {count} total, page {page}",
+  "columns": {
+    "rank": "Rank",
+    "product": "Product",
+    "returns": "Returns",
+    "share": "Share of returns",
+    "customers": "Customers",
+    "topReason": "Main reason",
+    "last": "Latest return",
+    "detail": "Details"
+  },
+  "notProvided": "Not provided",
+  "paginationLabel": "{count, plural, one {product} other {products}}",
+  "reasonsBreakdown": "Reasons breakdown",
+  "noReason": "No reason provided.",
+  "reasonAria": "{reason}: {count, plural, one {# return} other {# returns}}, {share} of this product’s returns",
+  "unknownReason": "Reason not provided",
+  "monthly": "Returns per month",
+  "monthAria": "{month}: {count}",
+  "monthTitle": "{month}: {count, plural, one {# return} other {# returns}}"
+}

@@ -1,0 +1,53 @@
+{
+  "title": "الشكاوى",
+  "filteredOn": "مُصفّاة حسب: <b>{scope}</b>",
+  "subtitle": "تابع طلبات العملاء وعالجها، مع قرارات تلقائية وكشف للاحتيال.",
+  "allShops": "كل المتاجر",
+  "allSources": "كل المصادر",
+  "pendingCount": "{count} قيد الانتظار",
+  "pendingRefunds": "{count, plural, zero {لا استردادات قيد الانتظار} one {استرداد واحد قيد الانتظار} two {استردادان قيد الانتظار} few {# استردادات قيد الانتظار} many {# استردادًا قيد الانتظار} other {# استرداد قيد الانتظار}}",
+  "filterByKey": "التصفية حسب مفتاح API",
+  "source": "المصدر",
+  "kpi": {
+    "total": "المجموع",
+    "pending": "قيد الانتظار",
+    "actionRequired": "إجراء مطلوب",
+    "autoDecisions": "قرارات تلقائية",
+    "shareOfTotal": "{value}% من المجموع",
+    "highRisk": "خطر مرتفع",
+    "checkRequired": "تحقق مطلوب"
+  },
+  "filterAll": "الكل",
+  "empty": "لا توجد شكاوى",
+  "emptyHint": "ستظهر طلبات العملاء هنا فور استلامها.",
+  "caption": "الشكاوى المستلمة، {count} إجمالًا، الصفحة {page}",
+  "columns": {
+    "vendor": "البائع",
+    "customer": "العميل والطلبية",
+    "product": "المنتج",
+    "recommendation": "الاقتراح",
+    "risk": "الخطر",
+    "status": "الحالة",
+    "date": "التاريخ",
+    "action": "إجراء"
+  },
+  "portal": "البوابة",
+  "modified": "معدّلة",
+  "automatic": "تلقائية",
+  "confidence": "({value}%)",
+  "refundPossible": "الاسترداد ممكن",
+  "notAnalyzed": "لم تُحلَّل",
+  "checkAdvised": "يُنصح بالتحقق",
+  "detailAria": "تفاصيل شكوى {name}",
+  "detail": "التفاصيل",
+  "paginationLabel": "{count, plural, zero {شكوى} one {شكوى} two {شكويين} few {شكاوى} many {شكوى} other {شكوى}}",
+  "autoPaused": "القرار التلقائي معطّل مؤقتًا",
+  "productUnknown": "غير محدد",
+  "vendorUnknown": "غير معروف",
+  "statusBadge": {
+    "PENDING": "قيد الانتظار",
+    "APPROVED": "مقبولة",
+    "REJECTED": "مرفوضة",
+    "IN_PROGRESS": "قيد المعالجة"
+  }
+}

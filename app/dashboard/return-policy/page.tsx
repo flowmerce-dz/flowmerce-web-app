@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { VendorAccessGuard } from "@/components/vendor/VendorAccessGuard";
 import { BTN_PRIMARY, Notice, PageHeader } from "@/components/dashboard/ui";
 import {
@@ -33,40 +34,24 @@ type Policy = {
 
 type FraudLevel = "STRICT" | "BALANCED" | "FLEXIBLE";
 
+// Libellés : `returnPolicy.fraud.levels.<id>` (label, tagline, impact ; warning
+// sauf pour BALANCED).
 const FRAUD_LEVELS: {
   id: FraudLevel;
-  label: string;
-  tagline: string;
-  impact: string;
-  warning?: string;
   threshold: number;
-  badge?: string;
+  recommended?: boolean;
 }[] = [
-  {
-    id: "STRICT",
-    label: "Strict",
-    tagline: "Réduit fortement les abus",
-    impact: "Meilleure protection de vos revenus",
-    warning: "Peut bloquer certains clients légitimes",
-    threshold: 85,
-  },
-  {
-    id: "BALANCED",
-    label: "Équilibré",
-    tagline: "Bon compromis sécurité / ventes",
-    impact: "Idéal pour la grande majorité des boutiques",
-    threshold: 70,
-    badge: "Recommandé",
-  },
-  {
-    id: "FLEXIBLE",
-    label: "Flexible",
-    tagline: "Favorise les ventes",
-    impact: "Moins de friction, meilleure conversion",
-    warning: "Accepte davantage de risques d'abus",
-    threshold: 40,
-  },
+  { id: "STRICT",   threshold: 85 },
+  { id: "BALANCED", threshold: 70, recommended: true },
+  { id: "FLEXIBLE", threshold: 40 },
 ];
+
+// Libellés : `returnPolicy.accepted.<key>` et `<key>Desc`.
+const ACCEPTED_TYPES = [
+  { value: "EXCHANGE", key: "exchange", Icon: RefreshCw },
+  { value: "REFUND",   key: "refund",   Icon: CreditCard },
+  { value: "REPAIR",   key: "repair",   Icon: Wrench },
+] as const;
 
 function thresholdToLevel(t: number): FraudLevel {
   if (t >= 80) return "STRICT";
@@ -122,6 +107,7 @@ function SectionCard({
 
 // ─── Page principale ──────────────────────────────────────────
 export default function ReturnPolicyPage() {
+  const t = useTranslations("returnPolicy");
   const { data: session } = useSession();
   const router = useRouter();
   const [policy, setPolicy]                         = useState<Policy>(defaultPolicy);
@@ -149,9 +135,9 @@ export default function ReturnPolicyPage() {
           }));
         }
       })
-      .catch(() => setError("Impossible de charger votre politique de retour"))
+      .catch(() => setError(t("loadFailed")))
       .finally(() => setLoading(false));
-  }, []);
+  }, [t]);
 
   const sessionReady = session !== undefined;
   const [vendorCheck, setVendorCheck] = useState<"loading" | "ok" | "redirect">("loading");
@@ -173,7 +159,7 @@ export default function ReturnPolicyPage() {
   if (!sessionReady || loading || vendorCheck === "loading") {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <p className="text-sm text-faint">Chargement…</p>
+        <p className="text-sm text-faint">{t("loading")}</p>
       </div>
     );
   }
@@ -184,7 +170,7 @@ export default function ReturnPolicyPage() {
     setPolicy((p) => ({ ...p, [key]: value }));
 
   const currentFraudLevel = thresholdToLevel(policy.fraudScoreThreshold);
-  const fraudLevelLabel   = FRAUD_LEVELS.find((f) => f.id === currentFraudLevel)?.label ?? "Équilibré";
+  const fraudLevelLabel   = t(`fraud.levels.${currentFraudLevel}.label`);
 
   const handleSubmit = async () => {
     setSaving(true);
@@ -198,14 +184,14 @@ export default function ReturnPolicyPage() {
       });
       if (!res.ok) {
         const data = await res.json();
-        setError(data.error || "Une erreur est survenue lors de la sauvegarde");
+        setError(data.error || t("saveFailed"));
         return;
       }
       setSuccess(true);
       setIsPolicyConfigured(true);
       setTimeout(() => setSuccess(false), 5000);
     } catch {
-      setError("Impossible de contacter le serveur. Vérifiez votre connexion.");
+      setError(t("network"));
     } finally {
       setSaving(false);
     }
@@ -214,29 +200,29 @@ export default function ReturnPolicyPage() {
   const summaryRows = [
     {
       Icon: RefreshCw,
-      label: "Options acceptées",
+      label: t("summary.accepted"),
       value:
         policy.acceptedTypes.length > 0
           ? policy.acceptedTypes
-              .map((t) =>
-                t === "EXCHANGE" ? "Échange" : t === "REFUND" ? "Remboursement" : "Réparation"
+              .map((type) =>
+                t(`accepted.${type === "EXCHANGE" ? "exchange" : type === "REFUND" ? "refund" : "repair"}`)
               )
-              .join(", ")
-          : "Aucune",
+              .join(t("listSeparator"))
+          : t("summary.none"),
     },
     {
       Icon: Clock,
-      label: "Délai de retour",
-      value: `${policy.maxClaimDays} jour${policy.maxClaimDays > 1 ? "s" : ""}`,
+      label: t("summary.delay"),
+      value: t("summary.days", { count: policy.maxClaimDays }),
     },
     {
       Icon: Users,
-      label: "Traitement",
-      value: policy.validationMode === "AI_AUTO" ? "Automatique" : "Manuel (vous validez)",
+      label: t("summary.processing"),
+      value: policy.validationMode === "AI_AUTO" ? t("summary.automatic") : t("summary.manual"),
     },
     {
       Icon: ShieldCheck,
-      label: "Protection",
+      label: t("summary.protection"),
       value: fraudLevelLabel,
     },
   ];
@@ -249,8 +235,8 @@ export default function ReturnPolicyPage() {
       <div className="px-4 pt-4 sm:px-8 sm:pt-8">
         <div className="max-w-5xl">
           <PageHeader
-            title="Politique de retour"
-            subtitle="Le cadre que Flowmerce applique à chaque demande. Aucune décision, même automatique, n’en sortira."
+            title={t("title")}
+            subtitle={t("subtitle")}
             action={
               <div className="flex items-center gap-3">
                 {success && (
@@ -259,7 +245,7 @@ export default function ReturnPolicyPage() {
                     className="flex items-center gap-1.5 text-[13px] font-semibold text-success"
                   >
                     <CheckCircle2 size={14} aria-hidden />
-                    <span className="hidden sm:inline">Enregistrée</span>
+                    <span className="hidden sm:inline">{t("saved")}</span>
                   </span>
                 )}
                 <button
@@ -269,7 +255,7 @@ export default function ReturnPolicyPage() {
                   className={BTN_PRIMARY}
                 >
                   {saving && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
-                  {saving ? "Enregistrement" : "Enregistrer"}
+                  {saving ? t("saving") : t("save")}
                 </button>
               </div>
             }
@@ -280,7 +266,7 @@ export default function ReturnPolicyPage() {
               isPolicyConfigured ? "bg-success-soft text-success" : "bg-page text-body"
             }`}
           >
-            {isPolicyConfigured ? "Politique active" : "Non configurée"}
+            {isPolicyConfigured ? t("active") : t("notConfigured")}
           </span>
         </div>
       </div>
@@ -289,7 +275,7 @@ export default function ReturnPolicyPage() {
       {error && (
         <div className="px-4 pt-4 sm:px-8">
           <div className="max-w-5xl">
-            <Notice tone="danger" icon={AlertCircle} title="Enregistrement impossible">
+            <Notice tone="danger" icon={AlertCircle} title={t("saveErrorTitle")}>
               {error}
             </Notice>
           </div>
@@ -305,31 +291,14 @@ export default function ReturnPolicyPage() {
 
           {/* 1 — Ce que vous acceptez */}
           <SectionCard
-            title="Ce que vous acceptez"
-            description="Choisissez les solutions que vous proposez à vos clients en cas de problème."
+            title={t("accepted.title")}
+            description={t("accepted.description")}
             icon={RefreshCw}
           >
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                {
-                  value: "EXCHANGE",
-                  Icon: RefreshCw,
-                  label: "Échange",
-                  desc: "Remplacement par un nouveau produit",
-                },
-                {
-                  value: "REFUND",
-                  Icon: CreditCard,
-                  label: "Remboursement",
-                  desc: "Remboursement du montant payé",
-                },
-                {
-                  value: "REPAIR",
-                  Icon: Wrench,
-                  label: "Réparation",
-                  desc: "Remise en état et renvoi",
-                },
-              ].map(({ value, Icon, label, desc }) => {
+              {ACCEPTED_TYPES.map(({ value, key, Icon }) => {
+                const label = t(`accepted.${key}`);
+                const desc  = t(`accepted.${key}Desc`);
                 const active = policy.acceptedTypes.includes(value);
                 return (
                   <button
@@ -339,11 +308,11 @@ export default function ReturnPolicyPage() {
                       set(
                         "acceptedTypes",
                         active
-                          ? policy.acceptedTypes.filter((t) => t !== value)
+                          ? policy.acceptedTypes.filter((type) => type !== value)
                           : [...policy.acceptedTypes, value]
                       )
                     }
-                    className={`p-4 rounded-control border text-left transition-colors ${
+                    className={`p-4 rounded-control border text-start transition-colors ${
                       active
                         ? "border-brand bg-brand-soft"
                         : "border-line bg-surface hover:border-line"
@@ -364,21 +333,21 @@ export default function ReturnPolicyPage() {
             {policy.acceptedTypes.length === 0 && (
               <p className="text-xs text-error mt-3 flex items-center gap-1.5">
                 <AlertCircle size={12} />
-                Sélectionnez au moins une option pour pouvoir enregistrer.
+                {t("accepted.required")}
               </p>
             )}
           </SectionCard>
 
           {/* 2 — Délai de retour */}
           <SectionCard
-            title="Délai de retour"
-            description="Combien de temps vos clients ont-ils pour déposer une demande après réception ?"
+            title={t("delay.title")}
+            description={t("delay.description")}
             icon={Clock}
           >
             <div className="flex flex-wrap items-end gap-4">
               <div className="flex-1 min-w-48">
                 <label className="block text-sm font-medium text-ink mb-1.5">
-                  Nombre de jours
+                  {t("delay.label")}
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   <input
@@ -392,16 +361,16 @@ export default function ReturnPolicyPage() {
                     }}
                     className="w-24 px-3 py-2 text-sm font-semibold text-ink border border-line rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:border-brand tabular-nums"
                   />
-                  <span className="text-sm text-body">jours après réception</span>
+                  <span className="text-sm text-body">{t("delay.unit")}</span>
                 </div>
-                <p className="text-xs text-faint mt-2">Entre 1 et 90 jours.</p>
+                <p className="text-xs text-faint mt-2">{t("delay.range")}</p>
               </div>
               <div className="shrink-0 px-4 py-3 bg-brand-soft border border-brand/30 rounded-control text-center min-w-28">
                 <p className="text-2xl font-bold text-brand-ink tabular-nums leading-none">
                   {policy.maxClaimDays}
                 </p>
                 <p className="text-xs text-brand-ink mt-1">
-                  jour{policy.maxClaimDays > 1 ? "s" : ""} accordé{policy.maxClaimDays > 1 ? "s" : ""}
+                  {t("delay.granted", { count: policy.maxClaimDays })}
                 </p>
               </div>
             </div>
@@ -409,8 +378,8 @@ export default function ReturnPolicyPage() {
 
           {/* 3 — Qui prend les décisions */}
           <SectionCard
-            title="Qui prend les décisions ?"
-            description="Choisissez si vous souhaitez valider les demandes vous-même ou les laisser traiter automatiquement."
+            title={t("decisions.title")}
+            description={t("decisions.description")}
             icon={Users}
           >
             <div className="space-y-2">
@@ -418,16 +387,16 @@ export default function ReturnPolicyPage() {
                 {
                   mode: "MANUAL" as const,
                   Icon: Users,
-                  label: "Je valide chaque demande",
-                  desc: "Chaque retour vous est soumis avant traitement. Flowmerce vous propose une décision : vous l'acceptez, la modifiez ou la refusez.",
+                  label: t("decisions.manual"),
+                  desc: t("decisions.manualDesc"),
                   badge: undefined as string | undefined,
                 },
                 {
                   mode: "AI_AUTO" as const,
                   Icon: Cpu,
-                  label: "Décisions automatiques",
-                  desc: "Flowmerce traite les demandes selon vos règles, sans que vous ayez à intervenir. Idéal si vous gérez un volume important.",
-                  badge: "Recommandé" as string | undefined,
+                  label: t("decisions.auto"),
+                  desc: t("decisions.autoDesc"),
+                  badge: t("recommended") as string | undefined,
                 },
               ]).map(({ mode, Icon, label, desc, badge }) => (
                 <label
@@ -476,7 +445,7 @@ export default function ReturnPolicyPage() {
               <div className="mt-3 flex items-start gap-2 px-3 py-2.5 bg-brand-soft border border-brand/25 rounded-control">
                 <Info size={12} className="text-brand shrink-0 mt-0.5" />
                 <p className="text-xs text-brand-ink">
-                  En mode manuel, vous recevez une notification à chaque demande. La décision finale vous appartient toujours.
+                  {t("decisions.manualInfo")}
                 </p>
               </div>
             )}
@@ -484,8 +453,8 @@ export default function ReturnPolicyPage() {
 
           {/* 4 — Protection contre les abus */}
           <SectionCard
-            title="Protection contre les abus"
-            description="À quel point souhaitez-vous filtrer les demandes de retour inhabituelles ?"
+            title={t("fraud.title")}
+            description={t("fraud.description")}
             icon={ShieldCheck}
           >
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -496,32 +465,32 @@ export default function ReturnPolicyPage() {
                     key={level.id}
                     type="button"
                     onClick={() => set("fraudScoreThreshold", level.threshold)}
-                    className={`p-4 rounded-control border text-left transition-colors relative ${
+                    className={`p-4 rounded-control border text-start transition-colors relative ${
                       active
                         ? "border-brand bg-brand-soft"
                         : "border-line bg-surface hover:border-line"
                     } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
                   >
-                    {level.badge ? (
-                      <span className="absolute top-2 right-2 text-[10px] font-semibold bg-brand text-on-brand px-1.5 py-0.5 rounded">
-                        {level.badge}
+                    {level.recommended ? (
+                      <span className="absolute top-2 end-2 text-[10px] font-semibold bg-brand text-on-brand px-1.5 py-0.5 rounded">
+                        {t("recommended")}
                       </span>
                     ) : active ? (
-                      <Check size={11} strokeWidth={3} className="absolute top-2 right-2 text-brand-ink" />
+                      <Check size={11} strokeWidth={3} className="absolute top-2 end-2 text-brand-ink" />
                     ) : null}
                     <p className={`text-xs font-semibold mb-1 ${active ? "text-brand-ink" : "text-ink"}`}>
-                      {level.label}
+                      {t(`fraud.levels.${level.id}.label`)}
                     </p>
-                    <p className="text-xs text-body leading-relaxed">{level.tagline}</p>
+                    <p className="text-xs text-body leading-relaxed">{t(`fraud.levels.${level.id}.tagline`)}</p>
                     <div className="mt-3 space-y-1">
                       <p className="text-xs text-success flex items-start gap-1">
                         <Check size={10} strokeWidth={3} className="shrink-0 mt-0.5" />
-                        {level.impact}
+                        {t(`fraud.levels.${level.id}.impact`)}
                       </p>
-                      {level.warning && (
+                      {level.id !== "BALANCED" && (
                         <p className="text-xs text-warning flex items-start gap-1">
                           <AlertTriangle size={10} className="shrink-0 mt-0.5" />
-                          {level.warning}
+                          {t(`fraud.levels.${level.id}.warning`)}
                         </p>
                       )}
                     </div>
@@ -533,14 +502,14 @@ export default function ReturnPolicyPage() {
 
           {/* 5 — Seuil de retours suspects */}
           <SectionCard
-            title="Seuil de détection de fraude"
-            description="Après combien de retours d'un même client le système doit-il signaler une suspicion de fraude ?"
+            title={t("threshold.title")}
+            description={t("threshold.description")}
             icon={ShieldCheck}
           >
             <div className="flex flex-wrap items-end gap-4">
               <div className="flex-1 min-w-48">
                 <label className="block text-sm font-medium text-ink mb-1.5">
-                  Nombre de retours déclenchant l’alerte
+                  {t("threshold.label")}
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   <input
@@ -554,17 +523,17 @@ export default function ReturnPolicyPage() {
                     }}
                     className="w-24 px-3 py-2 text-sm font-semibold text-ink border border-line rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:border-brand tabular-nums"
                   />
-                  <span className="text-sm text-body">retours par client</span>
+                  <span className="text-sm text-body">{t("threshold.unit")}</span>
                 </div>
                 <p className="text-xs text-faint mt-2">
-                  Par défaut : 4 retours. Un client atteignant ce seuil sera automatiquement marqué comme suspect.
+                  {t("threshold.hint")}
                 </p>
               </div>
               <div className="shrink-0 px-4 py-3 bg-error-soft border border-error-line rounded-control text-center min-w-28">
                 <p className="text-2xl font-bold text-error tabular-nums leading-none">
                   {policy.fraudReturnThreshold}
                 </p>
-                <p className="text-xs text-error mt-1">retour{policy.fraudReturnThreshold > 1 ? "s" : ""} max</p>
+                <p className="text-xs text-error mt-1">{t("threshold.max", { count: policy.fraudReturnThreshold })}</p>
               </div>
             </div>
           </SectionCard>
@@ -578,7 +547,7 @@ export default function ReturnPolicyPage() {
             <div className="overflow-hidden rounded-card border border-line bg-surface">
               <div className="border-b border-line px-4 py-3">
                 <p className="text-[13px] font-semibold text-ink">
-                  Récapitulatif
+                  {t("summary.title")}
                 </p>
               </div>
               <div className="divide-y divide-line">
@@ -603,7 +572,7 @@ export default function ReturnPolicyPage() {
               className={`${BTN_PRIMARY} w-full`}
             >
               {saving && <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden />}
-              {saving ? "Enregistrement" : "Enregistrer"}
+              {saving ? t("saving") : t("save")}
             </button>
 
           </div>

@@ -11,6 +11,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { checkInvitation } from "@/lib/services/invitation";
 import { InviteForm } from "./InviteForm";
+import { getTranslations } from "next-intl/server";
 
 export const metadata: Metadata = {
   title: "Activer votre compte",
@@ -18,14 +19,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function InviteAside() {
+async function InviteAside() {
+  const t = await getTranslations("auth.invite");
   return (
     <div>
-      <p className={AUTH_ASIDE_TITLE}>Bienvenue sur Flowmerce</p>
-      <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>
-        Votre compte marchand a été créé par notre équipe. Il ne reste qu’à choisir votre mot de
-        passe.
-      </p>
+      <p className={AUTH_ASIDE_TITLE}>{t("asideTitle")}</p>
+      <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>{t("asideText")}</p>
     </div>
   );
 }
@@ -33,6 +32,7 @@ function InviteAside() {
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const check = await checkInvitation(token);
+  const t = await getTranslations("auth.invite");
 
   const user = check.ok
     ? await prisma.user.findUnique({ where: { id: check.userId }, select: { email: true } })
@@ -40,9 +40,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   const footer = (
     <>
-      Déjà activé ?{" "}
+      {t("alreadyActivated")}{" "}
       <Link href="/auth/login" className={AUTH_LINK}>
-        Se connecter
+        {t("signIn")}
       </Link>
     </>
   );
@@ -51,18 +51,15 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     const expired = !check.ok && check.reason === "EXPIRED";
     return (
       <AuthShell
-        title={expired ? "Lien expiré" : "Lien invalide"}
-        subtitle="Impossible d’activer le compte avec ce lien."
+        title={expired ? t("expiredTitle") : t("invalidTitle")}
+        subtitle={t("invalidSubtitle")}
         aside={<InviteAside />}
         footer={footer}
       >
         <p role="alert" className={AUTH_NOTICE_ERROR}>
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
           <span>
-            {expired
-              ? "Ce lien d’invitation a expiré : il était valable 48 heures."
-              : "Ce lien d’invitation n’est pas valide ou a déjà été utilisé."}{" "}
-            Contactez-nous pour recevoir une nouvelle invitation.
+            {expired ? t("expiredText") : t("invalidText")} {t("contactUs")}
           </span>
         </p>
       </AuthShell>
@@ -71,8 +68,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   return (
     <AuthShell
-      title="Définissez votre mot de passe"
-      subtitle={`Compte : ${user.email}`}
+      title={t("title")}
+      subtitle={t("account", { email: user.email })}
       aside={<InviteAside />}
       footer={footer}
     >

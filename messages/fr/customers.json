@@ -1,0 +1,85 @@
+{
+  "title": "Clients",
+  "subtitle": "Tous les clients qui ont fait un retour chez vous, leur historique et leur niveau de risque.",
+  "empty": "Aucun client pour le moment",
+  "emptyHint": "Vos clients apparaîtront ici dès leur première demande de retour.",
+  "stats": {
+    "customers": "Clients",
+    "repeat": "Clients récurrents",
+    "repeatHint": "{value} % ont fait 2 retours ou plus",
+    "alert": "En alerte",
+    "alertHint": "Score de fraude au-dessus de 70",
+    "open": "Retours en cours"
+  },
+  "search": "Rechercher un client",
+  "searchPlaceholder": "Nom, e-mail ou téléphone",
+  "period": "Période",
+  "periods": {
+    "all": "Toute période",
+    "30": "30 derniers jours",
+    "90": "90 derniers jours",
+    "365": "12 derniers mois"
+  },
+  "risk": "Risque",
+  "risks": {
+    "all": "Tous les risques",
+    "low": "Faible",
+    "watch": "À surveiller",
+    "alert": "Alerte"
+  },
+  "returnsCount": "Nombre de retours",
+  "returnsCounts": {
+    "all": "Tous les clients",
+    "2": "2 retours ou plus",
+    "3": "3 retours ou plus",
+    "5": "5 retours ou plus"
+  },
+  "status": "Statut",
+  "statuses": {
+    "all": "Tous les statuts",
+    "open": "Avec un retour en cours",
+    "rejected": "Avec un retour refusé"
+  },
+  "count": "<b>{count}</b> {count, plural, one {client} other {clients}}",
+  "countOf": "<b>{count}</b> {count, plural, one {client} other {clients}} sur {total}",
+  "reset": "Réinitialiser",
+  "filter": "Filtrer",
+  "noMatch": "Aucun client ne correspond à ces filtres",
+  "noMatchHint": "Élargissez la période ou retirez un filtre.",
+  "paginationLabel": "{count, plural, one {client} other {clients}}",
+  "footnote": "Un client est reconnu par son e-mail, à défaut par son téléphone. Le risque affiché est le score de fraude calculé lors de son dernier retour. Cliquez sur un client pour voir ses retours.",
+  "columns": {
+    "customer": "Client",
+    "returns": "Retours",
+    "outcome": "Issue",
+    "rejectRate": "Taux de refus",
+    "risk": "Risque",
+    "topReason": "Motif principal",
+    "last": "Dernier retour",
+    "detail": "Détail"
+  },
+  "caption": "Clients ayant fait au moins un retour",
+  "approved": "Approuvés",
+  "rejected": "Refusés",
+  "openTitle": "En attente ou en cours",
+  "openCount": "{count} en cours",
+  "percent": "{value} %",
+  "email": "E-mail",
+  "phone": "Téléphone",
+  "firstReturn": "Premier retour",
+  "lastReturn": "Dernier retour",
+  "returnsOf": "Retours de {name}",
+  "detailColumns": {
+    "date": "Date",
+    "order": "Commande",
+    "product": "Produit",
+    "reason": "Motif",
+    "status": "Statut",
+    "link": "Lien"
+  },
+  "detailAria": "Détail de la réclamation {orderId}",
+  "detail": "Détail",
+  "noContact": "Sans contact",
+  "none": "Aucun",
+  "notSpecified": "Non précisé"
+}

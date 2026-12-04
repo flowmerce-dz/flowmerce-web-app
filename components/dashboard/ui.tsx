@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 /**
  * Primitives du tableau de bord.
@@ -147,19 +148,23 @@ export function StatusBadge({ status, label }: { status: string; label: string }
  * la page publique. Le tableau de bord utilisait auparavant 35 et 60, deux
  * valeurs qui ne correspondaient à aucun réglage du produit.
  */
-export function riskBand(score: number | null) {
+export type RiskLevel = "high" | "mid" | "low";
+
+/** `level` : libellé traduit sous `ui.risk.<level>`. */
+export function riskBand(score: number | null): { level: RiskLevel; text: string } | null {
   if (score === null) return null;
-  if (score > 70) return { label: "Alerte", text: "text-risk-high" };
-  if (score >= 40) return { label: "À surveiller", text: "text-risk-mid" };
-  return { label: "Faible", text: "text-risk-low" };
+  if (score > 70) return { level: "high", text: "text-risk-high" };
+  if (score >= 40) return { level: "mid", text: "text-risk-mid" };
+  return { level: "low", text: "text-risk-low" };
 }
 
 export function RiskBadge({ score }: { score: number | null }) {
+  const t = useTranslations("ui.risk");
   const band = riskBand(score);
-  if (!band) return <span className="text-[12px] text-faint">Non calculé</span>;
+  if (!band) return <span className="text-[12px] text-faint">{t("none")}</span>;
   return (
     <span className={`text-[12px] font-semibold tabular-nums ${band.text}`}>
-      {score} <span className="font-medium">{band.label}</span>
+      {score} <span className="font-medium">{t(band.level)}</span>
     </span>
   );
 }
@@ -318,7 +323,7 @@ export function Pagination({
   total,
   hrefFor,
   onPageChange,
-  label = "éléments",
+  label,
 }: {
   page: number;
   pageSize: number;
@@ -328,6 +333,7 @@ export function Pagination({
   | { hrefFor: (page: number) => string; onPageChange?: never }
   | { onPageChange: (page: number) => void; hrefFor?: never }
 )) {
+  const t = useTranslations("ui.pagination");
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0) return null;
 
@@ -341,14 +347,17 @@ export function Pagination({
 
   return (
     <nav
-      aria-label="Pagination"
+      aria-label={t("label")}
       className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4"
     >
       <p className="text-[12px] tabular-nums text-body">
-        <span className="font-semibold text-ink">
-          {first}–{last}
-        </span>{" "}
-        sur <span className="font-semibold text-ink">{total}</span> {label}
+        {t.rich("range", {
+          first,
+          last,
+          total,
+          label: label ?? t("items"),
+          b: (chunks) => <span className="font-semibold text-ink">{chunks}</span>,
+        })}
       </p>
 
       <div className="flex items-center gap-1">
@@ -360,8 +369,8 @@ export function Pagination({
           hrefFor={hrefFor}
           onPageChange={onPageChange}
         >
-          <ChevronLeft size={14} aria-hidden />
-          <span className="hidden sm:inline">Précédent</span>
+          <ChevronLeft size={14} aria-hidden className="rtl:-scale-x-100" />
+          <span className="hidden sm:inline">{t("previous")}</span>
         </PageControl>
 
         <ul className="hidden items-center gap-1 sm:flex list-none m-0 p-0">
@@ -375,7 +384,7 @@ export function Pagination({
                 <PageControl
                   to={p}
                   ariaCurrent={p === page ? "page" : undefined}
-                  ariaLabel={`Page ${p}`}
+                  ariaLabel={t("page", { page: p })}
                   hrefFor={hrefFor}
                   onPageChange={onPageChange}
                   className={`inline-flex min-w-8 justify-center rounded-control px-2 py-1.5 text-[12px] font-semibold tabular-nums transition-colors ${FOCUS} ${
@@ -403,8 +412,8 @@ export function Pagination({
           hrefFor={hrefFor}
           onPageChange={onPageChange}
         >
-          <span className="hidden sm:inline">Suivant</span>
-          <ChevronRight size={14} aria-hidden />
+          <span className="hidden sm:inline">{t("next")}</span>
+          <ChevronRight size={14} aria-hidden className="rtl:-scale-x-100" />
         </PageControl>
       </div>
     </nav>
@@ -446,7 +455,7 @@ export function NavCard({
       <ChevronRight
         size={16}
         aria-hidden
-        className="shrink-0 text-faint transition-colors group-hover:text-brand-ink"
+        className="shrink-0 text-faint transition-colors group-hover:text-brand-ink rtl:-scale-x-100"
       />
     </Link>
   );

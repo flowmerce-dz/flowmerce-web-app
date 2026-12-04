@@ -1,0 +1,16 @@
+{
+  "risk": {
+    "high": "Alerte",
+    "mid": "À surveiller",
+    "low": "Faible",
+    "none": "Non calculé"
+  },
+  "pagination": {
+    "label": "Pagination",
+    "range": "<b>{first}–{last}</b> sur <b>{total}</b> {label}",
+    "items": "éléments",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "page": "Page {page}"
+  }
+}

@@ -22,6 +22,10 @@ import {
   ChevronDown, ShieldCheck, Cpu, Network, Send,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
+import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher'
+import { intlLocale, type Locale } from '@/i18n/config'
+import { domainLabels } from '@/i18n/domain'
 
 // ── Vocabulaire visuel partagé ──────────────────────────────────────────────
 const FOCUS =
@@ -128,28 +132,77 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
   order_date:      Calendar,
 }
 
-function formatValue(field: FormField, raw: string): string {
+// ── Langue ──────────────────────────────────────────────────────────────────
+// La définition du formulaire arrive en français (c'est aussi celle de l'API
+// v1, dont le contrat ne change pas). En arabe et en anglais, la page traduit
+// ses libellés d'après l'identifiant des champs et la valeur des options ;
+// un champ ou une option inconnus gardent le texte reçu. En français, rien
+// n'est remplacé : le texte du serveur fait foi.
+function useFormText() {
+  const t      = useTranslations('returnPortal')
+  const d      = domainLabels(useTranslations('domain'))
+  const locale = useLocale() as Locale
+  const native = locale === 'fr'
+
+  const pick = (key: string, fallback: string | undefined) =>
+    !native && t.has(key as never) ? t(key as never) : fallback
+
+  return {
+    locale,
+    formTitle:          (form: ReturnForm) => pick('form.title', form.title) ?? form.title,
+    formDescription:    (form: ReturnForm) => pick('form.description', form.description) ?? form.description,
+    sectionTitle:       (s: FormSection) => pick(`form.sections.${s.id}.title`, s.title) ?? s.title,
+    sectionDescription: (s: FormSection) => pick(`form.sections.${s.id}.description`, s.description),
+    label:              (f: FormField) => pick(`form.fields.${f.id}.label`, f.label) ?? f.label,
+    placeholder:        (f: FormField) => pick(`form.fields.${f.id}.placeholder`, f.placeholder),
+    option: (f: FormField, o: FormOption): FormOption => {
+      if (native) return o
+      if (f.id === 'reason') {
+        return { ...o, label: d.reason(o.value), description: d.reasonDescription(o.value, o.description) }
+      }
+      if (f.id === 'desired_resolution') {
+        return { ...o, label: d.claimType(o.value), description: d.claimTypeDescription(o.value, o.description) }
+      }
+      if (f.id === 'payment_method') return { ...o, label: d.paymentMethod(o.value) }
+      return o
+    },
+    currency: d.currency,
+  }
+}
+
+type FormText = ReturnType<typeof useFormText>
+
+function formatValue(field: FormField, raw: string, text: FormText): string {
   if (!raw) return '—'
   if (field.type === 'date') {
     const d = new Date(raw)
     if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+      return d.toLocaleDateString(intlLocale(text.locale), { day: 'numeric', month: 'long', year: 'numeric' })
     }
   }
   if (field.type === 'select') {
-    return field.options.find(o => o.value === raw)?.label ?? raw
+    const option = field.options.find(o => o.value === raw)
+    return option ? text.option(field, option).label : raw
   }
   if (field.id === 'order_id') return `#${raw.slice(-10).toUpperCase()}`
-  if (field.id === 'shipping_cost') return `${raw} DA`
+  if (field.id === 'shipping_cost') return text.currency(raw)
   return raw
 }
+
+// Saisies « techniques » écrites de gauche à droite même en arabe.
+const LTR_TYPES: FieldType[] = ['email', 'tel', 'number']
 
 // ── Coquille des écrans pleine page (chargement, lien mort, succès) ─────────
 function Standalone({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-page px-4 font-sans text-ink">
-      <div className={`w-full max-w-md p-8 text-center shadow-sm shadow-ink/5 ${CARD}`}>
-        {children}
+    <div className="flex min-h-dvh flex-col bg-page px-4 font-sans text-ink">
+      <div className="mx-auto flex w-full max-w-md justify-end pt-4">
+        <LanguageSwitcher variant="compact" align="end" />
+      </div>
+      <div className="flex flex-1 items-center justify-center pb-16">
+        <div className={`w-full max-w-md p-8 text-center shadow-sm shadow-ink/5 ${CARD}`}>
+          {children}
+        </div>
       </div>
     </div>
   )
@@ -157,12 +210,14 @@ function Standalone({ children }: { children: React.ReactNode }) {
 
 // ── Select générique (piloté par les options du formulaire) ─────────────────
 function SelectField({
-  field, value, onChange,
+  field, value, onChange, text,
 }: {
   field:    FormField
   value:    string
   onChange: (v: string) => void
+  text:     FormText
 }) {
+  const t = useTranslations('returnPortal')
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -174,7 +229,8 @@ function SelectField({
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const selected = field.options.find(o => o.value === value)
+  const options  = field.options.map(o => text.option(field, o))
+  const selected = options.find(o => o.value === value)
 
   return (
     <div ref={ref} className="relative">
@@ -189,7 +245,7 @@ function SelectField({
         }`}
       >
         <span className={selected ? 'text-ink' : 'text-faint'}>
-          {selected?.label ?? field.placeholder ?? 'Sélectionnez…'}
+          {selected?.label ?? text.placeholder(field) ?? t('selectPlaceholder')}
         </span>
         <ChevronDown
           size={16}
@@ -203,14 +259,14 @@ function SelectField({
           role="listbox"
           className="absolute z-10 mt-1 max-h-72 w-full list-none overflow-y-auto rounded-control border border-line bg-surface p-0 shadow-lg shadow-ink/10"
         >
-          {field.options.map(opt => {
+          {options.map(opt => {
             const active = value === opt.value
             return (
               <li key={opt.value} role="option" aria-selected={active}>
                 <button
                   type="button"
                   onClick={() => { onChange(opt.value); setOpen(false) }}
-                  className={`w-full border-b border-line px-4 py-3 text-left transition-colors last:border-0 ${FOCUS} ${
+                  className={`w-full border-b border-line px-4 py-3 text-start transition-colors last:border-0 ${FOCUS} ${
                     active ? 'bg-brand-soft' : 'hover:bg-page'
                   }`}
                 >
@@ -238,14 +294,15 @@ function SelectField({
 
 // ── Champ générique ─────────────────────────────────────────────────────────
 function Field({
-  field, value, onChange,
+  field, value, onChange, text,
 }: {
   field:    FormField
   value:    FieldValue
   onChange: (v: FieldValue) => void
+  text:     FormText
 }) {
   if (field.type === 'select') {
-    return <SelectField field={field} value={String(value ?? '')} onChange={onChange} />
+    return <SelectField field={field} value={String(value ?? '')} onChange={onChange} text={text} />
   }
 
   if (field.type === 'textarea') {
@@ -256,7 +313,7 @@ function Field({
         onChange={e => onChange(e.target.value)}
         rows={4}
         maxLength={field.validation.maxLength}
-        placeholder={field.placeholder}
+        placeholder={text.placeholder(field)}
         className={`${INPUT} resize-none`}
       />
     )
@@ -272,7 +329,7 @@ function Field({
           onChange={e => onChange(e.target.checked)}
           className={`size-4 shrink-0 accent-brand ${FOCUS}`}
         />
-        {field.placeholder ?? field.label}
+        {text.placeholder(field) ?? text.label(field)}
       </label>
     )
   }
@@ -286,7 +343,8 @@ function Field({
       maxLength={field.validation.maxLength}
       min={field.validation.min}
       max={field.validation.max}
-      placeholder={field.placeholder}
+      placeholder={text.placeholder(field)}
+      dir={LTR_TYPES.includes(field.type) ? 'ltr' : undefined}
       className={INPUT}
     />
   )
@@ -296,6 +354,8 @@ function Field({
 export default function ReturnPage() {
   const params = useParams()
   const token  = params.token as string
+  const t      = useTranslations('returnPortal')
+  const text   = useFormText()
 
   const [vendor, setVendor]               = useState<VendorInfo | null>(null)
   const [loadingVendor, setLoadingVendor] = useState(true)
@@ -309,10 +369,10 @@ export default function ReturnPage() {
       .then(r => r.json())
       .then((data: VendorInfo) => { setVendor(data); setLoadingVendor(false) })
       .catch(() => {
-        setVendor({ valid: false, companyName: '', customerEmail: '', error: 'Impossible de vérifier le lien.' })
+        setVendor({ valid: false, companyName: '', customerEmail: '', error: t('errors.checkFailed') })
         setLoadingVendor(false)
       })
-  }, [token])
+  }, [token, t])
 
   const form    = vendor?.form
   const prefill = useMemo(() => vendor?.prefill ?? {}, [vendor])
@@ -423,12 +483,19 @@ export default function ReturnPage() {
           typeof data.telegramUrl === 'string' && data.telegramUrl.startsWith('https://t.me/')
             ? data.telegramUrl
             : undefined
-        setResult({ success: true, claimId: data.claimId, message: 'Votre demande de retour a bien été enregistrée.', telegramUrl })
+        setResult({ success: true, claimId: data.claimId, message: t('sentMessage'), telegramUrl })
       } else {
-        setResult({ success: false, message: data.error ?? 'Une erreur est survenue.' })
+        // Les messages de l'API v1 sont en français (contrat public inchangé) :
+        // repris tels quels en français, résumés par statut sinon.
+        const byStatus =
+          res.status === 409 ? t('errors.duplicate')
+          : res.status === 429 ? t('errors.tooMany')
+          : res.status === 400 ? t('errors.invalidData')
+          : t('errors.generic')
+        setResult({ success: false, message: text.locale === 'fr' ? (data.error ?? byStatus) : byStatus })
       }
     } catch {
-      setResult({ success: false, message: 'Impossible de contacter le serveur. Réessayez plus tard.' })
+      setResult({ success: false, message: t('errors.network') })
     } finally {
       setSubmitting(false)
     }
@@ -438,7 +505,7 @@ export default function ReturnPage() {
   if (loadingVendor) return (
     <Standalone>
       <Loader2 size={28} className="mx-auto mb-3 text-brand motion-safe:animate-spin" aria-hidden />
-      <p role="status" className="text-[14px] text-body">Vérification du lien…</p>
+      <p role="status" className="text-[14px] text-body">{t('checking')}</p>
     </Standalone>
   )
 
@@ -451,9 +518,9 @@ export default function ReturnPage() {
       >
         <XCircle size={22} className="text-error" />
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Lien invalide</h1>
+      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">{t('invalidTitle')}</h1>
       <p className="mt-1.5 text-[14px] text-body">
-        {vendor?.error ?? "Ce lien de retour n'est pas valide ou a expiré."}
+        {vendor?.error ?? t('invalidDefault')}
       </p>
     </Standalone>
   )
@@ -467,13 +534,13 @@ export default function ReturnPage() {
       >
         <CheckCircle2 size={22} className="text-success" />
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande envoyée</h1>
+      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">{t('sentTitle')}</h1>
       <p className="mt-1.5 text-[14px] text-body">{result.message}</p>
 
       {result.claimId && (
         <div className="mt-5 rounded-control border border-line bg-page px-4 py-3">
-          <p className={META_LABEL}>Numéro de dossier</p>
-          <p className="mt-1 font-mono text-[15px] font-bold text-ink">
+          <p className={META_LABEL}>{t('caseNumber')}</p>
+          <p dir="ltr" className="mt-1 font-mono text-[15px] font-bold text-ink">
             #{result.claimId.slice(-10).toUpperCase()}
           </p>
         </div>
@@ -482,7 +549,10 @@ export default function ReturnPage() {
       <p className="mt-3 flex items-center justify-center gap-2 rounded-control bg-brand-soft px-4 py-3 text-[13px] text-brand-ink">
         <Mail size={14} className="shrink-0" aria-hidden />
         <span>
-          Confirmation envoyée à <strong className="font-semibold">{vendor.customerEmail}</strong>
+          {t.rich('confirmationSent', {
+            email: vendor.customerEmail,
+            b: (chunks) => <strong dir="ltr" className="font-semibold">{chunks}</strong>,
+          })}
         </span>
       </p>
 
@@ -494,16 +564,16 @@ export default function ReturnPage() {
             rel="noopener noreferrer"
             className={`inline-flex w-full items-center justify-center gap-2 rounded-control bg-brand px-4 py-2.5 text-[14px] font-semibold text-on-brand transition-colors hover:bg-brand-dark ${FOCUS}`}
           >
-            <Send size={15} aria-hidden />
-            Suivre sur Telegram
+            <Send size={15} aria-hidden className="rtl:-scale-x-100" />
+            {t('telegramFollow')}
           </a>
           <p className="mt-1.5 text-[12px] text-faint">
-            Recevez la décision directement sur Telegram. Le lien est valable 30 minutes.
+            {t('telegramFollowHint')}
           </p>
         </div>
       )}
 
-      <p className="mt-5 text-[13px] text-faint">Vous pouvez fermer cet onglet.</p>
+      <p className="mt-5 text-[13px] text-faint">{t('closeTab')}</p>
     </Standalone>
   )
 
@@ -520,9 +590,12 @@ export default function ReturnPage() {
             height={26}
             priority
           />
-          <div className="text-right">
-            <p className={META_LABEL}>Boutique partenaire</p>
-            <p className="mt-0.5 text-[14px] font-semibold text-ink">{vendor.companyName}</p>
+          <div className="flex items-center gap-4">
+            <div className="text-end">
+              <p className={META_LABEL}>{t('partnerShop')}</p>
+              <p className="mt-0.5 text-[14px] font-semibold text-ink">{vendor.companyName}</p>
+            </div>
+            <LanguageSwitcher variant="compact" align="end" />
           </div>
         </div>
       </header>
@@ -530,20 +603,20 @@ export default function ReturnPage() {
       <main className="mx-auto max-w-2xl space-y-5 px-4 py-8 sm:px-6">
 
         <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-ink">{form.title}</h1>
-          <p className="mt-1.5 text-[14px] text-body">{form.description}</p>
+          <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-ink">{text.formTitle(form)}</h1>
+          <p className="mt-1.5 text-[14px] text-body">{text.formDescription(form)}</p>
         </div>
 
         {/* Récapitulatif commande — champs déjà connus de la boutique */}
         <section className={CARD}>
           <div className={`${CARD_HEAD} rounded-t-card`}>
-            <h2 className={CARD_TITLE}>Récapitulatif de la commande</h2>
+            <h2 className={CARD_TITLE}>{t('orderSummary')}</h2>
           </div>
           <dl className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
             <div className="flex items-start gap-2.5">
               <Store size={14} className="mt-0.5 shrink-0 text-faint" aria-hidden />
               <div className="min-w-0">
-                <dt className="text-[12px] text-faint">Boutique</dt>
+                <dt className="text-[12px] text-faint">{t('shop')}</dt>
                 <dd className="truncate text-[14px] font-semibold text-ink">{vendor.companyName}</dd>
               </div>
             </div>
@@ -553,9 +626,11 @@ export default function ReturnPage() {
                 <div key={field.id} className="flex items-start gap-2.5">
                   <Icon size={14} className="mt-0.5 shrink-0 text-faint" aria-hidden />
                   <div className="min-w-0">
-                    <dt className="text-[12px] text-faint">{field.label}</dt>
+                    <dt className="text-[12px] text-faint">{text.label(field)}</dt>
                     <dd className="truncate text-[14px] font-semibold text-ink">
-                      {formatValue(field, value)}
+                      {LTR_TYPES.includes(field.type) || field.id === 'order_id'
+                        ? <bdi dir="ltr">{formatValue(field, value, text)}</bdi>
+                        : formatValue(field, value, text)}
                     </dd>
                   </div>
                 </div>
@@ -572,13 +647,13 @@ export default function ReturnPage() {
           <section key={section.id} className={CARD}>
             <div className={`${CARD_HEAD} rounded-t-card`}>
               <h2 className={CARD_TITLE}>
-                {section.title}{' '}
+                {text.sectionTitle(section)}{' '}
                 {section.fields.some(f => f.required)
-                  ? <span className="font-normal text-brand-ink">(requis)</span>
-                  : <span className="font-normal text-faint">(optionnel)</span>}
+                  ? <span className="font-normal text-brand-ink">{t('required')}</span>
+                  : <span className="font-normal text-faint">{t('optional')}</span>}
               </h2>
-              {section.description && (
-                <p className="mt-1 text-[12px] text-body">{section.description}</p>
+              {text.sectionDescription(section) && (
+                <p className="mt-1 text-[12px] text-body">{text.sectionDescription(section)}</p>
               )}
             </div>
             <div className="space-y-4 p-5">
@@ -587,9 +662,9 @@ export default function ReturnPage() {
                   {/* Le libellé n'est masqué que s'il répète le titre de section */}
                   {!(section.fields.length === 1 && field.label === section.title) && (
                     <label htmlFor={field.id} className={LABEL}>
-                      {field.label}
+                      {text.label(field)}
                       {field.required && (
-                        <span className="ml-1 text-brand-ink" aria-hidden>*</span>
+                        <span className="ms-1 text-brand-ink" aria-hidden>*</span>
                       )}
                     </label>
                   )}
@@ -597,6 +672,7 @@ export default function ReturnPage() {
                     field={field}
                     value={answers[field.id] ?? ''}
                     onChange={v => setAnswer(field.id, v)}
+                    text={text}
                   />
                 </div>
               ))}
@@ -615,28 +691,16 @@ export default function ReturnPage() {
             inactif, et le serveur redemande le consentement de son côté. */}
         <section className={`${CARD} border-brand/30`}>
           <div className={`${CARD_HEAD} rounded-t-card`}>
-            <h2 className={CARD_TITLE}>Utilisation de vos données</h2>
+            <h2 className={CARD_TITLE}>{t('dataUse.title')}</h2>
           </div>
 
           <div className="p-5">
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
               {[
-                {
-                  Icon: ShieldCheck,
-                  title: 'Décider de votre demande',
-                  text: 'Les informations de cette demande — commande, produit, motif, coordonnées — servent à analyser votre réclamation et à proposer une décision à la boutique.',
-                },
-                {
-                  Icon: Cpu,
-                  title: 'Entraîner notre modèle',
-                  text: 'Ces mêmes informations, ainsi que la décision finale, alimentent le modèle qui produit ces analyses, afin de le rendre plus juste au fil du temps.',
-                },
-                {
-                  Icon: Network,
-                  title: 'Historique des retours',
-                  text: 'Votre email et votre téléphone rapprochent cette demande de vos retours précédents chez les boutiques partenaires, pour distinguer un client régulier d’un usage abusif.',
-                },
-              ].map(({ Icon, title, text }) => (
+                { Icon: ShieldCheck, title: t('dataUse.decideTitle'),  body: t('dataUse.decideText') },
+                { Icon: Cpu,         title: t('dataUse.trainTitle'),   body: t('dataUse.trainText') },
+                { Icon: Network,     title: t('dataUse.historyTitle'), body: t('dataUse.historyText') },
+              ].map(({ Icon, title, body }) => (
                 <li key={title} className="flex items-start gap-3">
                   <span
                     aria-hidden
@@ -646,16 +710,14 @@ export default function ReturnPage() {
                   </span>
                   <span>
                     <span className="block text-[13px] font-semibold text-ink">{title}</span>
-                    <span className="mt-0.5 block text-[13px] leading-relaxed text-body">{text}</span>
+                    <span className="mt-0.5 block text-[13px] leading-relaxed text-body">{body}</span>
                   </span>
                 </li>
               ))}
             </ul>
 
             <p className="mt-4 text-[12px] leading-relaxed text-faint">
-              Ces données ne sont ni revendues, ni utilisées à des fins publicitaires, ni exploitées
-              pour un autre usage que le traitement des retours. Pour toute question les concernant,
-              contactez {vendor.companyName}.
+              {t('dataUse.footnote', { shop: vendor.companyName })}
             </p>
 
             <label
@@ -670,8 +732,7 @@ export default function ReturnPage() {
                 className={`mt-0.5 size-4 shrink-0 accent-brand ${FOCUS}`}
               />
               <span className="text-[13px] leading-relaxed text-ink">
-                J’accepte que Flowmerce utilise les informations de cette demande pour les usages
-                décrits ci-dessus, y compris l’entraînement de son modèle d’analyse.
+                {t('dataUse.consent')}
               </span>
             </label>
           </div>
@@ -681,8 +742,11 @@ export default function ReturnPage() {
         <div className="flex items-start gap-3 rounded-control border border-warning-line bg-warning-soft px-4 py-3">
           <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
           <p className="text-[13px] leading-relaxed text-warning">
-            Conservez le produit en bon état jusqu&apos;à la confirmation de votre retour.
-            Le dossier sera traité sous <strong className="font-semibold">{form.meta.policy.processing_days} jours ouvrés</strong> par {vendor.companyName}.
+            {t.rich('keepProduct', {
+              days: form.meta.policy.processing_days,
+              shop: vendor.companyName,
+              b:    (chunks) => <strong className="font-semibold">{chunks}</strong>,
+            })}
           </p>
         </div>
 
@@ -708,12 +772,12 @@ export default function ReturnPage() {
             {submitting ? (
               <>
                 <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
-                Envoi en cours…
+                {t('submitting')}
               </>
             ) : (
               <>
                 <RotateCcw size={16} aria-hidden />
-                Soumettre la demande de retour
+                {t('submit')}
               </>
             )}
           </button>
@@ -722,14 +786,14 @@ export default function ReturnPage() {
           {!submitting && blocked && (
             <p className="mt-2 text-center text-[12px] text-faint">
               {missingRequired
-                ? 'Complétez les champs obligatoires pour continuer.'
-                : 'Cochez l’accord d’utilisation des données pour continuer.'}
+                ? t('completeRequired')
+                : t('acceptConsent')}
             </p>
           )}
         </div>
 
         <p className="pb-6 text-center text-[12px] text-faint">
-          Propulsé par <span className="font-semibold text-brand-ink">Flowmerce</span> · Gestion intelligente des retours
+          {t.rich('poweredBy', { b: (chunks) => <span className="font-semibold text-brand-ink">{chunks}</span> })}
         </p>
 
       </main>

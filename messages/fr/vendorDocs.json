@@ -1,0 +1,48 @@
+{
+  "types": {
+    "ID_CARD": "Carte nationale d'identité (CNI) ou passeport",
+    "BUSINESS_REGISTRATION": "Registre du commerce (RC)",
+    "ADDRESS_PROOF": "Justificatif de domicile",
+    "TAX_CERTIFICATE": "Numéro d'identification fiscale (NIF)",
+    "OTHER": "Autre document"
+  },
+  "hints": {
+    "ID_CARD": "Recto-verso obligatoire",
+    "BUSINESS_REGISTRATION": "Extrait original ou certifié conforme",
+    "ADDRESS_PROOF": "Attestation de résidence ou facture eau / gaz / électricité (< 3 mois)",
+    "TAX_CERTIFICATE": "Attestation délivrée par l'administration fiscale"
+  },
+  "title": "Documents requis",
+  "formats": "Formats acceptés : PDF, JPG, PNG, {max} Mo au plus. Les images sont compressées automatiquement.",
+  "progress": "Progression",
+  "progressCount": "{done} / {total} documents",
+  "allSubmitted": "Tous les documents ont été soumis. Notre équipe les examinera dans les plus brefs délais.",
+  "submitted": "Soumis",
+  "waiting": "En attente",
+  "ready": "Prêt à envoyer",
+  "compressing": "Compression…",
+  "sending": "Envoi…",
+  "error": "Erreur",
+  "compressed": "compressé",
+  "optimizing": "Optimisation de l'image en cours…",
+  "uploading": "Envoi vers le serveur…",
+  "processing": "Traitement…",
+  "view": "Voir le document",
+  "confirm": "Confirmer l'envoi",
+  "cancel": "Annuler",
+  "uploadingLong": "Envoi en cours…",
+  "replace": "Remplacer",
+  "choose": "Choisir un fichier",
+  "change": "Changer",
+  "errors": {
+    "unsupported": "Format non supporté. Utilisez PDF, JPG ou PNG.",
+    "imageFailed": "Impossible de traiter l'image. Réessayez.",
+    "invalidResponse": "Réponse invalide du serveur.",
+    "uploadFailed": "Erreur lors de l'envoi.",
+    "network": "Erreur réseau. Réessayez.",
+    "tooLarge": "Fichier PDF trop volumineux (max {max} Mo)."
+  },
+  "sizeKb": "{value} Ko",
+  "sizeMb": "{value} Mo",
+  "noDocs": "Aucun document spécifique n'a été précisé. Contactez le support pour plus d'informations."
+}

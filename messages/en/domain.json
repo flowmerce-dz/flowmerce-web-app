@@ -1,0 +1,97 @@
+{
+  "reasons": {
+    "defective": {
+      "label": "Defective product",
+      "description": "The product is damaged or doesn’t work"
+    },
+    "counterfeit": {
+      "label": "Counterfeit product",
+      "description": "The product appears to be counterfeit"
+    },
+    "shippingDamage": {
+      "label": "Damaged in delivery",
+      "description": "The product was damaged during shipping"
+    },
+    "changeMind": {
+      "label": "Changed my mind",
+      "description": "I no longer need this product"
+    },
+    "breakdown": {
+      "label": "Broke after use",
+      "description": "The product broke down quickly"
+    },
+    "wrongSize": {
+      "label": "Wrong size",
+      "description": "The size or color doesn’t match"
+    },
+    "allergy": {
+      "label": "Allergy/Reaction",
+      "description": "Allergic reaction to the product"
+    },
+    "mismatch": {
+      "label": "Not as described",
+      "description": "The product received differs from the order"
+    },
+    "vendorError": {
+      "label": "Seller order error",
+      "description": "The store sent the wrong product"
+    },
+    "missingParts": {
+      "label": "Missing parts",
+      "description": "Some items are missing from the package"
+    }
+  },
+  "claimTypes": {
+    "EXCHANGE": {
+      "label": "Exchange",
+      "description": "I’d like a replacement product"
+    },
+    "REFUND": {
+      "label": "Refund",
+      "description": "I’d like my money back"
+    },
+    "REPAIR": {
+      "label": "Repair",
+      "description": "I’d like the product repaired"
+    }
+  },
+  "claimTypePending": "Awaiting AI",
+  "paymentMethods": {
+    "cod": "Cash on delivery",
+    "card": "Bank card (CIB / Edahabia)",
+    "ccp": "CCP deposit",
+    "bank": "Bank transfer"
+  },
+  "decisions": {
+    "Exchange": "Exchange",
+    "Repair": "Repair",
+    "Refund": "Refund",
+    "Reject": "Rejection"
+  },
+  "claimStatus": {
+    "PENDING": "Pending",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "IN_PROGRESS": "In progress"
+  },
+  "vendorStatus": {
+    "PENDING": "Pending",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "DOCUMENTS_REQUESTED": "Documents requested"
+  },
+  "documentTypes": {
+    "ID_CARD": "National ID card",
+    "BUSINESS_REGISTRATION": "Business registration",
+    "ADDRESS_PROOF": "Proof of address",
+    "TAX_CERTIFICATE": "Tax certificate",
+    "BANK_DETAILS": "Bank details",
+    "OTHER": "Other document"
+  },
+  "gender": {
+    "male": "Male",
+    "female": "Female",
+    "other": "Other"
+  },
+  "currency": "{amount} DZD"
+}

@@ -1,0 +1,113 @@
+{
+  "checking": "Checking the link…",
+  "invalidTitle": "Invalid link",
+  "invalidDefault": "This return link is invalid or has expired.",
+  "sentTitle": "Request sent",
+  "sentMessage": "Your return request has been recorded.",
+  "caseNumber": "Case number",
+  "confirmationSent": "Confirmation sent to <b>{email}</b>",
+  "telegramFollow": "Follow on Telegram",
+  "telegramFollowHint": "Get the decision directly on Telegram. The link is valid for 30 minutes.",
+  "closeTab": "You can close this tab.",
+  "partnerShop": "Partner store",
+  "orderSummary": "Order summary",
+  "shop": "Store",
+  "required": "(required)",
+  "optional": "(optional)",
+  "selectPlaceholder": "Select…",
+  "dataUse": {
+    "title": "How your data is used",
+    "decideTitle": "Deciding on your request",
+    "decideText": "The details of this request — order, product, reason, contact details — are used to analyze your claim and suggest a decision to the store.",
+    "trainTitle": "Training our model",
+    "trainText": "The same details, along with the final decision, feed the model that produces these analyses, to make it fairer over time.",
+    "historyTitle": "Return history",
+    "historyText": "Your email and phone number link this request to your previous returns at partner stores, to tell a regular customer apart from abuse.",
+    "footnote": "This data is never sold, never used for advertising, and never used for anything other than processing returns. For any question about it, contact {shop}.",
+    "consent": "I agree that Flowmerce may use the details of this request for the purposes described above, including training its analysis model."
+  },
+  "keepProduct": "Keep the product in good condition until your return is confirmed. {shop} will process your case within <b>{days, plural, one {# business day} other {# business days}}</b>.",
+  "submitting": "Sending…",
+  "submit": "Submit return request",
+  "completeRequired": "Fill in the required fields to continue.",
+  "acceptConsent": "Accept the data use agreement to continue.",
+  "poweredBy": "Powered by <b>Flowmerce</b> · Smart returns management",
+  "errors": {
+    "checkFailed": "Could not verify the link.",
+    "network": "Could not reach the server. Try again later.",
+    "generic": "Something went wrong.",
+    "invalidData": "Some information is invalid. Check the form and try again.",
+    "duplicate": "A return request already exists for this order.",
+    "tooMany": "Too many requests. Try again later.",
+    "rateLimited": "Too many requests. Try again in 1 hour.",
+    "notFound": "Return link not found.",
+    "expired": "This return link has expired.",
+    "keyDisabled": "This API key is disabled.",
+    "vendorNotApproved": "This seller account has not been approved yet."
+  },
+  "form": {
+    "title": "Return request",
+    "description": "Fill in the form below to submit your return request.",
+    "sections": {
+      "order": {
+        "title": "Order details",
+        "description": "Enter the details of the order concerned."
+      },
+      "reason": {
+        "title": "Reason for return"
+      },
+      "resolution": {
+        "title": "Preferred resolution"
+      },
+      "description": {
+        "title": "Request details"
+      }
+    },
+    "fields": {
+      "order_id": {
+        "label": "Order number"
+      },
+      "customer_name": {
+        "label": "Full name"
+      },
+      "customer_email": {
+        "label": "Email address"
+      },
+      "customer_phone": {
+        "label": "Phone"
+      },
+      "product_name": {
+        "label": "Product"
+      },
+      "order_date": {
+        "label": "Order date"
+      },
+      "reason": {
+        "label": "Reason for return",
+        "placeholder": "Select a reason…"
+      },
+      "desired_resolution": {
+        "label": "Preferred resolution"
+      },
+      "description": {
+        "label": "Description",
+        "placeholder": "Describe your issue in detail to speed up processing…"
+      },
+      "customer_id": {
+        "label": "Customer ID"
+      },
+      "customer_wilaya": {
+        "label": "Wilaya"
+      },
+      "payment_method": {
+        "label": "Payment method"
+      },
+      "shipping_method": {
+        "label": "Delivery method"
+      },
+      "shipping_cost": {
+        "label": "Delivery fee"
+      }
+    }
+  }
+}

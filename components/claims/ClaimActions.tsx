@@ -20,7 +20,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, CheckCircle, AlertTriangle, Clock } from "lucide-react";
-import { VENDOR_DECISION_LABELS, type VendorDecision } from "@/lib/constants";
+import { useTranslations } from "next-intl";
+import type { VendorDecision } from "@/lib/constants";
+import { domainLabels } from "@/i18n/domain";
 
 type Props = {
   claimId:        string;
@@ -49,6 +51,8 @@ const TYPE_TO_DECISION: Record<string, VendorDecision> = {
 
 export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, claimType }: Props) {
   const router = useRouter();
+  const t = useTranslations("claimActions");
+  const d = domainLabels(useTranslations("domain"));
 
   const requested = claimType ? TYPE_TO_DECISION[claimType] ?? null : null;
 
@@ -89,7 +93,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
 
     if (!res?.ok) {
       const detail = await res?.json().catch(() => null);
-      setError(detail?.error ?? "L'enregistrement a échoué. Réessayez.");
+      setError(detail?.error ?? t("saveFailed"));
       return;
     }
 
@@ -113,14 +117,14 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
 
     if (!res?.ok) {
       const detail = await res?.json().catch(() => null);
-      setRowError(detail?.error ?? "L'enregistrement a échoué. Réessayez.");
+      setRowError(detail?.error ?? t("saveFailed"));
       return;
     }
     router.refresh();
   };
 
   if (!canAct) {
-    return <span className="text-xs text-faint italic">Traitée</span>;
+    return <span className="text-xs text-faint italic">{t("processed")}</span>;
   }
 
   // Un refus reste un refus : le bouton de confirmation change de libellé et de
@@ -137,17 +141,17 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
             className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-success hover:bg-success-hover text-on-brand flex items-center gap-1 w-fit"
           >
             <CheckCircle className="w-3 h-3" />
-            Approuver
+            {t("approve")}
           </button>
           {currentStatus !== "IN_PROGRESS" && (
             <button
               onClick={markInProgress}
               disabled={loading}
-              title="Passer la réclamation en cours d'examen, sans décider. Le client est notifié."
+              title={t("inProgressHint")}
               className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 border border-line bg-surface text-body hover:bg-page hover:text-ink flex items-center gap-1 w-fit whitespace-nowrap"
             >
               <Clock className="w-3 h-3" />
-              En cours
+              {t("inProgress")}
             </button>
           )}
         </div>
@@ -165,12 +169,12 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div>
-                <h3 className="text-sm font-semibold text-ink">Traiter la réclamation</h3>
+                <h3 className="text-sm font-semibold text-ink">{t("processTitle")}</h3>
                 <p className="text-xs text-body mt-0.5">
-                  Choisissez la décision à appliquer et à notifier au client.
+                  {t("processHint")}
                 </p>
               </div>
-              <button onClick={() => setOpen(false)} className="text-faint hover:text-body transition-colors">
+              <button onClick={() => setOpen(false)} aria-label={t("close")} className="text-faint hover:text-body transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -180,19 +184,19 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
               {/* Demande client vs recommandation ML */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-page border border-line rounded-lg px-3 py-2.5">
-                  <p className="text-xs text-body font-medium">Demande client</p>
+                  <p className="text-xs text-body font-medium">{t("customerRequest")}</p>
                   <p className="text-sm font-semibold text-ink mt-0.5">
-                    {requested ? VENDOR_DECISION_LABELS[requested] : "Aucune"}
+                    {requested ? d.decision(requested) : t("none")}
                   </p>
                 </div>
                 <div className="bg-brand-soft border border-brand/25 rounded-lg px-3 py-2.5">
-                  <p className="text-xs text-brand font-medium">Reco. IA</p>
+                  <p className="text-xs text-brand font-medium">{t("aiRecommendation")}</p>
                   <p className="text-sm font-semibold text-brand-ink mt-0.5">
                     {aiDecision
-                      ? VENDOR_DECISION_LABELS[aiDecision as VendorDecision] ?? aiDecision
-                      : "Non analysée"}
+                      ? d.decision(aiDecision)
+                      : t("notAnalyzed")}
                     {confidence !== null && (
-                      <span className="ml-1.5 text-xs font-normal text-brand">{confidence}%</span>
+                      <span className="ms-1.5 text-xs font-normal text-brand">{t("confidence", { value: confidence })}</span>
                     )}
                   </p>
                 </div>
@@ -202,8 +206,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                 <div className="flex items-start gap-2 text-xs text-warning bg-warning-soft border border-warning-line rounded-lg px-3 py-2">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>
-                    L&apos;IA ne recommande pas ce que le client demande. Votre choix ci-dessous
-                    fait foi et sera enregistré comme décision manuelle.
+                    {t("diverges")}
                   </span>
                 </div>
               )}
@@ -211,7 +214,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
               {/* Sélecteur de décision */}
               <div>
                 <label className="block text-xs font-semibold text-ink mb-2">
-                  Décision à appliquer <span className="text-error font-normal normal-case">*</span>
+                  {t("decisionToApply")} <span className="text-error font-normal normal-case">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {RESOLUTION_OPTIONS.map(opt => (
@@ -231,7 +234,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                         onChange={() => setResolution(opt.value)}
                         className="sr-only"
                       />
-                      <span className="text-xs font-medium">{VENDOR_DECISION_LABELS[opt.value]}</span>
+                      <span className="text-xs font-medium">{d.decision(opt.value)}</span>
                     </label>
                   ))}
                 </div>
@@ -240,13 +243,13 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
               {/* Note */}
               <div>
                 <label className="block text-xs font-semibold text-ink mb-2">
-                  Note <span className="font-normal text-faint">(optionnel)</span>
+                  {t("note")} <span className="font-normal text-faint">{t("optional")}</span>
                 </label>
                 <textarea
                   rows={2}
                   value={note}
                   onChange={e => setNote(e.target.value)}
-                  placeholder="Commentaire visible dans la notification client…"
+                  placeholder={t("notePlaceholder")}
                   className="w-full border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-faint focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none transition"
                 />
               </div>
@@ -265,7 +268,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                   onClick={() => setOpen(false)}
                   className="flex-1 border border-line text-body py-2 rounded-lg text-sm font-medium hover:bg-page active:bg-line transition-colors"
                 >
-                  Annuler
+                  {t("cancel")}
                 </button>
                 <button
                   onClick={() => submit(isReject ? "REJECTED" : "APPROVED")}
@@ -275,10 +278,10 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                   }`}
                 >
                   {loading
-                    ? "Envoi…"
+                    ? t("sending")
                     : isReject
-                      ? "Refuser & notifier le client"
-                      : "Valider & notifier le client"}
+                      ? t("rejectAndNotify")
+                      : t("validateAndNotify")}
                 </button>
               </div>
             </div>

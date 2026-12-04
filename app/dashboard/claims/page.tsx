@@ -7,7 +7,10 @@
 import { getSessionServer }                       from '@/lib/getSession'
 import { prisma }                                 from '@/lib/prisma'
 import { redirect }                               from 'next/navigation'
-import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
+import { getLocale, getTranslations }             from 'next-intl/server'
+import { domainLabels }                           from '@/i18n/domain'
+import { formatDate }                             from '@/i18n/format'
+import type { Locale }                           from '@/i18n/config'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
@@ -15,12 +18,12 @@ import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
 import { AlertTriangle, ChevronRight, Cpu, Inbox, Edit2, KeyRound } from 'lucide-react'
 
-function Th({ children, align = 'left' }: { children: React.ReactNode; align?: 'left' | 'right' }) {
+function Th({ children, align = 'start' }: { children: React.ReactNode; align?: 'start' | 'end' }) {
   return (
     <th
       scope="col"
       className={`px-4 py-3 text-[12px] font-medium text-body ${
-        align === 'right' ? 'text-right' : 'text-left'
+        align === 'end' ? 'text-end' : 'text-start'
       }`}
     >
       {children}
@@ -48,6 +51,10 @@ export default async function ClaimsPage({
   const user    = session.user
   const isAdmin = user?.role === 'ADMIN'
   const params  = await searchParams
+  const t       = await getTranslations('claimsList')
+  const tUi     = await getTranslations('ui')
+  const d       = domainLabels(await getTranslations('domain'))
+  const locale  = (await getLocale()) as Locale
 
   // ── Résolution du scope (admin vs vendeur) ────────────────────────────────────
   let vendorId: string | undefined
@@ -139,20 +146,18 @@ export default async function ClaimsPage({
   const highRisk = allScopedClaims.filter(c => (c.fraudScore ?? 0) >= 60).length
 
   // ── Configs UI ─────────────────────────────────────────────────────────────────
-  const statusConfig: Record<string, { label: string; cls: string }> = {
-    PENDING:     { label: 'En attente', cls: 'bg-warning-soft text-warning ring-1 ring-warning-line'   },
-    APPROVED:    { label: 'Approuvée',  cls: 'bg-success-soft text-success ring-1 ring-success-line'   },
-    REJECTED:    { label: 'Refusée',    cls: 'bg-error-soft text-error ring-1 ring-error-line'         },
-    IN_PROGRESS: { label: 'En cours',   cls: 'bg-brand-soft text-brand-ink ring-1 ring-brand/25'      },
-  }
+  // Libellés du badge : `claimsList.statusBadge.<STATUT>`.
+  const STATUS_BADGES = new Set(['PENDING', 'APPROVED', 'REJECTED', 'IN_PROGRESS'] as const)
+  const statusLabel = (status: string) =>
+    STATUS_BADGES.has(status as 'PENDING') ? t(`statusBadge.${status as 'PENDING'}`) : status
 
   // Reco ML : 3 classes. 'Refund' n'apparaît que si le vendeur a tranché pour
-  // un remboursement — le modèle ne le recommande jamais.
+  // un remboursement — le modèle ne le recommande jamais. Libellé : `domain.decisions`.
   const resolutionConfig: Record<string, { label: string; cls: string; dot: string }> = {
-    Exchange: { label: 'Échange',       cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',           dot: 'bg-brand'    },
-    Repair:   { label: 'Réparation',    cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',        dot: 'bg-warning-fill'   },
-    Refund:   { label: 'Remboursement', cls: 'text-success bg-success-soft ring-1 ring-success-line',  dot: 'bg-success-fill' },
-    Reject:   { label: 'Refus',         cls: 'text-error bg-error-soft ring-1 ring-error-line',              dot: 'bg-error-fill'     },
+    Exchange: { label: d.decision('Exchange'), cls: 'text-brand-ink bg-brand-soft ring-1 ring-brand/25',           dot: 'bg-brand'    },
+    Repair:   { label: d.decision('Repair'),   cls: 'text-warning bg-warning-soft ring-1 ring-warning-line',        dot: 'bg-warning-fill'   },
+    Refund:   { label: d.decision('Refund'),   cls: 'text-success bg-success-soft ring-1 ring-success-line',  dot: 'bg-success-fill' },
+    Reject:   { label: d.decision('Reject'),   cls: 'text-error bg-error-soft ring-1 ring-error-line',              dot: 'bg-error-fill'     },
   }
 
   const activeFilter = params.status || params.risk || params.ml
@@ -185,7 +190,7 @@ export default async function ClaimsPage({
   const scopeLabel = isAdmin
     ? selectedKey
       ? `${selectedKey.vendor.companyName} / ${selectedKey.name}`
-      : 'Toutes boutiques'
+      : t('allShops')
     : undefined
 
   return (
@@ -194,11 +199,11 @@ export default async function ClaimsPage({
       {/* ── Header ── */}
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6 sm:mb-8">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-[-0.015em] text-ink">Réclamations</h1>
+          <h1 className="text-xl font-bold tracking-[-0.015em] text-ink">{t('title')}</h1>
           <p className="mt-1.5 text-[13px] text-body">
             {scopeLabel
-              ? <span>Filtré sur : <span className="font-semibold text-ink">{scopeLabel}</span></span>
-              : 'Suivez et traitez les demandes clients, avec décisions automatiques et détection de fraude.'}
+              ? <span>{t.rich('filteredOn', { scope: scopeLabel, b: (chunks) => <span className="font-semibold text-ink">{chunks}</span> })}</span>
+              : t('subtitle')}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -207,8 +212,8 @@ export default async function ClaimsPage({
               href={buildUrl({ status: 'PENDING' })}
               className={BTN_PRIMARY}
             >
-              {pending} en attente
-              <ChevronRight className="w-4 h-4" />
+              {t('pendingCount', { count: pending })}
+              <ChevronRight className="w-4 h-4 rtl:-scale-x-100" />
             </a>
           )}
           {pendingRefunds > 0 && (
@@ -216,8 +221,8 @@ export default async function ClaimsPage({
               href={buildUrl({ status: 'PENDING', type: 'REFUND' })}
               className={BTN_GHOST}
             >
-              {pendingRefunds} remboursement{pendingRefunds > 1 ? 's' : ''} en attente
-              <ChevronRight className="w-4 h-4" />
+              {t('pendingRefunds', { count: pendingRefunds })}
+              <ChevronRight className="w-4 h-4 rtl:-scale-x-100" />
             </a>
           )}
         </div>
@@ -228,7 +233,7 @@ export default async function ClaimsPage({
         <div className="bg-surface rounded-card border border-line px-4 py-3.5 mb-5 flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 text-sm font-medium text-ink shrink-0">
             <KeyRound className="w-4 h-4 text-brand-ink" />
-            {isAdmin ? 'Filtrer par clé API' : 'Source'}
+            {isAdmin ? t('filterByKey') : t('source')}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -241,8 +246,8 @@ export default async function ClaimsPage({
                   : 'border-line text-body hover:bg-page active:bg-line'
               } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
             >
-              {isAdmin ? 'Toutes boutiques' : 'Toutes sources'}
-              <span className="ml-1.5 opacity-60">({allScopedClaims.length})</span>
+              {isAdmin ? t('allShops') : t('allSources')}
+              <span className="ms-1.5 opacity-60">({allScopedClaims.length})</span>
             </a>
 
             {/* Une clé = une source */}
@@ -263,10 +268,10 @@ export default async function ClaimsPage({
                   title={isAdmin ? `${key.vendor.companyName} / ${key.name}` : key.name}
                 >
                   {isAdmin && (
-                    <span className="mr-1">{key.vendor.companyName} /</span>
+                    <span className="me-1">{key.vendor.companyName} /</span>
                   )}
                   {key.name}
-                  <span className="ml-1.5 opacity-60">({keyCount})</span>
+                  <span className="ms-1.5 opacity-60">({keyCount})</span>
                 </a>
               )
             })}
@@ -277,23 +282,23 @@ export default async function ClaimsPage({
       {/* ── KPIs ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 sm:mb-8">
         <div className="rounded-card border border-line bg-surface p-5">
-          <p className="text-[12px] font-medium text-body">Total</p>
+          <p className="text-[12px] font-medium text-body">{t('kpi.total')}</p>
           <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{total}</p>
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <p className="text-[12px] font-medium text-body">En attente</p>
+          <p className="text-[12px] font-medium text-body">{t('kpi.pending')}</p>
           <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{pending}</p>
-          {pending > 0 && <p className="mt-2 text-[12px] text-warning font-medium">Action requise</p>}
+          {pending > 0 && <p className="mt-2 text-[12px] text-warning font-medium">{t('kpi.actionRequired')}</p>}
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <p className="text-[12px] font-medium text-body">Décisions auto.</p>
+          <p className="text-[12px] font-medium text-body">{t('kpi.autoDecisions')}</p>
           <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{withML}</p>
-          {total > 0 && <p className="mt-2 text-[12px] text-faint">{Math.round((withML / total) * 100)} % du total</p>}
+          {total > 0 && <p className="mt-2 text-[12px] text-faint">{t('kpi.shareOfTotal', { value: Math.round((withML / total) * 100) })}</p>}
         </div>
         <div className="rounded-card border border-line bg-surface p-5">
-          <p className="text-[12px] font-medium text-body">Risque élevé</p>
+          <p className="text-[12px] font-medium text-body">{t('kpi.highRisk')}</p>
           <p className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-ink">{highRisk}</p>
-          {highRisk > 0 && <p className="mt-2 text-[12px] text-error font-medium">Vérification requise</p>}
+          {highRisk > 0 && <p className="mt-2 text-[12px] text-error font-medium">{t('kpi.checkRequired')}</p>}
         </div>
       </div>
 
@@ -303,7 +308,7 @@ export default async function ClaimsPage({
           className="mb-5 flex items-center gap-2 rounded-card bg-warning-soft px-4 py-3 text-sm font-medium text-warning ring-1 ring-warning-line"
         >
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
-          Décision automatique désactivée temporairement
+          {t('autoPaused')}
         </div>
       )}
 
@@ -316,7 +321,7 @@ export default async function ClaimsPage({
               !activeFilter ? 'bg-brand text-on-brand' : 'text-body hover:bg-page active:bg-line'
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
-            Toutes
+            {t('filterAll')}
           </a>
 
           {(['PENDING', 'APPROVED', 'REJECTED', 'IN_PROGRESS'] as const).map(s => (
@@ -327,7 +332,7 @@ export default async function ClaimsPage({
                 params.status === s ? 'bg-brand text-on-brand' : 'text-body hover:bg-page active:bg-line'
               } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
             >
-              {CLAIM_STATUS_LABELS[s]}
+              {d.claimStatus(s)}
             </a>
           ))}
 
@@ -342,7 +347,7 @@ export default async function ClaimsPage({
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
-            Risque élevé
+            {t('kpi.highRisk')}
           </a>
 
           <a
@@ -354,7 +359,7 @@ export default async function ClaimsPage({
             } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             <Cpu className="w-3.5 h-3.5" />
-            Décisions auto.
+            {t('kpi.autoDecisions')}
           </a>
         </div>
 
@@ -371,9 +376,9 @@ export default async function ClaimsPage({
       {claims.length === 0 ? (
         <div className="bg-surface rounded-card border border-line py-20 flex flex-col items-center gap-2">
           <Inbox className="w-10 h-10 text-faint" />
-          <p className="text-sm font-semibold text-ink mt-1">Aucune réclamation</p>
+          <p className="text-sm font-semibold text-ink mt-1">{t('empty')}</p>
           <p className="text-xs text-faint">
-            Les demandes clients apparaîtront ici une fois reçues.
+            {t('emptyHint')}
           </p>
         </div>
       ) : (
@@ -381,20 +386,20 @@ export default async function ClaimsPage({
           {/* Seul le tableau défile horizontalement : la pagination doit rester
               lisible sans avoir à revenir en arrière. */}
           <div className="overflow-x-auto">
-          <table className="w-full text-left">
+          <table className="w-full text-start">
             <caption className="sr-only">
-              Réclamations reçues, {filteredCount} au total, page {page}
+              {t('caption', { count: filteredCount, page })}
             </caption>
             <thead>
               <tr className="border-b border-line bg-page">
-                {isAdmin && <Th>Vendeur</Th>}
-                <Th>Client et commande</Th>
-                <Th>Produit</Th>
-                <Th>Recommandation</Th>
-                <Th>Risque</Th>
-                <Th>Statut</Th>
-                <Th align="right">Date</Th>
-                <Th align="right">Action</Th>
+                {isAdmin && <Th>{t('columns.vendor')}</Th>}
+                <Th>{t('columns.customer')}</Th>
+                <Th>{t('columns.product')}</Th>
+                <Th>{t('columns.recommendation')}</Th>
+                <Th>{t('columns.risk')}</Th>
+                <Th>{t('columns.status')}</Th>
+                <Th align="end">{t('columns.date')}</Th>
+                <Th align="end">{t('columns.action')}</Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -435,7 +440,7 @@ export default async function ClaimsPage({
                             <p className="mt-0.5 font-mono text-[11px] text-faint">{vendorKey.name}</p>
                           </>
                         ) : (
-                          <span className="text-[12px] text-faint">Non calculé</span>
+                          <span className="text-[12px] text-faint">{t('vendorUnknown')}</span>
                         )}
                       </td>
                     )}
@@ -462,7 +467,7 @@ export default async function ClaimsPage({
                       <p className="mt-1 font-mono text-[11px] text-faint">{claim.orderId}</p>
                       {source === 'HOSTED_PAGE' && (
                         <span className="mt-1 inline-flex rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand-ink">
-                          Portail
+                          {t('portal')}
                         </span>
                       )}
                     </td>
@@ -470,15 +475,15 @@ export default async function ClaimsPage({
                     {/* Produit */}
                     <td className="px-4 py-4">
                       <p className="max-w-44 truncate text-[13px] text-ink" title={productName ?? undefined}>
-                        {productName ?? 'Non précisé'}
+                        {productName ?? t('productUnknown')}
                       </p>
-                      <p className="mt-0.5 text-[12px] text-body">{formatClaimType(claim.type)}</p>
+                      <p className="mt-0.5 text-[12px] text-body">{d.claimType(claim.type)}</p>
                       {productPrice != null ? (
                         <p className="mt-0.5 text-[11px] tabular-nums text-faint">
-                          {productPrice.toFixed(2)} DA{productQty && productQty > 1 ? ` × ${productQty}` : ''}
+                          {d.currency(productPrice.toFixed(2))}{productQty && productQty > 1 ? ` × ${productQty}` : ''}
                         </p>
                       ) : orderTotal != null ? (
-                        <p className="mt-0.5 text-[11px] tabular-nums text-faint">{orderTotal.toFixed(2)} DA</p>
+                        <p className="mt-0.5 text-[11px] tabular-nums text-faint">{d.currency(orderTotal.toFixed(2))}</p>
                       ) : null}
                     </td>
 
@@ -491,20 +496,20 @@ export default async function ClaimsPage({
                           </span>
                           <p className="mt-1.5 flex items-center gap-1 text-[11px] text-faint">
                             {isOverridden
-                              ? <><Edit2 className="size-3 shrink-0" aria-hidden /> Modifiée</>
-                              : <><Cpu className="size-3 shrink-0" aria-hidden /> Automatique</>}
+                              ? <><Edit2 className="size-3 shrink-0" aria-hidden /> {t('modified')}</>
+                              : <><Cpu className="size-3 shrink-0" aria-hidden /> {t('automatic')}</>}
                             {confidence !== null && (
-                              <span className="tabular-nums">({confidence} %)</span>
+                              <span className="tabular-nums">{t('confidence', { value: confidence })}</span>
                             )}
                           </p>
                           {refundEligible && (
                             <p className="mt-1 text-[11px] font-medium text-success">
-                              Remboursement possible
+                              {t('refundPossible')}
                             </p>
                           )}
                         </>
                       ) : (
-                        <span className="text-[12px] text-faint">Non analysée</span>
+                        <span className="text-[12px] text-faint">{t('notAnalyzed')}</span>
                       )}
                     </td>
 
@@ -513,14 +518,14 @@ export default async function ClaimsPage({
                       {band ? (
                         <>
                           <span className={`text-[12px] font-semibold tabular-nums ${band.text}`}>
-                            {Math.round(fraudScore!)} <span className="font-medium">{band.label}</span>
+                            {Math.round(fraudScore!)} <span className="font-medium">{tUi(`risk.${band.level}`)}</span>
                           </span>
                           {fraudScore !== null && fraudScore > 70 && (
-                            <p className="mt-0.5 text-[11px] text-risk-high">Contrôle conseillé</p>
+                            <p className="mt-0.5 text-[11px] text-risk-high">{t('checkAdvised')}</p>
                           )}
                         </>
                       ) : (
-                        <span className="text-[12px] text-faint">Non calculé</span>
+                        <span className="text-[12px] text-faint">{tUi('risk.none')}</span>
                       )}
                     </td>
 
@@ -528,13 +533,13 @@ export default async function ClaimsPage({
                     <td className="px-4 py-4">
                       <StatusBadge
                         status={claim.status}
-                        label={statusConfig[claim.status]?.label ?? claim.status}
+                        label={statusLabel(claim.status)}
                       />
                     </td>
 
                     {/* Date */}
-                    <td className="px-4 py-4 text-right text-[12px] tabular-nums text-body whitespace-nowrap">
-                      {formatDate(claim.createdAt)}
+                    <td className="px-4 py-4 text-end text-[12px] tabular-nums text-body whitespace-nowrap">
+                      {formatDate(claim.createdAt, locale)}
                     </td>
 
                     <td className="px-4 py-4">
@@ -548,11 +553,11 @@ export default async function ClaimsPage({
                         />
                         <a
                           href={`/dashboard/claims/${claim.id}`}
-                          aria-label={`Détail de la réclamation de ${claim.customerName}`}
+                          aria-label={t('detailAria', { name: claim.customerName })}
                           className={`inline-flex items-center gap-0.5 rounded-control text-[12px] font-semibold text-brand-ink hover:underline ${FOCUS}`}
                         >
-                          Détail
-                          <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+                          {t('detail')}
+                          <ChevronRight className="size-3.5 shrink-0 rtl:-scale-x-100" aria-hidden />
                         </a>
                       </div>
                     </td>
@@ -568,7 +573,7 @@ export default async function ClaimsPage({
             page={page}
             pageSize={PAGE_SIZE}
             total={filteredCount}
-            label="réclamations"
+            label={t('paginationLabel', { count: filteredCount })}
             hrefFor={(p) => buildUrl({ page: p > 1 ? String(p) : undefined })}
           />
         </div>
