@@ -17,9 +17,8 @@ import { createHash, randomBytes } from 'crypto'
 import bcrypt from 'bcryptjs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { env } from '@/lib/env'
 import { escapeHtml, sendEmail } from '@/lib/email'
-import { renderEmailLayout } from '@/lib/email-layout'
+import { EMAIL_BASE_URL, renderEmailLayout } from '@/lib/email-layout'
 import { BCRYPT_ROUNDS } from '@/lib/services/vendor-account'
 
 export const INVITATION_TTL_MS = 48 * 60 * 60 * 1000
@@ -61,7 +60,7 @@ export async function createInvitation(
 }
 
 export function invitationUrl(token: string): string {
-  return `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/invite/${encodeURIComponent(token)}`
+  return `${EMAIL_BASE_URL}/invite/${encodeURIComponent(token)}`
 }
 
 export async function sendInvitationEmail(to: { email: string; name: string }, token: string) {

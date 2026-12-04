@@ -24,7 +24,7 @@ export function VendorActions({ vendorId, vendorStatus, isSuspended, submittedDo
           <button
             onClick={approve}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 bg-success text-paper px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-success-hover disabled:opacity-50 transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
             {loading ? "…" : "Réactiver"}
@@ -35,7 +35,7 @@ export function VendorActions({ vendorId, vendorStatus, isSuspended, submittedDo
               <button
                 onClick={approve}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 bg-success text-paper px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-success-hover disabled:opacity-50 transition-colors"
               >
                 <Check className="w-3.5 h-3.5" />
                 {loading ? "…" : "Approuver"}
@@ -43,14 +43,14 @@ export function VendorActions({ vendorId, vendorStatus, isSuspended, submittedDo
             )}
             <button
               onClick={() => setModal("docs")}
-              className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-amber-100 transition-colors"
+              className="inline-flex items-center gap-1.5 bg-warning/8 text-warning border border-warning/25 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-warning/15 transition-colors"
             >
               <FileText className="w-3.5 h-3.5" />
               Demander docs
             </button>
             <button
               onClick={() => setModal("reject")}
-              className="inline-flex items-center gap-1.5 bg-red-50 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-red-100 transition-colors"
+              className="inline-flex items-center gap-1.5 bg-error/8 text-error border border-error/25 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-error/15 transition-colors"
             >
               {vendorStatus === "APPROVED" ? (
                 <Ban className="w-3.5 h-3.5" />

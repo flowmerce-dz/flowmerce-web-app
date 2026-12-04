@@ -32,10 +32,10 @@ export default async function AdminVendorsPage() {
   });
 
   const statusColors: Record<string, string> = {
-    PENDING:             "bg-amber-50 text-amber-700 border-amber-200",
-    APPROVED:            "bg-green-50 text-green-700 border-green-200",
-    REJECTED:            "bg-red-50 text-red-700 border-red-200",
-    DOCUMENTS_REQUESTED: "bg-amber-50 text-amber-700 border-amber-200",
+    PENDING:             "bg-warning/8 text-warning border-warning/25",
+    APPROVED:            "bg-success/8 text-success border-success/25",
+    REJECTED:            "bg-error/8 text-error border-error/25",
+    DOCUMENTS_REQUESTED: "bg-warning/8 text-warning border-warning/25",
   };
 
   const StatusIcon: Record<string, ElementType> = {
@@ -57,26 +57,25 @@ export default async function AdminVendorsPage() {
   return (
     <>
       {/* ── En-tête ── */}
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 sticky top-0 z-10">
+      <div className="bg-paper border-b border-rule px-4 sm:px-6 py-3 sticky top-0 z-10">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-sm font-semibold text-gray-900">Inscriptions vendeurs</h1>
+              <h1 className="text-sm font-semibold text-ink">Inscriptions vendeurs</h1>
               {pendingTotal > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-warning/8 text-warning border border-warning/25">
                   <Bell size={10} />
                   {pendingTotal} en attente
                 </span>
               )}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Vérifiez les demandes d&apos;inscription et les documents soumis.
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-xs text-gray-400">
-            <ClipboardList size={12} />
-            <span>{vendors.length} vendeur{vendors.length !== 1 ? "s" : ""} au total</span>
-          </div>
+          <p className="text-xs text-muted">
+            {vendors.length} vendeur{vendors.length !== 1 ? "s" : ""} au total
+          </p>
         </div>
       </div>
 
@@ -86,27 +85,24 @@ export default async function AdminVendorsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
           {[
-            { label: "En attente",    value: counts.PENDING,             color: "text-amber-600",  Icon: Clock          },
-            { label: "Docs à fournir", value: counts.DOCUMENTS_REQUESTED, color: "text-amber-600",  Icon: FileText       },
-            { label: "Approuvés",     value: counts.APPROVED,            color: "text-green-600",  Icon: CheckCircle2   },
-            { label: "Rejetés",       value: counts.REJECTED,            color: "text-red-500",    Icon: XCircle        },
-          ].map(({ label, value, color, Icon }) => (
-            <div key={label} className="bg-white border border-gray-200 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-gray-500 leading-none">{label}</p>
-                <p className={`text-lg font-semibold mt-1.5 leading-none tabular-nums ${color}`}>{value}</p>
-              </div>
-              <Icon size={15} className={`${color} opacity-40 shrink-0`} />
+            { label: "En attente",     value: counts.PENDING },
+            { label: "Docs à fournir", value: counts.DOCUMENTS_REQUESTED },
+            { label: "Approuvés",      value: counts.APPROVED },
+            { label: "Rejetés",        value: counts.REJECTED },
+          ].map(({ label, value }) => (
+            <div key={label} className="bg-paper border border-rule rounded-lg px-3.5 py-2.5">
+              <p className="text-xs text-muted leading-none">{label}</p>
+              <p className="text-lg font-semibold mt-1.5 leading-none tabular-nums text-ink">{value}</p>
             </div>
           ))}
         </div>
 
         {/* Liste des vendeurs */}
         {vendors.length === 0 ? (
-          <div className="bg-white rounded-lg border border-dashed border-gray-200 py-12 text-center">
-            <ClipboardList size={24} className="mx-auto text-gray-300 mb-2" />
-            <p className="text-sm font-medium text-gray-500">Aucun vendeur inscrit</p>
-            <p className="text-xs text-gray-400 mt-1">Les nouvelles inscriptions apparaîtront ici.</p>
+          <div className="bg-paper rounded-lg border border-dashed border-rule py-12 text-center">
+            <ClipboardList size={24} className="mx-auto text-edge mb-2" />
+            <p className="text-sm font-medium text-muted">Aucun vendeur inscrit</p>
+            <p className="text-xs text-muted mt-1">Les nouvelles inscriptions apparaîtront ici.</p>
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -122,7 +118,7 @@ export default async function AdminVendorsPage() {
 
               const StatusIconComp = StatusIcon[isSuspended ? "REJECTED" : vendor.status];
               const statusClass    = isSuspended
-                ? "bg-red-50 text-red-700 border-red-200"
+                ? "bg-error/8 text-error border-error/25"
                 : statusColors[vendor.status];
               const statusLabel    = isSuspended ? "Suspendu" : VENDOR_STATUS_LABELS[vendor.status];
 
@@ -137,16 +133,16 @@ export default async function AdminVendorsPage() {
               return (
                 <div
                   key={vendor.id}
-                  className={`bg-white rounded-lg border overflow-hidden ${
+                  className={`bg-paper rounded-lg border overflow-hidden ${
                     hasDocsToReview && pendingDocs > 0
-                      ? "border-amber-200"
-                      : "border-gray-200"
+                      ? "border-warning/25"
+                      : "border-rule"
                   }`}
                 >
                   {/* ── Ligne titre ── */}
                   <div className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3 sm:gap-4">
                     <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                      <p className="text-sm font-semibold text-gray-900">
+                      <p className="text-sm font-semibold text-ink">
                         {vendor.companyName}
                       </p>
                       <span
@@ -156,7 +152,7 @@ export default async function AdminVendorsPage() {
                         {statusLabel}
                       </span>
                       {hasDocsToReview && pendingDocs > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-500 text-white border border-amber-400">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-warning text-paper border border-warning/60">
                           <Bell size={10} />
                           {pendingDocs} doc{pendingDocs > 1 ? "s" : ""} à
                           réviser
@@ -180,12 +176,12 @@ export default async function AdminVendorsPage() {
                       dans une grille à trois colonnes forçaient une deuxième
                       ligne à moitié vide. En flux, ils tiennent sur une seule
                       ligne et ne s'enroulent que si la place manque. */}
-                  <div className="px-4 sm:px-5 pb-3 border-t border-gray-100 pt-3">
+                  <div className="px-4 sm:px-5 pb-3 border-t border-rule pt-3">
                     <dl className="flex flex-wrap gap-x-7 gap-y-2.5">
                       {infoRows.map(({ label, value }) => (
                         <div key={label} className="min-w-0">
-                          <dt className="text-[11px] leading-none text-gray-400">{label}</dt>
-                          <dd className="text-xs font-medium text-gray-800 mt-1 leading-tight break-all">
+                          <dt className="text-[11px] leading-none text-muted">{label}</dt>
+                          <dd className="text-xs font-medium text-ink mt-1 leading-tight break-all">
                             {value}
                           </dd>
                         </div>
@@ -194,12 +190,12 @@ export default async function AdminVendorsPage() {
 
                     {/* Note rejet ou suspension */}
                     {vendor.rejectionReason && !isSuspended && (
-                      <div className="mt-2.5 flex items-start gap-2 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                      <div className="mt-2.5 flex items-start gap-2 bg-error/8 border border-error/25 rounded-lg px-3 py-2">
                         <AlertTriangle
                           size={12}
-                          className="text-red-500 shrink-0 mt-0.5"
+                          className="text-error shrink-0 mt-0.5"
                         />
-                        <p className="text-xs text-red-700">
+                        <p className="text-xs text-error">
                           <span className="font-semibold">
                             Motif de rejet :{" "}
                           </span>
@@ -208,12 +204,12 @@ export default async function AdminVendorsPage() {
                       </div>
                     )}
                     {isSuspended && (
-                      <div className="mt-2.5 flex items-start gap-2 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                      <div className="mt-2.5 flex items-start gap-2 bg-error/8 border border-error/25 rounded-lg px-3 py-2">
                         <AlertTriangle
                           size={12}
-                          className="text-red-500 shrink-0 mt-0.5"
+                          className="text-error shrink-0 mt-0.5"
                         />
-                        <p className="text-xs text-red-700">
+                        <p className="text-xs text-error">
                           <span className="font-semibold">
                             Motif de suspension :{" "}
                           </span>
@@ -237,12 +233,12 @@ export default async function AdminVendorsPage() {
                               key={docType}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${
                                 accepted
-                                  ? "bg-green-50 text-green-700 border-green-200"
+                                  ? "bg-success/8 text-success border-success/25"
                                   : rejected
-                                  ? "bg-red-50 text-red-700 border-red-200"
+                                  ? "bg-error/8 text-error border-error/25"
                                   : submitted
-                                  ? "bg-amber-50 text-amber-700 border-amber-200"
-                                  : "bg-gray-50 text-gray-500 border-gray-200"
+                                  ? "bg-warning/8 text-warning border-warning/25"
+                                  : "bg-paper-2 text-muted border-rule"
                               }`}
                             >
                               {accepted ? (
@@ -252,7 +248,7 @@ export default async function AdminVendorsPage() {
                               ) : submitted ? (
                                 <Clock size={10} />
                               ) : (
-                                <div className="w-2 h-2 rounded-full border border-gray-300" />
+                                <div className="w-2 h-2 rounded-full border border-edge" />
                               )}
                               {DOCUMENT_TYPE_LABELS[
                                 docType as keyof typeof DOCUMENT_TYPE_LABELS
@@ -264,7 +260,7 @@ export default async function AdminVendorsPage() {
 
                       <Link
                         href={`/admin/clients/${vendor.id}`}
-                        className="ml-auto text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                        className="ml-auto rounded text-xs font-medium text-accent hover:text-accent-hover hover:underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                       >
                         Voir le profil complet
                       </Link>
@@ -273,7 +269,7 @@ export default async function AdminVendorsPage() {
 
                   {/* ── Section révision documents ── */}
                   {hasDocsToReview && (
-                    <div className="border-t border-amber-100 bg-amber-50/30 px-4 sm:px-5 py-4">
+                    <div className="border-t border-warning/25 bg-warning/8 px-4 sm:px-5 py-4">
                       <DocumentReviewSection
                         vendorId={vendor.id}
                         vendorStatus={vendor.status}

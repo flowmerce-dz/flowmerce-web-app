@@ -34,8 +34,13 @@ const C = EMAIL_COLORS
 const FONT =
   "'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
-/** Les images d'email doivent être publiques : localhost ne marcherait pas. */
-export const EMAIL_ASSET_BASE_URL = process.env.APP_URL || 'https://www.flowmerce-dz.com'
+/**
+ * URL publique du site, pour les images et les liens des emails : le
+ * destinataire ouvre l'email ailleurs que sur la machine qui l'envoie,
+ * localhost ne marcherait pas. Production par défaut, `APP_URL` pour une
+ * autre cible.
+ */
+export const EMAIL_BASE_URL = (process.env.APP_URL || 'https://www.flowmerce-dz.com').replace(/\/$/, '')
 
 export interface EmailDetail {
   label: string
@@ -135,7 +140,7 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
       <tr>
         <td style="vertical-align:middle;">
-          <img src="${EMAIL_ASSET_BASE_URL}/logo-mark.png" alt="" width="36" height="36"
+          <img src="${EMAIL_BASE_URL}/logo-mark.png" alt="" width="36" height="36"
                style="display:block;border:0;border-radius:10px;" />
         </td>
         <td style="vertical-align:middle;padding-left:10px;font-family:${FONT};font-size:19px;font-weight:800;letter-spacing:-0.4px;color:${C.ink};">

@@ -42,12 +42,12 @@ const INVITATION_LABELS: Record<InvitationStatus, string> = {
 };
 
 const INPUT =
-  "w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100";
-const LABEL = "mb-1 block text-xs font-semibold text-gray-700";
+  "w-full rounded-lg border border-rule px-3 py-2 text-sm text-ink focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/25";
+const LABEL = "mb-1 block text-xs font-semibold text-ink-2";
 const BTN_PRIMARY =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-orange-600 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-paper transition-colors hover:bg-accent disabled:opacity-50";
 const BTN_GHOST =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-rule bg-paper px-3 py-1.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-paper-2 disabled:opacity-50";
 
 export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
   const router = useRouter();
@@ -92,11 +92,11 @@ export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
 
   return (
     <>
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 sticky top-0 z-10">
+      <div className="bg-paper border-b border-rule px-4 sm:px-6 py-3 sticky top-0 z-10">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <div>
-            <h1 className="text-sm font-semibold text-gray-900">Liste d’attente</h1>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <h1 className="text-sm font-semibold text-ink">Liste d’attente</h1>
+            <p className="text-xs text-muted mt-0.5">
               {rows.length} demande{rows.length !== 1 ? "s" : ""}, {converted} convertie
               {converted !== 1 ? "s" : ""}.
             </p>
@@ -114,10 +114,10 @@ export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
             role={notice.tone === "error" ? "alert" : "status"}
             className={`rounded-lg border px-3.5 py-2.5 text-xs ${
               notice.tone === "success"
-                ? "border-green-200 bg-green-50 text-green-800"
+                ? "border-success/25 bg-success/8 text-success-hover"
                 : notice.tone === "warning"
-                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                  : "border-red-200 bg-red-50 text-red-700"
+                  ? "border-warning/25 bg-warning/8 text-warning"
+                  : "border-error/25 bg-error/8 text-error"
             }`}
           >
             {notice.text}
@@ -125,47 +125,47 @@ export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
         )}
 
         {rows.length === 0 ? (
-          <div className="bg-white rounded-lg border border-dashed border-gray-200 py-12 text-center">
-            <ListTodo size={24} className="mx-auto text-gray-300 mb-2" aria-hidden />
-            <p className="text-sm font-medium text-gray-500">Aucune demande</p>
-            <p className="text-xs text-gray-400 mt-1">
+          <div className="bg-paper rounded-lg border border-dashed border-rule py-12 text-center">
+            <ListTodo size={24} className="mx-auto text-edge mb-2" aria-hidden />
+            <p className="text-sm font-medium text-muted">Aucune demande</p>
+            <p className="text-xs text-muted mt-1">
               Les inscriptions à la liste d’attente apparaîtront ici.
             </p>
           </div>
         ) : (
-          <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+          <div className="bg-paper border border-rule rounded-lg overflow-x-auto">
             <table className="w-full min-w-175">
-              <thead className="bg-gray-50 border-b border-gray-200">
+              <thead className="bg-paper-2 border-b border-rule">
                 <tr>
                   {["Nom", "Boutique", "Téléphone", "Email", "Date", "Statut", ""].map((col) => (
                     <th
                       key={col}
-                      className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-5 py-3"
+                      className="text-left text-xs font-semibold text-muted px-5 py-3"
                     >
                       {col}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-rule">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3.5 text-sm font-medium text-gray-800">{row.name}</td>
-                    <td className="px-5 py-3.5 text-sm text-gray-700">{row.shopName}</td>
-                    <td className="px-5 py-3.5 text-sm text-gray-700 tabular-nums whitespace-nowrap">{row.phone}</td>
-                    <td className="px-5 py-3.5 text-sm text-gray-700">{row.email}</td>
-                    <td className="px-5 py-3.5 text-sm text-gray-500 tabular-nums">{formatDate(row.createdAt)}</td>
+                  <tr key={row.id} className="hover:bg-paper-2 transition-colors">
+                    <td className="px-5 py-3.5 text-sm font-medium text-ink">{row.name}</td>
+                    <td className="px-5 py-3.5 text-sm text-ink-2">{row.shopName}</td>
+                    <td className="px-5 py-3.5 text-sm text-ink-2 tabular-nums whitespace-nowrap">{row.phone}</td>
+                    <td className="px-5 py-3.5 text-sm text-ink-2">{row.email}</td>
+                    <td className="px-5 py-3.5 text-sm text-muted tabular-nums">{formatDate(row.createdAt)}</td>
                     <td className="px-5 py-3.5">
                       {row.convertedAt ? (
                         <>
-                          <span className="inline-flex items-center gap-1 rounded border border-green-200 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">
+                          <span className="inline-flex items-center gap-1 rounded border border-success/25 bg-success/8 px-2 py-0.5 text-xs font-medium text-success">
                             <CheckCircle2 size={10} aria-hidden />
                             Converti le {formatDate(row.convertedAt)}
                           </span>
                           {row.invitation && (
                             <p
                               className={`mt-1 text-xs ${
-                                row.invitation === "EXPIRED" ? "text-red-600" : "text-gray-400"
+                                row.invitation === "EXPIRED" ? "text-error" : "text-muted"
                               }`}
                             >
                               {INVITATION_LABELS[row.invitation]}
@@ -173,7 +173,7 @@ export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
                           )}
                         </>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                        <span className="inline-flex items-center gap-1 rounded border border-warning/25 bg-warning/8 px-2 py-0.5 text-xs font-medium text-warning">
                           <Clock size={10} aria-hidden />
                           Non converti
                         </span>
@@ -193,7 +193,7 @@ export function WaitlistManager({ rows }: { rows: WaitlistRow[] }) {
                           className={BTN_GHOST}
                         >
                           {resending === row.id ? (
-                            <Loader2 size={13} className="animate-spin" aria-hidden />
+                            <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden />
                           ) : (
                             <Mail size={13} aria-hidden />
                           )}
@@ -272,7 +272,7 @@ function CreateAccountModal({
       if (!res.ok) {
         setError(
           json.details?.length > 0
-            ? json.details.map((d: { path: string[]; message: string }) => `${d.path.join(".")} : ${d.message}`).join(" · ")
+            ? json.details.map((d: { path: string[]; message: string }) => `${d.path.join(".")} : ${d.message}`).join(" ; ")
             : json.error ?? "Création impossible.",
         );
         return;
@@ -286,20 +286,20 @@ function CreateAccountModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+    <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 px-4">
       <form
         onSubmit={handleSubmit}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-account-title"
-        className="bg-white rounded-xl shadow-lg w-full max-w-lg border border-gray-200 max-h-[90dvh] overflow-y-auto"
+        className="bg-paper rounded-xl shadow-lg w-full max-w-lg border border-rule max-h-[90dvh] overflow-y-auto"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-rule">
           <div>
-            <h3 id="create-account-title" className="text-sm font-semibold text-gray-900">
+            <h3 id="create-account-title" className="text-sm font-semibold text-ink">
               {entryId ? "Créer le compte" : "Nouveau compte"}
             </h3>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Le marchand recevra un email pour définir son mot de passe (lien valable 48 h).
             </p>
           </div>
@@ -307,7 +307,7 @@ function CreateAccountModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="text-gray-400 hover:text-gray-600 transition-colors"
+            className="text-muted hover:text-ink-2 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -315,7 +315,7 @@ function CreateAccountModal({
 
         <div className="px-5 py-4 grid gap-3.5 sm:grid-cols-2">
           {error && (
-            <p role="alert" className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <p role="alert" className="sm:col-span-2 rounded-lg border border-error/25 bg-error/8 px-3 py-2 text-xs text-error">
               {error}
             </p>
           )}
@@ -341,7 +341,7 @@ function CreateAccountModal({
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="acc-website" className={LABEL}>
-              Site web <span className="font-normal text-gray-400">(facultatif)</span>
+              Site web <span className="font-normal text-muted">(facultatif)</span>
             </label>
             <input id="acc-website" type="url" placeholder="https://" value={values.website} onChange={set("website")} className={INPUT} />
           </div>
@@ -358,8 +358,8 @@ function CreateAccountModal({
                     aria-pressed={active}
                     className={`rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
                       active
-                        ? "border-orange-400 bg-orange-50 text-orange-700"
-                        : "border-gray-200 text-gray-600 hover:border-orange-200"
+                        ? "border-accent/60 bg-accent/8 text-accent"
+                        : "border-rule text-ink-2 hover:border-accent/25"
                     }`}
                   >
                     {cat.label}
@@ -370,7 +370,7 @@ function CreateAccountModal({
           </fieldset>
         </div>
 
-        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-gray-200">
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-rule">
           <button type="button" onClick={onClose} className={BTN_GHOST}>
             Annuler
           </button>
@@ -379,7 +379,7 @@ function CreateAccountModal({
             disabled={loading || values.categories.length === 0}
             className={BTN_PRIMARY}
           >
-            {loading && <Loader2 size={13} className="animate-spin" aria-hidden />}
+            {loading && <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden />}
             Créer et inviter
           </button>
         </div>

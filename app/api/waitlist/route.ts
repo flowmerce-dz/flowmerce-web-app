@@ -13,8 +13,7 @@ import { NextRequest, NextResponse, after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { escapeHtml, sendEmail } from '@/lib/email'
-import { renderEmailLayout } from '@/lib/email-layout'
-import { env } from '@/lib/env'
+import { EMAIL_BASE_URL, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
 import { WaitlistSchema } from '@/lib/waitlist'
 
@@ -81,7 +80,7 @@ export async function POST(req: NextRequest) {
           { label: 'Téléphone', value: phone, href: `tel:${phone}` },
           { label: 'Email',     value: email, href: `mailto:${email}` },
         ],
-        cta: { label: 'Ouvrir la liste d’attente', url: `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')}/admin/waitlist` },
+        cta: { label: 'Ouvrir la liste d’attente', url: `${EMAIL_BASE_URL}/admin/waitlist` },
       }),
     }).catch((err) => log.error('waitlist.notify_error', { err: String(err) })),
   )

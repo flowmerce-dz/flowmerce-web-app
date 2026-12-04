@@ -327,25 +327,25 @@ export default function AdminClaimsPage() {
   return (
     <>
       {/* ── Header ── */}
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-3 sm:py-4 sticky top-0 z-10">
+      <div className="bg-paper border-b border-rule px-4 sm:px-8 py-3 sm:py-4 sticky top-0 z-10">
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-sm font-semibold text-gray-900">
+              <h1 className="text-sm font-semibold text-ink">
                 Réclamations
               </h1>
               {!loading && !error && (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-accent/8 text-accent border border-accent/25">
                   {filtered.length} résultat
                   {filtered.length !== 1 ? "s" : ""}
                 </span>
               )}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Données ML de toutes les réclamations vendeurs.
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-xs text-gray-400">
+          <div className="flex items-center gap-1.5 text-xs text-muted">
             <FileWarning size={12} />
             <span>
               {claims.length} réclamation{claims.length !== 1 ? "s" : ""} au
@@ -359,50 +359,44 @@ export default function AdminClaimsPage() {
       <div className="px-4 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
         {/* Stats + Export */}
         {!loading && !error && (
-          <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-5">
+          <div className="bg-paper border border-rule rounded-lg p-4 sm:p-5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
                 {
                   label: "Réclamations totales",
                   value: claims.length,
-                  color: "text-indigo-600",
                 },
                 {
                   label: "À exporter",
                   value: toExport,
-                  color: "text-amber-600",
                 },
                 {
                   label: "Déjà exportées",
                   value: exportedCount,
-                  color: "text-green-600",
                 },
                 {
                   label: "Sans données ML",
                   value: noMlDataCount,
-                  color: "text-gray-400",
                 },
-              ].map(({ label, value, color }) => (
+              ].map(({ label, value }) => (
                 <div key={label}>
-                  <p className="text-xs text-gray-500">{label}</p>
-                  <p
-                    className={`text-2xl font-bold mt-1 tabular-nums ${color}`}
-                  >
+                  <p className="text-xs text-muted">{label}</p>
+                  <p className="text-2xl font-semibold mt-1 tabular-nums text-ink">
                     {value}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="mt-4 pt-4 border-t border-gray-100">
+            <div className="mt-4 pt-4 border-t border-rule">
               {exporting ? (
                 <div className="flex items-center gap-3">
                   <Loader2
                     size={16}
-                    className="text-indigo-500 animate-spin shrink-0"
+                    className="text-accent animate-spin motion-reduce:animate-none shrink-0"
                   />
                   <div className="text-sm">
-                    <p className="font-medium text-gray-700">
+                    <p className="font-medium text-ink-2">
                       Exportation…
                       {exportProgress &&
                         exportProgress.total > 0 && (
@@ -416,9 +410,9 @@ export default function AdminClaimsPage() {
                         )}
                     </p>
                     {exportProgress && (
-                      <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+                      <p className="text-xs text-muted mt-0.5 tabular-nums">
                         {exportProgress.exported} exportée
-                        {exportProgress.exported > 1 ? "s" : ""} ·{" "}
+                        {exportProgress.exported > 1 ? "s" : ""},{" "}
                         {exportProgress.failed} échec
                         {exportProgress.failed > 1 ? "s" : ""}
                       </p>
@@ -427,14 +421,15 @@ export default function AdminClaimsPage() {
                 </div>
               ) : (
                 <button
+                  type="button"
                   onClick={exportToML}
                   disabled={toExport === 0}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-3 rounded-lg text-xs font-medium bg-accent text-accent-ink hover:bg-accent-hover active:translate-y-px motion-reduce:transform-none transition-[background-color,transform] disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
                   <CloudUpload size={14} />
                   Exporter vers le dataset ML
                   {toExport > 0 && (
-                    <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-semibold tabular-nums">
+                    <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded bg-paper/20 text-xs font-semibold tabular-nums">
                       {toExport}
                     </span>
                   )}
@@ -446,12 +441,12 @@ export default function AdminClaimsPage() {
 
         {/* ── Loading ── */}
         {loading && (
-          <div className="bg-white rounded-lg border border-gray-200 py-24 text-center">
+          <div className="bg-paper rounded-lg border border-rule py-24 text-center">
             <Loader2
               size={24}
-              className="mx-auto text-indigo-400 mb-3 animate-spin"
+              className="mx-auto text-accent mb-3 animate-spin motion-reduce:animate-none"
             />
-            <p className="text-sm font-medium text-gray-500">
+            <p className="text-sm font-medium text-muted">
               Chargement des réclamations…
             </p>
           </div>
@@ -459,18 +454,18 @@ export default function AdminClaimsPage() {
 
         {/* ── Error ── */}
         {!loading && error && (
-          <div className="bg-white rounded-lg border border-red-200 py-12 px-6 text-center">
+          <div className="bg-paper rounded-lg border border-error/25 py-12 px-6 text-center">
             <AlertTriangle
               size={24}
-              className="mx-auto text-red-400 mb-3"
+              className="mx-auto text-error mb-3"
             />
-            <p className="text-sm font-medium text-red-700 mb-1">
+            <p className="text-sm font-medium text-error mb-1">
               Impossible de charger les réclamations
             </p>
-            <p className="text-xs text-red-500 mb-4">{error}</p>
+            <p className="text-xs text-error mb-4">{error}</p>
             <button
               onClick={fetchClaims}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-error/8 text-error border border-error/25 hover:bg-error/15 transition-colors"
             >
               <RefreshCw size={12} />
               Réessayer
@@ -480,12 +475,12 @@ export default function AdminClaimsPage() {
 
         {/* ── Empty ── */}
         {!loading && !error && claims.length === 0 && (
-          <div className="bg-white rounded-lg border border-dashed border-gray-200 py-16 text-center">
-            <FileWarning size={24} className="mx-auto text-gray-300 mb-2" />
-            <p className="text-sm font-medium text-gray-500">
+          <div className="bg-paper rounded-lg border border-dashed border-rule py-16 text-center">
+            <FileWarning size={24} className="mx-auto text-edge mb-2" />
+            <p className="text-sm font-medium text-muted">
               Aucune réclamation
             </p>
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="text-xs text-muted mt-1">
               Les réclamations apparaîtront ici lorsqu&apos;elles seront
               soumises.
             </p>
@@ -497,16 +492,18 @@ export default function AdminClaimsPage() {
           <>
             {/* Search + filter + pagination info */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <div className="inline-flex self-start rounded-lg border border-rule bg-paper p-0.5">
                   {FILTERS.map((f) => (
                     <button
                       key={f.key}
+                      type="button"
                       onClick={() => setExportFilter(f.key)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      aria-pressed={exportFilter === f.key}
+                      className={`whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
                         exportFilter === f.key
-                          ? "bg-indigo-50 text-indigo-700"
-                          : "text-gray-500 hover:text-gray-700"
+                          ? "bg-accent/8 text-accent"
+                          : "text-muted hover:text-ink-2"
                       }`}
                     >
                       {f.label}
@@ -516,7 +513,7 @@ export default function AdminClaimsPage() {
                 <div className="relative w-full sm:w-64">
                   <Search
                     size={14}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
                   />
                   <input
                     id="claims-search"
@@ -524,28 +521,28 @@ export default function AdminClaimsPage() {
                     placeholder="Rechercher…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-300 transition-colors"
+                    className="w-full pl-9 pr-3 py-2 text-sm border border-rule rounded-lg bg-paper focus:outline-none focus:ring-2 focus:ring-accent/25 focus:border-accent/25 transition-colors"
                   />
                 </div>
               </div>
-              <p className="text-xs text-gray-400 tabular-nums whitespace-nowrap">
-                Page {safePage + 1} / {totalPages} · {sorted.length} ligne
+              <p className="text-xs text-muted tabular-nums whitespace-nowrap">
+                Page {safePage + 1} / {totalPages}, {sorted.length} ligne
                 {sorted.length !== 1 ? "s" : ""}
               </p>
             </div>
 
             {/* Data table */}
-            <div className="bg-white border border-gray-200 rounded-lg">
+            <div className="bg-paper border border-rule rounded-lg">
               <div className="overflow-x-auto">
                 <table className="w-full" style={{ minWidth: "2800px" }}>
-                  <thead className="bg-gray-50 border-b border-gray-200">
+                  <thead className="bg-paper-2 border-b border-rule">
                     <tr>
                       {COLUMNS.map((col) => {
                         const isActive = sortKey === col.key;
                         return (
                           <th
                             key={col.key}
-                            className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-3 select-none cursor-pointer hover:bg-gray-100 transition-colors"
+                            className="text-left text-xs font-semibold text-muted px-4 py-3 select-none cursor-pointer hover:bg-paper-3 transition-colors"
                             style={{ minWidth: col.minW }}
                             onClick={() => toggleSort(col.key)}
                           >
@@ -553,12 +550,12 @@ export default function AdminClaimsPage() {
                               {col.label}
                               {isActive ? (
                                 sortDir === "asc" ? (
-                                  <ChevronUp size={12} className="text-indigo-600" />
+                                  <ChevronUp size={12} className="text-accent" />
                                 ) : (
-                                  <ChevronDown size={12} className="text-indigo-600" />
+                                  <ChevronDown size={12} className="text-accent" />
                                 )
                               ) : (
-                                <ChevronsUpDown size={12} className="text-gray-300" />
+                                <ChevronsUpDown size={12} className="text-edge" />
                               )}
                             </span>
                           </th>
@@ -566,12 +563,12 @@ export default function AdminClaimsPage() {
                       })}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-rule">
                     {paginated.length === 0 ? (
                       <tr>
                         <td
                           colSpan={COLUMNS.length}
-                          className="px-4 py-12 text-center text-sm text-gray-400"
+                          className="px-4 py-12 text-center text-sm text-muted"
                         >
                           {exportFilter === "all"
                             ? `Aucun résultat pour "${search}"`
@@ -586,12 +583,12 @@ export default function AdminClaimsPage() {
                         return (
                           <tr
                             key={row.id}
-                            className={`hover:bg-gray-50 transition-colors ${
-                              noMlData ? "bg-gray-50/60" : ""
+                            className={`hover:bg-paper-2 transition-colors ${
+                              noMlData ? "bg-paper-2" : ""
                             }`}
                             title={
                               noMlData
-                                ? "Aucune donnée ML enregistrée — cette réclamation sera ignorée par l'export."
+                                ? "Aucune donnée ML enregistrée : cette réclamation sera ignorée par l'export."
                                 : undefined
                             }
                           >
@@ -599,7 +596,7 @@ export default function AdminClaimsPage() {
                               <td
                                 key={col.key}
                                 className={`px-4 py-3 text-sm whitespace-nowrap ${
-                                  noMlData ? "text-gray-400 italic" : "text-gray-700"
+                                  noMlData ? "text-muted italic" : "text-ink-2"
                                 }`}
                               >
                                 {row[col.key]}
@@ -634,8 +631,8 @@ export default function AdminClaimsPage() {
             fixed right-4 top-4 z-50
             px-3 py-2 rounded-lg text-xs font-medium shadow-lg
             ${toast.type === "success"
-              ? "bg-green-50 text-green-700 border border-green-200"
-              : "bg-red-50 text-red-700 border border-red-200"
+              ? "bg-success/8 text-success border border-success/25"
+              : "bg-error/8 text-error border border-error/25"
             }
           `}
         >

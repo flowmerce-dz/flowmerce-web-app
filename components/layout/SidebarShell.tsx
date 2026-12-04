@@ -48,7 +48,7 @@ export function SidebarShell({
       <aside
         id="dashboard-sidebar"
         inert={isCompact && !open ? true : undefined}
-        className={`fixed md:static inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-line bg-surface transition-transform duration-200 ${
+        className={`fixed md:static inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-line bg-surface transition-transform duration-200 motion-reduce:transition-none ${
           open ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         }`}
       >
@@ -56,7 +56,7 @@ export function SidebarShell({
           type="button"
           onClick={() => setOpen(false)}
           aria-label="Fermer le menu"
-          className={`absolute right-3 top-3 rounded-control p-1.5 text-body transition-colors hover:bg-brand-soft hover:text-ink md:hidden ${FOCUS}`}
+          className={`absolute right-3 top-3 rounded-control p-1.5 text-body transition-colors hover:bg-brand-soft hover:text-ink active:bg-brand-soft/70 disabled:cursor-not-allowed disabled:opacity-55 md:hidden ${FOCUS}`}
         >
           <X size={18} aria-hidden />
         </button>
@@ -71,7 +71,7 @@ export function SidebarShell({
             aria-label="Ouvrir le menu"
             aria-expanded={open}
             aria-controls="dashboard-sidebar"
-            className={`rounded-control p-1.5 text-body transition-colors hover:bg-brand-soft hover:text-ink ${FOCUS}`}
+            className={`rounded-control p-1.5 text-body transition-colors hover:bg-brand-soft hover:text-ink active:bg-brand-soft/70 disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS}`}
           >
             <Menu size={20} aria-hidden />
           </button>
