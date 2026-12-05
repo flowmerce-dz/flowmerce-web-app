@@ -24,7 +24,7 @@ beforeEach(() => {
 describe('GET /api/health', () => {
   it('retourne 200 avec status ok si tout fonctionne', async () => {
     const prisma = (await import('@/lib/prisma')).prisma
-    prisma.$queryRaw.mockResolvedValue([{ 1: 1 }])
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ 1: 1 }])
 
     const { GET } = await import('@/app/api/health/route')
     const req = new NextRequest('http://localhost:3000/api/health')
@@ -38,7 +38,7 @@ describe('GET /api/health', () => {
 
   it('retourne 503 si la DB est down', async () => {
     const prisma = (await import('@/lib/prisma')).prisma
-    prisma.$queryRaw.mockRejectedValue(new Error('Connection refused'))
+    vi.mocked(prisma.$queryRaw).mockRejectedValue(new Error('Connection refused'))
 
     const { GET } = await import('@/app/api/health/route')
     const req = new NextRequest('http://localhost:3000/api/health')

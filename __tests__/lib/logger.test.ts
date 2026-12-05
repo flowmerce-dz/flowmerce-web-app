@@ -6,6 +6,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('logger', () => {
@@ -27,8 +28,8 @@ describe('logger', () => {
   })
 
   it('log en mode debug si LOG_LEVEL=debug', async () => {
-    process.env.LOG_LEVEL = 'debug'
-    process.env.NODE_ENV = 'test'
+    vi.stubEnv('LOG_LEVEL', 'debug')
+    vi.stubEnv('NODE_ENV', 'test')
     const { log } = await import('@/lib/logger')
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
     log.debug('test msg', { key: 'val' })
@@ -37,8 +38,8 @@ describe('logger', () => {
   })
 
   it('n\'émet pas de debug si LOG_LEVEL=info', async () => {
-    process.env.LOG_LEVEL = 'info'
-    process.env.NODE_ENV = 'test'
+    vi.stubEnv('LOG_LEVEL', 'info')
+    vi.stubEnv('NODE_ENV', 'test')
     const { log } = await import('@/lib/logger')
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
     log.debug('should not appear')
@@ -47,7 +48,7 @@ describe('logger', () => {
   })
 
   it('utilise console.error pour les logs error', async () => {
-    process.env.LOG_LEVEL = 'debug'
+    vi.stubEnv('LOG_LEVEL', 'debug')
     const { log } = await import('@/lib/logger')
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     log.error('error msg')
@@ -56,7 +57,7 @@ describe('logger', () => {
   })
 
   it('utilise console.warn pour les logs warn', async () => {
-    process.env.LOG_LEVEL = 'debug'
+    vi.stubEnv('LOG_LEVEL', 'debug')
     const { log } = await import('@/lib/logger')
     const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     log.warn('warn msg')
