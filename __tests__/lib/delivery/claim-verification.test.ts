@@ -98,6 +98,23 @@ describe('rapprochement du produit', () => {
   it('1. sans SKU, le nom normalisé, s’il désigne un seul produit', () => {
     expect(matchProduct([A, B], { sku: null, name: 'sandales cuir' })).toBe(B)
   })
+  it('normalise la ponctuation : toute suite hors lettres et chiffres devient une espace', () => {
+    expect(normalizeProductName('Produit — 05 Bright & butta')).toBe('produit 05 bright butta')
+    expect(normalizeProductName('Lait-Crème  (75ml)')).toBe('lait creme 75ml')
+  })
+  it('1. séparateur de variante différent (cas ALM-2026-000129) : rapproché, sans retenir l’autre variante', () => {
+    const variant05 = {
+      productId: 'a', productName: 'Nyx U Butta Werk Buttermelt Highlither Bmh15 5g 05 Bright & butta',
+      productSku: 'NYX-U-BUTTA-WERK-BUTTERMELT-HIGHLITHER-BMH15-5G-01', quantity: 1,
+    }
+    const variant15 = {
+      productId: 'b', productName: 'Nyx U Butta Werk Buttermelt Highlither Bmh15 5g 15 U butta werk',
+      productSku: 'NYX-U-BUTTA-WERK-BUTTERMELT-HIGHLITHER-BMH15-5G-02', quantity: 1,
+    }
+    const wanted = { sku: null, name: 'Nyx U Butta Werk Buttermelt Highlither Bmh15 5g — 05 Bright & butta' }
+    expect(matchProduct([variant15, variant05, A, B], wanted)).toBe(variant05)
+    expect(matchProduct([variant15, A, B], wanted)).toBeNull()
+  })
   it('1. deux produits du même nom : pas de rapprochement par le nom', () => {
     expect(matchProduct([A, C], { sku: null, name: 'Robe été fleurie' })).toBeNull()
   })

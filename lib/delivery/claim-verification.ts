@@ -97,12 +97,21 @@ export function phoneMatches(
   return parcelPhones.some((p) => phoneKey(p) === wanted)
 }
 
-/** Minuscules, sans accents, espaces multiples réduits, sans espaces aux bords. */
+/**
+ * Minuscules, sans accents ; toute suite de caractères qui ne sont ni des
+ * lettres ni des chiffres (ponctuation, tirets, symboles, espaces) devient une
+ * espace ; espaces multiples réduits, sans espaces aux bords.
+ *
+ * Boutique et transporteur ne séparent pas le nom de la variante de la même
+ * façon : « Produit — 05 Teinte » chez l'une, « Produit 05 Teinte » chez
+ * l'autre. Seuls les mots comptent.
+ */
 export function normalizeProductName(name: string | null | undefined): string {
   return (name ?? '')
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
