@@ -33,7 +33,7 @@
 // Réponse 201:
 // {
 //   "token":      "ret_xxxxxxxxxxx",
-//   "url":        "https://flowmerce.app/return/ret_xxxxxxxxxxx",
+//   "url":        "https://www.flowmerce-dz.com/return/ret_xxxxxxxxxxx",
 //   "expires_at": "2026-05-07T18:00:00.000Z"
 // }
 
