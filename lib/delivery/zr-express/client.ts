@@ -3,10 +3,10 @@
 // Client HTTP de l'API ZR Express. STRICTEMENT SERVEUR : il manipule la
 // secretKey du marchand.
 //
-// Infrastructure commune aux futures fonctionnalités (colis, échanges,
-// remboursements) : `zrRequest` porte la base URL, la version d'API, les
-// en-têtes d'authentification, le délai de 10 s et la traduction des erreurs.
-// Seule `verifyCredentials` est exposée pour l'instant.
+// `zrRequest` porte la base URL, la version d'API, les en-têtes
+// d'authentification, le délai de 10 s et la traduction des erreurs. Au-dessus :
+// `verifyCredentials` (connexion du marchand), `findParcelByExternalId` et
+// `getParcel` (vérification d'une réclamation).
 //
 // Authentification ZR :
 //   · X-Api-Key : <secretKey>   — toujours (pas de Bearer) ;
@@ -28,8 +28,10 @@ export type ZrErrorCode =
   | 'unauthorized'
   /** 429 : limite de 300 requêtes / 60 s atteinte. */
   | 'rate_limited'
-  /** Erreur réseau, délai dépassé ou 5xx. */
+  /** Erreur réseau ou 5xx. */
   | 'unreachable'
+  /** Délai dépassé (celui de la requête ou celui de l'appelant). */
+  | 'timeout'
   /** Autre statut, ou réponse qui n'a pas la forme attendue. */
   | 'unexpected'
 
@@ -52,6 +54,8 @@ export interface ZrAuth {
 interface ZrRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?:   unknown
+  /** Délai global de l'appelant, en plus du délai de 10 s propre à la requête. */
+  signal?: AbortSignal
 }
 
 function mapStatus(status: number): ZrErrorCode {
@@ -68,7 +72,8 @@ function mapStatus(status: number): ZrErrorCode {
 export async function zrRequest<T>(
   path: string,
   auth: ZrAuth,
-  schema: z.ZodType<T>,
+  // Entrée `unknown` : un schéma peut normaliser (ex. `undefined` → `null`).
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   options: ZrRequestOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -78,19 +83,23 @@ export async function zrRequest<T>(
   if (auth.tenantId) headers['X-Tenant'] = auth.tenantId
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
 
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const signal  = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+
   let res: Response
   try {
     res = await fetch(`${BASE_URL}/api/v${API_VERSION}${path}`, {
       method:   options.method ?? 'GET',
       headers,
       body:     options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal:   AbortSignal.timeout(TIMEOUT_MS),
+      signal,
       cache:    'no-store',
       redirect: 'error',
     })
   } catch {
     // TypeError réseau, AbortError / TimeoutError : détail volontairement perdu.
-    throw new ZrExpressError('unreachable')
+    // Le signal dit lequel des deux : un délai écoulé l'a interrompu.
+    throw new ZrExpressError(signal.aborted ? 'timeout' : 'unreachable')
   }
 
   if (!res.ok) {
@@ -103,7 +112,7 @@ export async function zrRequest<T>(
   try {
     json = await res.json()
   } catch {
-    throw new ZrExpressError('unexpected', res.status)
+    throw new ZrExpressError(signal.aborted ? 'timeout' : 'unexpected', res.status)
   }
 
   const parsed = schema.safeParse(json)
@@ -146,8 +155,111 @@ export async function verifyCredentials(secretKey: string, tenantId: string): Pr
     switch (err.code) {
       case 'unauthorized': return { ok: false, reason: 'invalid_key' }
       case 'rate_limited': return { ok: false, reason: 'rate_limited' }
+      case 'timeout':
       case 'unreachable':  return { ok: false, reason: 'unreachable' }
       default:             return { ok: false, reason: 'unexpected' }
     }
   }
+}
+
+// ── Colis ────────────────────────────────────────────────────────────────────
+//
+// Seuls les champs utiles à la vérification d'une réclamation sont lus : zod
+// écarte le reste de la réponse (adresse, montants, historique…), qui n'est
+// donc jamais conservé ni journalisé par erreur.
+
+const nullableString = z.string().nullish().transform((v) => v ?? null)
+
+const ParcelSummarySchema = z.object({
+  id:               z.string().min(1),
+  trackingNumber:   nullableString,
+  externalId:       nullableString,
+  type:             nullableString,
+  isReturn:         z.boolean().nullish().transform((v) => v ?? null),
+  deliveredAt:      nullableString,
+  returnedAt:       nullableString,
+  markedAsReturnAt: nullableString,
+  state:            z.object({ name: nullableString }).nullish().transform((v) => v ?? null),
+  customer: z
+    .object({
+      phone: z
+        .object({ number1: nullableString, number2: nullableString, number3: nullableString })
+        .nullish()
+        .transform((v) => v ?? null),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
+})
+
+const OrderedProductSchema = z.object({
+  productId:   nullableString,
+  productName: nullableString,
+  productSku:  nullableString,
+  quantity:    z.number().nullish().transform((v) => v ?? null),
+})
+
+const ParcelSchema = ParcelSummarySchema.extend({
+  orderedProducts: z.array(OrderedProductSchema).nullish().transform((v) => v ?? []),
+})
+
+const ParcelSearchSchema = z.object({
+  items:      z.array(ParcelSummarySchema),
+  totalCount: z.number().int().nonnegative(),
+})
+
+export type ZrParcelSummary  = z.infer<typeof ParcelSummarySchema>
+export type ZrOrderedProduct = z.infer<typeof OrderedProductSchema>
+export type ZrParcel         = z.infer<typeof ParcelSchema>
+
+export type FindParcelResult =
+  | { status: 'found'; parcel: ZrParcelSummary }
+  | { status: 'not_found' }
+  /** Plusieurs envois normaux pour ce n° de commande : impossible de choisir. */
+  | { status: 'ambiguous'; count: number }
+
+const SEARCH_PAGE_SIZE = 10
+
+/** Envoi normal vers le client, par opposition à un colis retour ou d'échange. */
+const isOutboundParcel = (p: ZrParcelSummary) => p.type === 'standard' && p.isReturn === false
+
+/**
+ * Cherche l'envoi normal d'une commande : POST /parcels/search sur `externalId`.
+ * Les colis retour et les autres types sont ignorés. Lève un `ZrExpressError`.
+ */
+export async function findParcelByExternalId(
+  auth:       Required<ZrAuth>,
+  externalId: string,
+  options:    { signal?: AbortSignal } = {},
+): Promise<FindParcelResult> {
+  const res = await zrRequest('/parcels/search', auth, ParcelSearchSchema, {
+    method: 'POST',
+    body: {
+      advancedFilter: { field: 'externalId', operator: 'eq', value: externalId },
+      pageSize:       SEARCH_PAGE_SIZE,
+      pageNumber:     1,
+    },
+    signal: options.signal,
+  })
+
+  // Le filtre `eq` est appliqué par ZR ; il est revérifié ici, sans tolérance.
+  const outbound = res.items.filter((p) => p.externalId === externalId && isOutboundParcel(p))
+
+  // Plus d'une page de résultats : des colis non lus pourraient être d'autres
+  // envois de la même commande. Aucun n'est retenu.
+  if (outbound.length > 1 || res.totalCount > res.items.length) {
+    return { status: 'ambiguous', count: Math.max(outbound.length, res.totalCount) }
+  }
+  if (outbound.length === 0) return { status: 'not_found' }
+  return { status: 'found', parcel: outbound[0] }
+}
+
+/** Détail d'un colis, produits commandés compris : GET /parcels/{id}. Lève un `ZrExpressError`. */
+export async function getParcel(
+  auth:     Required<ZrAuth>,
+  parcelId: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<ZrParcel> {
+  return zrRequest(`/parcels/${encodeURIComponent(parcelId)}`, auth, ParcelSchema, {
+    signal: options.signal,
+  })
 }

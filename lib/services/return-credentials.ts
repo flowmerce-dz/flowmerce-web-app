@@ -113,6 +113,7 @@ async function resolveFromSession(token: string): Promise<ResolveResult> {
     shippingMethod:  session.shippingMethod,
     shippingCost:    session.shippingCost,
     productName:     session.productName,
+    productSku:      session.productSku,
     productPrice:    session.productPrice,
     productQuantity: session.productQuantity,
     orderTotal:      session.orderTotal,

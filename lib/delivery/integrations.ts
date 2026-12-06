@@ -8,8 +8,9 @@
 // filtrent dessus. Aucune ne prend d'identifiant de ligne venu du navigateur.
 //
 // Secrets : les identifiants sont chiffrés (lib/crypto/encryption.ts) avec le
-// contexte `delivery:<vendorId>:<provider>`, puis seulement déchiffrés pour
-// produire une vue masquée. Ils ne sont jamais journalisés.
+// contexte `delivery:<vendorId>:<provider>`. Ici, ils ne sont déchiffrés que
+// pour produire une vue masquée ; l'usage métier passe par
+// lib/delivery/credentials.ts. Ils ne sont jamais journalisés.
 
 import type { DeliveryProvider } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -18,7 +19,7 @@ import { assertEncryptionKey, decrypt, encrypt, EncryptionKeyError } from '@/lib
 import { DELIVERY_ADAPTERS } from './adapters'
 import type { DeliveryDisplayField } from './types'
 
-const encryptionContext = (vendorId: string, provider: DeliveryProvider) =>
+export const encryptionContext = (vendorId: string, provider: DeliveryProvider) =>
   `delivery:${vendorId}:${provider}`
 
 // ── Lecture ──────────────────────────────────────────────────────────────────
@@ -31,6 +32,8 @@ export interface DeliveryIntegrationView {
   verifiedAt:  string | null
   /** Identifiants illisibles (clé changée ou absente) : le marchand doit se reconnecter. */
   unreadable:  boolean
+  /** Clé refusée par le transporteur depuis la connexion : le marchand doit se reconnecter. */
+  needsReconnect: boolean
 }
 
 export async function listDeliveryIntegrations(vendorId: string): Promise<DeliveryIntegrationView[]> {
@@ -60,6 +63,7 @@ export async function listDeliveryIntegrations(vendorId: string): Promise<Delive
       fields,
       verifiedAt:  row.verifiedAt?.toISOString() ?? null,
       unreadable,
+      needsReconnect: row.verifiedAt === null,
     }
   })
 }
@@ -133,4 +137,22 @@ export async function connectDeliveryIntegration(
 export async function deleteDeliveryIntegration(vendorId: string, provider: DeliveryProvider): Promise<void> {
   const { count } = await prisma.deliveryIntegration.deleteMany({ where: { vendorId, provider } })
   if (count > 0) log.info('delivery.disconnected', { provider, vendorId })
+}
+
+// ── Clé refusée ──────────────────────────────────────────────────────────────
+
+/**
+ * Le transporteur a refusé la clé (401) lors d'un usage métier : l'intégration
+ * reste active, mais n'est plus vérifiée. La page Intégration livraison demande
+ * alors au marchand de se reconnecter ; une nouvelle connexion la revérifie.
+ */
+export async function markDeliveryIntegrationUnverified(
+  vendorId: string,
+  provider: DeliveryProvider,
+): Promise<void> {
+  const { count } = await prisma.deliveryIntegration.updateMany({
+    where: { vendorId, provider, isActive: true, verifiedAt: { not: null } },
+    data:  { verifiedAt: null },
+  })
+  if (count > 0) log.warn('delivery.credentials_rejected', { provider, vendorId })
 }

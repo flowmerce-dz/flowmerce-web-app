@@ -17,6 +17,7 @@ import Link                   from 'next/link'
 import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
+import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
 import {
@@ -84,6 +85,9 @@ export default async function ClaimDetailPage({
     include: {
       vendor:         { select: { companyName: true } },
       decisionEvents: { orderBy: { createdAt: 'asc' } },
+      shipment:       {
+        select: { verificationStatus: true, flags: true, trackingNumber: true, deliveredAt: true },
+      },
       notifications:  {
         orderBy: { createdAt: 'desc' },
         take:    50,
@@ -453,6 +457,22 @@ export default async function ClaimDetailPage({
               )}
               {amount != null && <Field label="Montant">{formatAmount(amount)}</Field>}
               {paymentMethod && <Field label="Paiement">{paymentMethod}</Field>}
+              {claim.shipment && (
+                <>
+                  <Field label="Colis">
+                    <ShipmentBadges
+                      status={claim.shipment.verificationStatus}
+                      flags={claim.shipment.flags}
+                    />
+                  </Field>
+                  {claim.shipment.trackingNumber && (
+                    <Field label="N° de suivi" mono>{claim.shipment.trackingNumber}</Field>
+                  )}
+                  {claim.shipment.deliveredAt && (
+                    <Field label="Livré le">{formatDate(claim.shipment.deliveredAt)}</Field>
+                  )}
+                </>
+              )}
             </dl>
           </Card>
 

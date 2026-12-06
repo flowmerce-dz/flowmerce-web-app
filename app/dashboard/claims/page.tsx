@@ -10,6 +10,7 @@ import { redirect }                               from 'next/navigation'
 import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
+import { ShipmentBadges }                         from '@/components/claims/ShipmentBadges'
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
@@ -118,6 +119,7 @@ export default async function ClaimsPage({
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
+      include: { shipment: { select: { verificationStatus: true, flags: true } } },
     }),
     prisma.claim.findMany({ where: scopeWhere, select: { id: true, status: true, type: true, aiDecision: true, fraudScore: true, apiKeyId: true } }),
   ])
@@ -463,6 +465,14 @@ export default async function ClaimsPage({
                       {source === 'HOSTED_PAGE' && (
                         <span className="mt-1 inline-flex rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand-ink">
                           Portail
+                        </span>
+                      )}
+                      {claim.shipment && (
+                        <span className="mt-1 flex">
+                          <ShipmentBadges
+                            status={claim.shipment.verificationStatus}
+                            flags={claim.shipment.flags}
+                          />
                         </span>
                       )}
                     </td>

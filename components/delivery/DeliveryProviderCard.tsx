@@ -21,6 +21,8 @@ export interface DeliveryIntegrationSummary {
   fields: DeliveryDisplayField[];
   verifiedAt: string | null;
   unreadable: boolean;
+  /** Clé refusée par le transporteur depuis la connexion. */
+  needsReconnect: boolean;
 }
 
 const fmtDateTime = (iso: string) =>
@@ -45,6 +47,7 @@ export function DeliveryProviderCard({
   const [pending, startTransition] = useTransition();
 
   const connected = integration !== null;
+  const needsReconnect = connected && (integration.needsReconnect || integration.unreadable);
   const Fields = DELIVERY_FORM_FIELDS[provider];
   const idPrefix = `delivery-${provider.toLowerCase()}`;
 
@@ -109,10 +112,14 @@ export function DeliveryProviderCard({
           <span className="text-[14px] font-semibold text-ink">{info.label}</span>
           <span
             className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              connected ? "bg-success-soft text-success" : "bg-page text-body"
+              needsReconnect
+                ? "bg-warning-soft text-warning"
+                : connected
+                  ? "bg-success-soft text-success"
+                  : "bg-page text-body"
             }`}
           >
-            {connected ? "Connecté" : "Non connecté"}
+            {needsReconnect ? "À reconnecter" : connected ? "Connecté" : "Non connecté"}
           </span>
         </span>
         <span className="mt-0.5 block text-[12px] text-body">{info.description}</span>
@@ -150,6 +157,15 @@ export function DeliveryProviderCard({
               « Modifier ».
             </p>
           ) : (
+            <>
+            {integration.needsReconnect && (
+              <p role="alert" className="mb-3 flex items-start gap-2 text-[13px] text-warning">
+                <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
+                Reconnectez {info.label} : la clé API a été refusée lors de la vérification d&apos;une
+                réclamation. Les nouvelles réclamations ne sont plus vérifiées. Saisissez une nouvelle
+                clé avec « Modifier ».
+              </p>
+            )}
             <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-control border border-line px-4 py-3 text-[13px]">
               <dt className="text-body">Compte</dt>
               <dd dir="auto" className="m-0 min-w-0 truncate font-semibold text-ink">
@@ -168,6 +184,7 @@ export function DeliveryProviderCard({
                 </>
               )}
             </dl>
+            </>
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">

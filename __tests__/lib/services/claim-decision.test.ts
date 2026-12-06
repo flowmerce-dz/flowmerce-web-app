@@ -100,6 +100,41 @@ describe('applyMLDecision', () => {
     expect(mockNotify).toHaveBeenCalledTimes(1)
   })
 
+  describe('AI_AUTO et colis vérifié avec réserve', () => {
+    it.each([
+      ['PHONE_MISMATCH', { verificationStatus: 'VERIFIED', flags: ['PHONE_MISMATCH'] }],
+      ['PRODUCT_NOT_MATCHED', { verificationStatus: 'VERIFIED', flags: ['PRODUCT_NOT_MATCHED'] }],
+      ['deux signalements', { verificationStatus: 'VERIFIED', flags: ['PHONE_MISMATCH', 'PRODUCT_NOT_MATCHED'] }],
+      ['PARCEL_NOT_FOUND', { verificationStatus: 'PARCEL_NOT_FOUND', flags: [] }],
+      ['UNVERIFIED', { verificationStatus: 'UNVERIFIED', flags: [] }],
+    ] as const)('%s : jamais approuvée automatiquement, reste PENDING', async (_label, shipment) => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, shipment: { verificationStatus: shipment.verificationStatus, flags: [...shipment.flags] } },
+        predictionML('Exchange'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+
+      expect(r.status).toBe('PENDING')
+      expect(r.autoApproved).toBe(false)
+      // Recommandation du modèle enregistrée, statut inchangé, client non notifié.
+      expect(r.decision).toBe('Exchange')
+      expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+      expect(mockNotify).not.toHaveBeenCalled()
+    })
+
+    it('colis VERIFIED sans signalement : approbation automatique comme avant', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, shipment: { verificationStatus: 'VERIFIED', flags: [] } },
+        predictionML('Exchange'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+      expect(r.status).toBe('APPROVED')
+      expect(r.autoApproved).toBe(true)
+    })
+  })
+
   it('inscrit la décision automatique dans l’historique (audit RS-01)', async () => {
     const { applyMLDecision } = await import('@/lib/services/claim-decision')
     await applyMLDecision(claimEnAttente, predictionML('Exchange'), {
@@ -456,5 +491,35 @@ describe('applyMLDecision', () => {
 
     expect(r.status).toBe('REJECTED')
     expect(r.applied).toBe(true)
+  })
+
+  // ── Délai compté depuis la livraison (colis du transporteur) ────────────
+  describe('drapeau refundEligible et date de livraison', () => {
+    const DAY = 86_400_000
+    const refundClaim = {
+      ...claimEnAttente,
+      type:      'REFUND' as const,
+      orderDate: new Date(Date.now() - 60 * DAY),
+    }
+    const writtenPrediction = () =>
+      mockPrisma.claim.update.mock.calls[0][0].data.prediction as Record<string, unknown>
+
+    it('sans deliveredAt : délai compté depuis la commande, comme avant', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      await applyMLDecision(refundClaim, predictionML('Exchange'), {
+        returnPolicy: { ...policy, validationMode: 'MANUAL' } as never, origin: 'ingestion',
+      })
+      expect(writtenPrediction().refundEligible).toBe(false)
+    })
+
+    it('avec deliveredAt : délai compté depuis la livraison', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      await applyMLDecision(
+        { ...refundClaim, deliveredAt: new Date(Date.now() - 2 * DAY) },
+        predictionML('Exchange'),
+        { returnPolicy: { ...policy, validationMode: 'MANUAL' } as never, origin: 'ingestion' },
+      )
+      expect(writtenPrediction().refundEligible).toBe(true)
+    })
   })
 })
