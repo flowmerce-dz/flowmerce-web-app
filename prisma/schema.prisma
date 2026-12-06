@@ -77,24 +77,25 @@ model WaitlistEntry {
 }
 
 model Vendor {
-  id                 String         @id @default(cuid())
-  userId             String         @unique
-  companyName        String
-  phone              String
-  address            String
-  website            String?
-  status             VendorStatus   @default(PENDING)
-  rejectionReason    String?
-  requestedDocuments DocumentType[] @default([])
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  vendorCategories   String[]       @default([])
-  apiKeys            ApiKey[]
-  claims             Claim[]
-  documents          Document[]
-  returnPolicy       ReturnPolicy?
-  telegramLinks      TelegramLink[]
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String                @id @default(cuid())
+  userId               String                @unique
+  companyName          String
+  phone                String
+  address              String
+  website              String?
+  status               VendorStatus          @default(PENDING)
+  rejectionReason      String?
+  requestedDocuments   DocumentType[]        @default([])
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  vendorCategories     String[]              @default([])
+  apiKeys              ApiKey[]
+  claims               Claim[]
+  documents            Document[]
+  returnPolicy         ReturnPolicy?
+  telegramLinks        TelegramLink[]
+  deliveryIntegrations DeliveryIntegration[]
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
 }
@@ -513,4 +514,37 @@ model ClaimNotificationLog {
 
   @@index([claimId, createdAt])
   @@index([telegramChatHash, providerMessageId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Intégrations livraison (sociétés de livraison du marchand)
+// ─────────────────────────────────────────────────────────────
+// Un nouveau transporteur = une nouvelle valeur d'enum, un nouveau client
+// (lib/delivery/<transporteur>) et un nouveau formulaire. La table ne change
+// pas : les identifiants propres à chaque transporteur sont un objet JSON
+// chiffré dans `credentials`.
+
+enum DeliveryProvider {
+  ZR_EXPRESS
+}
+
+/// Identifiants API d'un marchand chez une société de livraison.
+model DeliveryIntegration {
+  id                  String           @id @default(cuid())
+  vendorId            String
+  provider            DeliveryProvider
+  /// Objet JSON des identifiants, chiffré en AES-256-GCM (lib/crypto/encryption.ts),
+  /// lié au couple (vendorId, provider). Jamais en clair, jamais renvoyé au navigateur.
+  credentials         String
+  /// Nom du compte chez le transporteur (ZR Express : `tenantName`), affiché au marchand.
+  externalAccountName String?
+  isActive            Boolean          @default(true)
+  /// Dernière vérification réussie des identifiants auprès du transporteur.
+  verifiedAt          DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, provider])
 }

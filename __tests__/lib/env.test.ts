@@ -160,3 +160,31 @@ describe('env - client-side guard', () => {
     expect(mod.env.NEXT_PUBLIC_BASE_URL).toBe('https://app.example.com')
   })
 })
+
+describe('env - INTEGRATION_ENCRYPTION_KEY', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    clearEnv(validEnv())
+    delete process.env.INTEGRATION_ENCRYPTION_KEY
+  })
+
+  it('accepte 32 octets en base64', async () => {
+    setEnv({ ...validEnv(), INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') })
+    const mod: EnvModule = await import('@/lib/env')
+    expect(mod.env.INTEGRATION_ENCRYPTION_KEY).toBe(Buffer.alloc(32, 7).toString('base64'))
+  })
+
+  it("démarre sans elle (le chiffrement lèvera alors une erreur explicite)", async () => {
+    setEnv(validEnv())
+    const mod: EnvModule = await import('@/lib/env')
+    expect(mod.env.INTEGRATION_ENCRYPTION_KEY).toBeUndefined()
+  })
+
+  it('refuse de démarrer avec une clé de mauvaise taille', async () => {
+    setEnv({ ...validEnv(), INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(16, 7).toString('base64') })
+    await expect(import('@/lib/env')).rejects.toThrow(/INTEGRATION_ENCRYPTION_KEY/)
+  })
+})

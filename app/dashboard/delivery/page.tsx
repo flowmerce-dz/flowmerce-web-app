@@ -1,0 +1,50 @@
+// /dashboard/delivery — sociétés de livraison du vendeur.
+//
+// Liste des transporteurs pris en charge, avec leur statut. Connexion par
+// identifiants API, vérifiés auprès du transporteur puis stockés chiffrés
+// (lib/delivery). Cette page ne reçoit que des valeurs masquées : aucun
+// identifiant en clair n'atteint le HTML ni le navigateur.
+
+import { PageHeader } from "@/components/dashboard/ui";
+import { DeliveryProviderCard } from "@/components/delivery/DeliveryProviderCard";
+import { getSessionServer } from "@/lib/getSession";
+import { prisma } from "@/lib/prisma";
+import { checkVendorAccess } from "@/lib/vendorGuard";
+import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS } from "@/lib/delivery/providers";
+import { listDeliveryIntegrations } from "@/lib/delivery/integrations";
+import { connectDeliveryAction, disconnectDeliveryAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function DeliveryIntegrationPage() {
+  await checkVendorAccess();
+  const session = await getSessionServer();
+
+  const vendor = session?.user?.id
+    ? await prisma.vendor.findUnique({ where: { userId: session.user.id }, select: { id: true } })
+    : null;
+  const integrations = vendor ? await listDeliveryIntegrations(vendor.id) : [];
+
+  return (
+    <div className="w-full max-w-3xl space-y-6 p-5 sm:p-10">
+      <PageHeader
+        title="Intégration livraison"
+        subtitle="Connectez votre compte chez votre société de livraison."
+      />
+
+      <ul className="m-0 list-none space-y-4 p-0">
+        {DELIVERY_PROVIDER_KEYS.map((provider) => (
+          <li key={provider}>
+            <DeliveryProviderCard
+              provider={provider}
+              info={DELIVERY_PROVIDERS[provider]}
+              integration={integrations.find((i) => i.provider === provider) ?? null}
+              connectAction={connectDeliveryAction}
+              disconnectAction={disconnectDeliveryAction}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
