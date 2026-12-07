@@ -75,8 +75,6 @@ export const OPERATION_FOR_DECISION: Readonly<Record<string, DeliveryOperationTy
   Repair:   'REPAIR_PICKUP',
 }
 
-export const NOT_RETURNABLE_MESSAGE = 'ZR n’autorise pas de retour sur ce colis.'
-
 // ── Règles pures ─────────────────────────────────────────────────────────────
 
 /** Motifs « défaut ou erreur de produit » : frais à la charge du marchand par défaut. */
@@ -265,9 +263,11 @@ async function estimateRate(auth: Required<ZrAuth>, parcel: ZrOperationParcel): 
 }
 
 /**
- * Données de la fenêtre de confirmation. Recharge le colis chez ZR : s'il
- * refuse un retour (`canBeReturned === false`), rien n'est proposé, sauf pour
- * le renvoi après réparation. N'écrit rien.
+ * Données de la fenêtre de confirmation. Recharge le colis chez ZR. N'écrit rien.
+ *
+ * `canBeReturned` n'est PAS un critère de blocage : non documenté, il vaut
+ * false sur des colis livrés (cas normal d'une réclamation). C'est ZR qui
+ * accepte ou refuse l'opération ; son refus (4xx) est affiché tel quel.
  */
 export async function prepareOperation(
   vendorId: string,
@@ -284,10 +284,6 @@ export async function prepareOperation(
     await onZrError(vendorId, err, 'delivery.operation_prepare_failed', { claimId, type })
     return { ok: false, error: zrErrorMessage(err, 'read') }
   }
-  if (type !== 'REPAIR_RESEND' && parcel.canBeReturned === false) {
-    return { ok: false, error: NOT_RETURNABLE_MESSAGE }
-  }
-
   const claimed  = findClaimedProduct(parcel, ctx.claim.shipment?.matchedProductSku ?? null)
   const reason   = extractReturnReason(ctx.claim.mlInput, ctx.claim.description)
   const products = parcel.orderedProducts
@@ -369,7 +365,7 @@ export interface CreateOperationInput {
 
 export type CreateOperationResult =
   | { ok: true; operationId: string }
-  | { ok: false; error: string; code: 'not_allowed' | 'invalid' | 'not_returnable' | 'busy' | 'zr' }
+  | { ok: false; error: string; code: 'not_allowed' | 'invalid' | 'busy' | 'zr' }
 
 function isUniqueViolation(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === 'P2002'
@@ -441,10 +437,6 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     await onZrError(vendorId, err, 'delivery.operation_prepare_failed', { claimId, type })
     return { ok: false, code: 'zr', error: zrErrorMessage(err, 'read') }
   }
-  if (type !== 'REPAIR_RESEND' && parcel.canBeReturned === false) {
-    return { ok: false, code: 'not_returnable', error: NOT_RETURNABLE_MESSAGE }
-  }
-
   // 2. Corps de la requête, construit avant toute écriture.
   const description = operationDescription(claimId)
   const weightKg    = parcel.weight ?? defaultParcelWeightKg()

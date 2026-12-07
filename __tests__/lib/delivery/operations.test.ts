@@ -20,7 +20,6 @@ import {
   defaultFeePayer,
   prepareOperation,
   searchCatalog,
-  NOT_RETURNABLE_MESSAGE,
   PENDING_STALE_MS,
   zrErrorMessage,
 } from '@/lib/delivery/operations'
@@ -137,9 +136,9 @@ describe('fenêtre de confirmation', () => {
     const res = await prepareOperation(VENDOR, CLAIM, 'REFUND')
     expect(res.ok && res.draft.estimatedFees).toBeNull()
   })
-  it('canBeReturned === false → message, rien de proposé', async () => {
+  it('canBeReturned === false (colis livré) : la fenêtre s’ouvre quand même, ZR décidera', async () => {
     seed({ parcelOverrides: { canBeReturned: false } })
-    expect(await prepareOperation(VENDOR, CLAIM, 'EXCHANGE')).toEqual({ ok: false, error: NOT_RETURNABLE_MESSAGE })
+    expect((await prepareOperation(VENDOR, CLAIM, 'EXCHANGE')).ok).toBe(true)
   })
   it('réclamation d’un autre marchand → introuvable', async () => {
     seed()
@@ -205,11 +204,18 @@ describe('création, idempotente', () => {
     expect(zrErrorMessage(new ZrExpressError('timeout'), 'read')).not.toMatch(/vérifiez/)
   })
 
-  it('canBeReturned === false → rien créé, ni ligne ni appel', async () => {
+  it('canBeReturned === false ne bloque pas : l’échange est demandé à ZR', async () => {
     seed({ parcelOverrides: { canBeReturned: false } })
-    expect(await create()).toMatchObject({ ok: false, code: 'not_returnable', error: NOT_RETURNABLE_MESSAGE })
-    expect(h.db.businessWrites()).toBe(0)
-    expect(zr.callsTo('exchange')).toHaveLength(0)
+    expect((await create()).ok).toBe(true)
+    expect(zr.callsTo('exchange')).toHaveLength(1)
+  })
+
+  it('ZR refuse l’échange (422) : son motif est affiché, opération FAILED, nouvelle tentative possible', async () => {
+    seed({ parcelOverrides: { canBeReturned: false } })
+    zr.fail({ kind: 'status', status: 422, on: 'exchange', body: { detail: 'Parcel cannot be exchanged' } })
+    expect(await create()).toMatchObject({ ok: false, code: 'zr', error: 'ZR a refusé la demande (HTTP 422) : Parcel cannot be exchanged' })
+    expect(h.db.t.operations[0].requestStatus).toBe('FAILED')
+    expect(h.db.t.parcels).toHaveLength(0)
   })
 
   it('clé refusée (401) → intégration marquée à reconnecter, aucune ligne', async () => {
