@@ -6,6 +6,16 @@
 //   en-têtes X-Api-Key et X-Tenant exigés ; clé inconnue → 401 ;
 //   filtre de recherche autre que externalId/eq → 400.
 // Une panne peut être programmée : statut HTTP, erreur réseau ou délai dépassé.
+//
+// Opérations logistiques (formes du contrat vérifié manuellement) :
+//   POST   /api/v1/parcels/exchange            → 201 { newParcelId, returnParcelId, … }
+//   POST   /api/v1/parcels/refund              → 201 { id, trackingNumber, … } (forme supposée)
+//   POST   /api/v1/parcels                     → 201 { id, trackingNumber, … }
+//   POST   /api/v1/products/search             → 200 { items: [...] } (forme supposée)
+//   GET    /api/v1/delivery-pricing/rates/{id} → 200 { homeDeliveryPrice, … } (forme supposée)
+//   POST   /api/v1/webhooks/endpoints          → 201 { id }
+//   GET    /api/v1/webhooks/endpoints/{id}/secret → 200 { key: 'whsec_…' } (forme supposée)
+//   DELETE /api/v1/webhooks/endpoints/{id}     → 204
 
 export const FAKE_SECRET = 'sk_zr_fake_' + 'x'.repeat(24)
 export const FAKE_TENANT = '3f1c2b9e-6a4d-4e8f-9b2a-1c3d5e7f9a0b'
@@ -15,6 +25,9 @@ export interface FakeProduct {
   productName: string
   productSku:  string | null
   quantity:    number
+  unitPrice?:  number
+  stockType?:  string
+  dimensions?: { length: number; width: number; height: number }
 }
 
 export interface FakeParcel {
@@ -30,6 +43,18 @@ export interface FakeParcel {
   customer:         { name: string; phone: { number1: string | null; number2: string | null; number3: string | null } }
   productsStockType: string
   orderedProducts:  FakeProduct[]
+  canBeReturned?:   boolean
+  returnPrice?:     number
+  deliveryPrice?:   number
+  deliveryType?:    string
+  weight?:          { weight: number }
+  deliveryAddress?: {
+    cityTerritoryId:     string | null
+    districtTerritoryId: string | null
+    street?:             string | null
+    postalCode?:         string | null
+    hubId?:              string | null
+  }
 }
 
 let seq = 0
@@ -54,10 +79,31 @@ export function parcel(overrides: Partial<FakeParcel> = {}): FakeParcel {
   }
 }
 
+export type FakeEndpoint =
+  | 'search' | 'detail' | 'exchange' | 'refund' | 'create' | 'products' | 'rate'
+  | 'webhook-create' | 'webhook-secret' | 'webhook-delete' | 'other'
+
 export type FakeFailure =
-  | { kind: 'status'; status: number; on?: 'search' | 'detail' }
-  | { kind: 'network'; on?: 'search' | 'detail' }
-  | { kind: 'hang'; on?: 'search' | 'detail' }
+  | { kind: 'status'; status: number; on?: FakeEndpoint; body?: unknown }
+  | { kind: 'network'; on?: FakeEndpoint }
+  | { kind: 'hang'; on?: FakeEndpoint }
+
+export const FAKE_WEBHOOK_SECRET = 'whsec_' + Buffer.from('fake-zr-webhook-signing-key-0001').toString('base64')
+
+function endpointOf(method: string, path: string): FakeEndpoint {
+  const p = path.replace(/^\/api\/v1/, '')
+  if (method === 'POST' && p === '/parcels/search') return 'search'
+  if (method === 'POST' && p === '/parcels/exchange') return 'exchange'
+  if (method === 'POST' && p === '/parcels/refund') return 'refund'
+  if (method === 'POST' && p === '/parcels') return 'create'
+  if (method === 'GET' && /^\/parcels\/[^/]+$/.test(p)) return 'detail'
+  if (method === 'POST' && p === '/products/search') return 'products'
+  if (method === 'GET' && p.startsWith('/delivery-pricing/rates/')) return 'rate'
+  if (method === 'POST' && p === '/webhooks/endpoints') return 'webhook-create'
+  if (method === 'GET' && /^\/webhooks\/endpoints\/[^/]+\/secret$/.test(p)) return 'webhook-secret'
+  if (method === 'DELETE' && /^\/webhooks\/endpoints\/[^/]+$/.test(p)) return 'webhook-delete'
+  return 'other'
+}
 
 export interface FakeCall {
   method:  string
@@ -66,10 +112,19 @@ export interface FakeCall {
   body:    unknown
 }
 
+export interface FakeCatalogItem {
+  id: string; name: string; sku: string; price: number
+  dimensions?: { length: number; width: number; height: number }
+}
+
 export function createFakeZr() {
   const parcels: FakeParcel[] = []
   const calls: FakeCall[] = []
+  const catalog: FakeCatalogItem[] = []
+  const endpoints = new Map<string, { url: string; eventTypes: string[]; headers: Record<string, string> }>()
   let failure: FakeFailure | null = null
+  let rateBody: unknown = { homeDeliveryPrice: 600, stopDeskPrice: 400 }
+  let created = 0
 
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -85,7 +140,7 @@ export function createFakeZr() {
     const signal = init.signal ?? undefined
     if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
 
-    const endpoint = path.endsWith('/parcels/search') ? 'search' : 'detail'
+    const endpoint = endpointOf(method, path)
     if (failure && (!failure.on || failure.on === endpoint)) {
       if (failure.kind === 'network') throw new TypeError('fetch failed')
       if (failure.kind === 'hang') {
@@ -93,7 +148,7 @@ export function createFakeZr() {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
         })
       }
-      return json(failure.status, { title: 'Erreur simulée' })
+      return json(failure.status, failure.body ?? { title: 'Erreur simulée' })
     }
 
     if (url.origin !== 'https://api.zrexpress.app') return json(404, {})
@@ -122,13 +177,60 @@ export function createFakeZr() {
       return found ? json(200, found) : json(404, { title: 'Not Found' })
     }
 
+    const nextId = () => `11111111-0000-4000-8000-${String(++created).padStart(12, '0')}`
+
+    if (endpoint === 'exchange') {
+      for (const k of ['originalParcelId', 'amount']) if (body?.[k] === undefined) return json(400, { errors: { [k]: ['required'] } })
+      if (!body?.deliveryAddress?.cityTerritoryId || !body?.deliveryAddress?.districtTerritoryId || !body?.weight?.weight) {
+        return json(400, { title: 'Validation', errors: { deliveryAddress: ['required'] } })
+      }
+      const newParcelId = nextId()
+      const returnParcelId = nextId()
+      return json(201, {
+        newParcelId, returnParcelId, originalParcelId: body.originalParcelId,
+        newParcelTrackingNumber: `NEW-${created}`, returnParcelTrackingNumber: `RET-${created}`,
+        newParcelExternalId: body.externalId ?? null, deliveryPrice: 600, returnPrice: 400, amount: body.amount,
+      })
+    }
+    if (endpoint === 'refund') {
+      const id = nextId()
+      return json(201, { id, trackingNumber: `RFD-${created}`, deliveryPrice: 0, returnPrice: 400, amount: body?.amount })
+    }
+    if (endpoint === 'create') {
+      if (body?.stateId !== undefined || body?.hubStockId !== undefined) return json(400, { title: 'Invalid stateId' })
+      const id = nextId()
+      return json(201, { id, trackingNumber: `SND-${created}`, externalId: body?.externalId ?? null, deliveryPrice: 600, returnPrice: 400, amount: body?.amount })
+    }
+    if (endpoint === 'products') {
+      const kw = String(body?.keyword ?? '').toLowerCase()
+      return json(200, { items: catalog.filter((c) => c.name.toLowerCase().includes(kw)), totalCount: catalog.length })
+    }
+    if (endpoint === 'rate') return json(200, rateBody)
+    if (endpoint === 'webhook-create') {
+      const id = `ep_${nextId()}`
+      endpoints.set(id, { url: body.url, eventTypes: body.eventTypes, headers: body.headers })
+      return json(201, { id })
+    }
+    const ep = path.match(/^\/api\/v1\/webhooks\/endpoints\/([^/]+)(\/secret)?$/)
+    if (endpoint === 'webhook-secret' && ep) {
+      return endpoints.has(ep[1]) ? json(200, { key: FAKE_WEBHOOK_SECRET }) : json(404, {})
+    }
+    if (endpoint === 'webhook-delete' && ep) {
+      if (!endpoints.delete(ep[1])) return json(404, {})
+      return new Response(null, { status: 204 })
+    }
+
     return json(404, {})
   }
 
   return {
     parcels,
     calls,
+    catalog,
+    endpoints,
     fetch: fetchImpl,
     fail(f: FakeFailure | null) { failure = f },
+    setRate(b: unknown) { rateBody = b },
+    callsTo(e: FakeEndpoint) { return calls.filter((c) => endpointOf(c.method, c.path) === e) },
   }
 }

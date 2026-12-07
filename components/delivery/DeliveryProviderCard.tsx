@@ -23,6 +23,8 @@ export interface DeliveryIntegrationSummary {
   unreadable: boolean;
   /** Clé refusée par le transporteur depuis la connexion. */
   needsReconnect: boolean;
+  /** Suivi automatique des colis (webhooks). */
+  tracking: "active" | "unavailable" | "outdated" | "unsupported";
 }
 
 const fmtDateTime = (iso: string) =>
@@ -34,12 +36,14 @@ export function DeliveryProviderCard({
   integration,
   connectAction,
   disconnectAction,
+  enableTrackingAction,
 }: {
   provider: DeliveryProvider;
   info: DeliveryProviderInfo;
   integration: DeliveryIntegrationSummary | null;
   connectAction: (provider: string, formData: FormData) => Promise<DeliveryActionResult>;
   disconnectAction: (provider: string) => Promise<DeliveryActionResult>;
+  enableTrackingAction: (provider: string) => Promise<DeliveryActionResult>;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +78,18 @@ export function DeliveryProviderCard({
       } else {
         setError(res.error);
       }
+    });
+  };
+
+  const onEnableTracking = () => {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await enableTrackingAction(provider).catch(
+        (): DeliveryActionResult => ({ ok: false, error: "Une erreur est survenue. Réessayez." }),
+      );
+      if (res.ok) setNotice("Suivi automatique activé.");
+      else setError(res.error);
     });
   };
 
@@ -187,7 +203,32 @@ export function DeliveryProviderCard({
             </>
           )}
 
+          {!integration.unreadable && integration.tracking !== "unsupported" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="text-body">Suivi automatique des colis :</span>
+              {integration.tracking === "active" ? (
+                <span className="inline-flex items-center rounded-full bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success">
+                  Actif
+                </span>
+              ) : integration.tracking === "outdated" ? (
+                <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning">
+                  À réactiver : adresse de suivi mise à jour
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning">
+                  Suivi automatique indisponible
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="mt-4 flex flex-wrap gap-2">
+            {!integration.unreadable && (integration.tracking === "unavailable" || integration.tracking === "outdated") && (
+              <button type="button" onClick={onEnableTracking} disabled={pending} className={BTN_PRIMARY}>
+                {pending && <Loader2 size={14} className="animate-spin" aria-hidden />}
+                Activer le suivi automatique
+              </button>
+            )}
             <button type="button" onClick={openForm} disabled={pending} className={BTN_GHOST}>
               Modifier
             </button>

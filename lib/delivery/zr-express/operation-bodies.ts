@@ -1,0 +1,257 @@
+// lib/delivery/zr-express/operation-bodies.ts — Flowmerce
+//
+// Corps des requêtes de création chez ZR Express, construits à partir du colis
+// d'origine (GET /parcels/{id}) et des choix du marchand. Fonctions pures.
+//
+// Règle : aucun champ n'est inventé. Un champ facultatif sans valeur réelle
+// n'est pas envoyé (une valeur fictive provoque un 400 chez ZR) ; un champ
+// obligatoire sans valeur fait échouer la construction avec un message clair,
+// avant tout appel.
+//
+// Repris du colis d'origine : customer, deliveryAddress, hubId, deliveryType,
+// externalId, et originalParcelId (sauf POST /parcels). `stateId` et
+// `hubStockId` ne sont jamais envoyés.
+
+import type { ZrCatalogProduct, ZrOperationParcel, ZrOperationProduct } from './client'
+
+/** Construction impossible : message affichable au marchand. */
+export class OperationBodyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'OperationBodyError'
+  }
+}
+
+/** Produit envoyé, après choix du marchand (produit d'origine ou du catalogue). */
+export interface OperationProduct {
+  productId:   string
+  productName: string | null
+  productSku:  string | null
+  unitPrice:   number
+  quantity:    number
+  length:      number
+  width:       number
+  height:      number
+  weight:      number | null
+  stockType:   string | null
+}
+
+/** `Flowmerce – réclamation <id court>` : 10 derniers caractères, en majuscules. */
+export function operationDescription(claimId: string): string {
+  return `Flowmerce – réclamation ${claimId.slice(-10).toUpperCase()}`
+}
+
+const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
+
+/** Dimensions d'un produit du colis : `dimensions.{…}`, sinon à plat. */
+export function productDimensions(p: ZrOperationProduct): { length: number; width: number; height: number } | null {
+  const length = p.dimensions?.length ?? p.length
+  const width  = p.dimensions?.width  ?? p.width
+  const height = p.dimensions?.height ?? p.height
+  return positive(length) && positive(width) && positive(height) ? { length, width, height } : null
+}
+
+/** Produit réclamé dans le colis : celui du SKU rapproché, sinon le seul produit. */
+export function findClaimedProduct(
+  parcel: ZrOperationParcel,
+  matchedSku: string | null,
+): ZrOperationProduct | null {
+  const sku = matchedSku?.trim()
+  if (sku) {
+    const bySku = parcel.orderedProducts.find((p) => p.productSku?.trim() === sku)
+    if (bySku) return bySku
+  }
+  return parcel.orderedProducts.length === 1 ? parcel.orderedProducts[0] : null
+}
+
+/**
+ * Produit à envoyer. `catalog` : autre produit choisi dans le catalogue ZR ;
+ * ses dimensions viennent du catalogue, à défaut de celles du produit
+ * d'origine. Prix unitaire : catalogue, puis prix d'origine s'il n'est pas nul,
+ * puis le prix enregistré dans Flowmerce, sinon 0.
+ */
+export function resolveOperationProduct(input: {
+  original:     ZrOperationProduct | null
+  catalog?:     ZrCatalogProduct | null
+  quantity:     number
+  flowmercePrice: number | null
+}): OperationProduct {
+  const { original, catalog } = input
+  const origDims = original ? productDimensions(original) : null
+
+  if (catalog) {
+    const dims = positive(catalog.length) && positive(catalog.width) && positive(catalog.height)
+      ? { length: catalog.length, width: catalog.width, height: catalog.height }
+      : origDims
+    if (!dims) throw new OperationBodyError('Dimensions du produit inconnues chez ZR : complétez-les dans votre catalogue ZR.')
+    return {
+      productId:   catalog.productId,
+      productName: catalog.name,
+      productSku:  catalog.sku,
+      unitPrice:   positive(catalog.price) ? catalog.price : 0,
+      quantity:    input.quantity,
+      ...dims,
+      weight:      positive(catalog.weight) ? catalog.weight : null,
+      stockType:   original?.stockType ?? null,
+    }
+  }
+
+  if (!original?.productId) {
+    throw new OperationBodyError('Produit réclamé introuvable dans le colis ZR : choisissez un produit du catalogue.')
+  }
+  if (!origDims) throw new OperationBodyError('Dimensions du produit inconnues chez ZR : complétez-les dans votre catalogue ZR.')
+  return {
+    productId:   original.productId,
+    productName: original.productName,
+    productSku:  original.productSku,
+    unitPrice:   positive(original.unitPrice) ? original.unitPrice : positive(input.flowmercePrice) ? input.flowmercePrice : 0,
+    quantity:    input.quantity,
+    ...origDims,
+    weight:      positive(original.weight) ? original.weight : null,
+    stockType:   original.stockType,
+  }
+}
+
+/** Retire récursivement les `null`, `undefined`, chaînes vides et objets vides. */
+export function compact<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(compact) as T
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      if (v === null || v === undefined || v === '') continue
+      const c = compact(v)
+      if (c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).length === 0) continue
+      out[k] = c
+    }
+    return out as T
+  }
+  return value
+}
+
+function customerOf(parcel: ZrOperationParcel) {
+  const c = parcel.customer
+  if (!c) return undefined
+  return {
+    phone:      c.phone ? { number1: c.phone.number1, number2: c.phone.number2, number3: c.phone.number3 } : undefined,
+    customerId: c.customerId,
+    name:       c.name,
+  }
+}
+
+function addressOf(parcel: ZrOperationParcel, required: boolean) {
+  const a = parcel.deliveryAddress
+  if (required && (!a?.cityTerritoryId || !a?.districtTerritoryId)) {
+    throw new OperationBodyError('Adresse du colis d’origine incomplète chez ZR (commune ou wilaya manquante).')
+  }
+  if (!a) return undefined
+  const coords = a.coordinates && typeof a.coordinates.lat === 'number' && typeof a.coordinates.lng === 'number'
+    ? { lat: a.coordinates.lat, lng: a.coordinates.lng }
+    : undefined
+  return {
+    cityTerritoryId:     a.cityTerritoryId,
+    districtTerritoryId: a.districtTerritoryId,
+    street:              a.street,
+    postalCode:          a.postalCode,
+    coordinates:         coords,
+  }
+}
+
+const hubOf = (parcel: ZrOperationParcel) => parcel.deliveryAddress?.hubId ?? parcel.hubId
+
+function checkAmount(amount: number): number {
+  if (!Number.isFinite(amount) || amount < 0) throw new OperationBodyError('Montant invalide.')
+  return Math.round(amount * 100) / 100
+}
+
+export interface ExchangeBodyInput {
+  product:     OperationProduct
+  amount:      number
+  description: string
+  weightKg:    number
+}
+
+/** POST /parcels/exchange. `amount` : encaissé auprès du client à la livraison du nouveau produit. */
+export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBodyInput) {
+  const p = input.product
+  return compact({
+    customer:         customerOf(parcel),
+    deliveryAddress:  addressOf(parcel, true),
+    hubId:            hubOf(parcel),
+    deliveryType:     parcel.deliveryType,
+    description:      input.description,
+    externalId:       parcel.externalId,
+    originalParcelId: parcel.id,
+    amount:           checkAmount(input.amount),
+    weight:           { weight: input.weightKg },
+    orderedProducts:  [{
+      productId: p.productId,
+      unitPrice: p.unitPrice,
+      quantity:  p.quantity,
+      length:    p.length,
+      width:     p.width,
+      height:    p.height,
+      stockType: p.stockType,
+    }],
+  })
+}
+
+export interface RefundBodyInput {
+  amount:      number
+  description: string
+}
+
+/**
+ * POST /parcels/refund, avec récupération du produit (`isReturned: true`).
+ * `amount` : rendu au client par le livreur, déduit du solde ZR du marchand ;
+ * 0 = récupération seule (réparation, étape 1).
+ */
+export function buildRefundBody(parcel: ZrOperationParcel, input: RefundBodyInput) {
+  return compact({
+    customer:         customerOf(parcel),
+    deliveryAddress:  addressOf(parcel, false),
+    hubId:            hubOf(parcel),
+    deliveryType:     parcel.deliveryType,
+    description:      input.description,
+    amount:           checkAmount(input.amount),
+    externalId:       parcel.externalId,
+    isReturned:       true,
+    originalParcelId: parcel.id,
+  })
+}
+
+export interface ResendBodyInput {
+  product:     OperationProduct
+  amount:      number
+  description: string
+  weightKg:    number
+}
+
+/**
+ * POST /parcels : renvoi du produit réparé. `amount` : encaissé auprès du
+ * client à la livraison. Ni `originalParcelId`, ni `stateId`, ni `hubStockId`.
+ */
+export function buildResendBody(parcel: ZrOperationParcel, input: ResendBodyInput) {
+  const p = input.product
+  return compact({
+    customer:        customerOf(parcel),
+    deliveryAddress: addressOf(parcel, true),
+    hubId:           hubOf(parcel),
+    orderedProducts: [{
+      productId:   p.productId,
+      productName: p.productName,
+      productSku:  p.productSku,
+      unitPrice:   p.unitPrice,
+      quantity:    p.quantity,
+      length:      p.length,
+      width:       p.width,
+      height:      p.height,
+      weight:      p.weight,
+      stockType:   p.stockType,
+    }],
+    deliveryType: parcel.deliveryType,
+    description:  input.description,
+    amount:       checkAmount(input.amount),
+    weight:       { weight: input.weightKg },
+    externalId:   parcel.externalId,
+  })
+}

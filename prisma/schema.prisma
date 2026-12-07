@@ -248,11 +248,12 @@ model Claim {
   // par produit, jamais deux sur le même. Écrite par claim-ingestion seulement.
   orderLineKey String @default("")
 
-  vendor         Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  decisionEvents ClaimDecisionEvent[]
-  telegramLinks  TelegramLink[]
-  notifications  ClaimNotificationLog[]
-  shipment       ClaimShipment?
+  vendor             Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  decisionEvents     ClaimDecisionEvent[]
+  telegramLinks      TelegramLink[]
+  notifications      ClaimNotificationLog[]
+  shipment           ClaimShipment?
+  deliveryOperations DeliveryOperation[]
 
   @@unique([vendorId, orderId, orderLineKey])
   @@index([vendorId, createdAt(sort: Desc)])
@@ -493,6 +494,8 @@ enum ClaimNotificationKind {
   NEW_CLAIM
   CLAIM_RECEIVED
   DECISION
+  /// Opération logistique chez le transporteur (création, fin, échec).
+  LOGISTICS
 }
 
 enum ClaimNotificationRecipient {
@@ -545,7 +548,7 @@ enum DeliveryProvider {
 
 /// Identifiants API d'un marchand chez une société de livraison.
 model DeliveryIntegration {
-  id                  String           @id @default(cuid())
+  id                  String                @id @default(cuid())
   vendorId            String
   provider            DeliveryProvider
   /// Objet JSON des identifiants, chiffré en AES-256-GCM (lib/crypto/encryption.ts),
@@ -553,15 +556,33 @@ model DeliveryIntegration {
   credentials         String
   /// Nom du compte chez le transporteur (ZR Express : `tenantName`), affiché au marchand.
   externalAccountName String?
-  isActive            Boolean          @default(true)
+  isActive            Boolean               @default(true)
   /// Dernière vérification réussie des identifiants auprès du transporteur.
   verifiedAt          DateTime?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  /// Suivi automatique des colis (webhooks du transporteur) : identifiant de
+  /// l'endpoint déclaré chez lui, et secret de signature chiffré en AES-256-GCM
+  /// (contexte `delivery-webhook:<vendorId>:<provider>`). Jamais en clair.
+  webhookEndpointId   String?
+  webhookSecret       String?
+  /// URL déclarée chez le transporteur pour cet endpoint. Différente de l'URL
+  /// attendue (ancien format, domaine changé) : le suivi est « à réactiver ».
+  webhookUrl          String?
+  webhookStatus       DeliveryWebhookStatus @default(UNAVAILABLE)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
 
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
   @@unique([vendorId, provider])
+}
+
+/// État du suivi automatique d'une intégration livraison.
+enum DeliveryWebhookStatus {
+  /// Endpoint déclaré chez le transporteur et secret enregistré.
+  ACTIVE
+  /// Aucun endpoint actif (jamais déclaré, ou déclaration échouée) : le
+  /// marchand peut relancer « Activer le suivi automatique ».
+  UNAVAILABLE
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -610,4 +631,119 @@ model ClaimShipment {
   // NULL pour distincts : la contrainte ne joue que si le colis et le SKU sont
   // connus.
   @@unique([provider, externalParcelId, matchedProductSku])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Opérations logistiques chez le transporteur
+// ─────────────────────────────────────────────────────────────
+// Créées par le marchand depuis une réclamation approuvée et vérifiée
+// (lib/delivery/operations.ts), puis suivies par les webhooks du transporteur
+// (app/api/webhooks/zr). Absentes pour les marchands sans transporteur.
+
+enum DeliveryOperationType {
+  /// Échange : nouveau colis vers le client + colis retour de l'ancien produit.
+  EXCHANGE
+  /// Remboursement : le livreur récupère le produit et rend le montant.
+  REFUND
+  /// Réparation, étape 1 : le livreur récupère le produit (sans montant).
+  REPAIR_PICKUP
+  /// Réparation, étape 2 : renvoi du produit réparé au client.
+  REPAIR_RESEND
+}
+
+/// Issue de la demande de création chez le transporteur.
+enum DeliveryOperationRequestStatus {
+  /// Enregistrée, appel au transporteur en cours (verrou anti double clic).
+  PENDING
+  /// Créée chez le transporteur.
+  CREATED
+  /// Refusée ou injoignable : une nouvelle tentative est permise.
+  FAILED
+}
+
+enum DeliveryFeePayer {
+  VENDOR
+  CUSTOMER
+}
+
+enum DeliveryParcelRole {
+  /// Colis qui part vers le client (nouveau produit, produit réparé).
+  NEW
+  /// Colis retour (produit récupéré chez le client).
+  RETURN
+}
+
+model DeliveryOperation {
+  id             String                         @id @default(cuid())
+  claimId        String
+  provider       DeliveryProvider
+  type           DeliveryOperationType
+  requestStatus  DeliveryOperationRequestStatus @default(PENDING)
+  /// Statut logistique calculé à partir des colis (lib/delivery/logistic-status.ts) ;
+  /// nul tant que l'opération n'est pas créée chez le transporteur.
+  logisticStatus String?
+  /// Montant en DA : encaissé auprès du client (échange, renvoi) ou rendu au
+  /// client (remboursement). Voir le sens exact par type dans operations.ts.
+  amount         Float
+  feePayer       DeliveryFeePayer
+  deliveryPrice  Float?
+  returnPrice    Float?
+  /// Message affiché au marchand en cas d'échec. Jamais de donnée client.
+  errorMessage   String?
+  createdById    String?
+  completedAt    DateTime?
+  createdAt      DateTime                       @default(now())
+  updatedAt      DateTime                       @updatedAt
+
+  claim   Claim            @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  parcels DeliveryParcel[]
+
+  // Verrou anti double soumission : une seule opération par type et par
+  // réclamation, enregistrée AVANT l'appel au transporteur.
+  @@unique([claimId, type])
+}
+
+model DeliveryParcel {
+  id               String             @id @default(cuid())
+  operationId      String
+  role             DeliveryParcelRole
+  /// Identifiant du colis chez le transporteur : clé de rapprochement des webhooks.
+  externalParcelId String             @unique
+  trackingNumber   String?
+  /// Nom brut du dernier état reçu (ex. « en_livraison »), même inconnu.
+  rawStateName     String?
+  isReturn         Boolean            @default(false)
+  /// Date (côté transporteur) du dernier événement appliqué.
+  lastEventAt      DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  operation DeliveryOperation     @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  events    DeliveryParcelEvent[]
+
+  @@index([operationId])
+}
+
+/// Historique des états reçus pour un colis (affiché au marchand).
+model DeliveryParcelEvent {
+  id         String   @id @default(cuid())
+  parcelId   String
+  eventType  String
+  stateName  String?
+  isReturn   Boolean?
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  parcel DeliveryParcel @relation(fields: [parcelId], references: [id], onDelete: Cascade)
+
+  @@index([parcelId, occurredAt])
+}
+
+/// Webhooks déjà traités : idempotence sur l'identifiant de message Svix.
+/// N'enregistre que les événements de colis connus de Flowmerce.
+model WebhookEvent {
+  id            String   @id @default(cuid())
+  svixId        String   @unique
+  integrationId String
+  receivedAt    DateTime @default(now())
 }

@@ -38,6 +38,7 @@ import { BOT_LANGS, BOT_TEXT, LANGUAGE_NAMES, isBotLang, resolveLang, type BotLa
 import { BOT_ROLE, CUSTOMER_LINK_IDLE_MS, revokeChat, telegramChatHash } from './links'
 import { MENU_CALLBACK, decisionTitle, formatTelegramDate } from './messages'
 import { appUrl } from './notify'
+import { claimLogistics } from '@/lib/delivery/logistic-status'
 import {
   algiersMidnight,
   periodWindows,
@@ -203,6 +204,12 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
           mlInput: true, description: true, prediction: true,
           vendor:         { select: { companyName: true } },
           decisionEvents: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, newStatus: true } },
+          deliveryOperations: {
+            select: {
+              type: true, requestStatus: true, logisticStatus: true,
+              parcels: { select: { role: true, trackingNumber: true } },
+            },
+          },
         },
       })
     : null
@@ -230,6 +237,17 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
   }
   if (typeof note === 'string' && note.trim()) {
     lines.push('', `💬 ${t.shopMessage}${sep(ctx.lang).trimEnd()}`, `« ${esc(note.trim().slice(0, 500))} »`)
+  }
+
+  // Opération logistique créée chez le transporteur : statut et n° de suivi.
+  // Une création en cours ou échouée reste interne au marchand.
+  const logistics = claimLogistics(claim.deliveryOperations)
+  if (logistics && logistics.key !== 'REQUEST_PENDING' && logistics.key !== 'REQUEST_FAILED') {
+    const op       = claim.deliveryOperations.find((o) => o.type === logistics.type)
+    const tracking = op?.parcels.find((p) => p.role === 'NEW')?.trackingNumber
+      ?? op?.parcels.find((p) => p.role === 'RETURN')?.trackingNumber
+    lines.push('', `🚚 <b>${t.logisticsLabel}${sep(ctx.lang)}${t.logisticsStatus[logistics.key]}</b>`)
+    if (tracking) lines.push(`${t.trackingLabel}${sep(ctx.lang)}<code>${esc(tracking)}</code>`)
   }
 
   return { text: lines.filter((l): l is string => l !== null).join('\n'), keyboard: [back, [{ text: t.btnHome, callback: 'h' }]] }

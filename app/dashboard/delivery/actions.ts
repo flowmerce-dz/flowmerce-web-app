@@ -14,6 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import { isDeliveryProvider } from "@/lib/delivery/providers";
 import { connectDeliveryIntegration, deleteDeliveryIntegration } from "@/lib/delivery/integrations";
+import { registerTrackingWebhook } from "@/lib/delivery/tracking-webhooks";
 import type { DeliveryActionResult } from "@/components/delivery/DeliveryProviderCard";
 
 const PAGE = "/dashboard/delivery";
@@ -72,5 +73,22 @@ export async function disconnectDeliveryAction(provider: string): Promise<Delive
     return { ok: false, error: GENERIC_ERROR };
   }
   revalidatePath(PAGE);
+  return { ok: true };
+}
+
+/** « Activer le suivi automatique » : (re)déclare l'endpoint de webhook chez le transporteur. */
+export async function enableTrackingAction(provider: string): Promise<DeliveryActionResult> {
+  if (!isDeliveryProvider(provider)) return { ok: false, error: GENERIC_ERROR };
+  try {
+    const vendorId = await currentVendorId();
+    if (!vendorId) return { ok: false, error: GENERIC_ERROR };
+    const res = await registerTrackingWebhook(vendorId, provider);
+    revalidatePath(PAGE);
+    if (!res.ok) return { ok: false, error: res.message };
+  } catch (err) {
+    if (err instanceof Error && "digest" in err) throw err;
+    log.error("delivery.enable_tracking_error", { provider, err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
   return { ok: true };
 }

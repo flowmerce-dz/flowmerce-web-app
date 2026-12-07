@@ -4,7 +4,14 @@
 
 import { z } from 'zod'
 import { maskSecret, type DeliveryProviderAdapter } from '@/lib/delivery/types'
-import { verifyCredentials } from './client'
+import { zrWebhookUrl } from '@/lib/delivery/config'
+import {
+  createWebhookEndpoint,
+  deleteWebhookEndpoint,
+  getWebhookSecret,
+  verifyCredentials,
+  ZR_WEBHOOK_EVENT_TYPES,
+} from './client'
 
 export const ZrExpressCredentialsSchema = z.object({
   secretKey: z.string().trim().min(1, 'Renseignez la Secret Key.').max(1024, 'Secret Key trop longue.'),
@@ -35,5 +42,30 @@ export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials> = {
       { label: 'Tenant ID',  value: tenantId },
       { label: 'Secret Key', value: maskSecret(secretKey) },
     ]
+  },
+
+  tracking: {
+    webhookUrl: zrWebhookUrl,
+
+    async register({ secretKey, tenantId }, { url, integrationId }) {
+      const auth = { secretKey, tenantId }
+      const endpointId = await createWebhookEndpoint(auth, {
+        url,
+        description: 'Flowmerce — suivi des opérations de réclamation',
+        eventTypes:  ZR_WEBHOOK_EVENT_TYPES,
+        headers:     { 'X-Flowmerce-Integration': integrationId },
+      })
+      try {
+        return { endpointId, secret: await getWebhookSecret(auth, endpointId) }
+      } catch (err) {
+        // Un endpoint sans secret connu enverrait des événements invérifiables.
+        await deleteWebhookEndpoint(auth, endpointId).catch(() => {})
+        throw err
+      }
+    },
+
+    async unregister({ secretKey, tenantId }, endpointId) {
+      await deleteWebhookEndpoint({ secretKey, tenantId }, endpointId)
+    },
   },
 }

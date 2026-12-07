@@ -1,0 +1,170 @@
+// lib/delivery/logistics-view.ts — Flowmerce
+//
+// Données de la section « Logistique ZR » du détail d'une réclamation.
+// Serveur uniquement ; le résultat est sérialisable et ne contient ni secret,
+// ni donnée client (seulement des identifiants de suivi et des états).
+
+import type { DeliveryOperationType } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { availableActions, isRetryable, isZrIntegrationActive } from './operations'
+import {
+  claimLogistics,
+  computeLogisticStatus,
+  isLogisticStatus,
+  OPERATION_TYPE_LABELS,
+  parcelPhase,
+  type ClaimLogistics,
+  type LogisticStatus,
+} from './logistic-status'
+import { PARCEL_PHASE_LABELS } from './zr-express/states'
+
+export interface ParcelEventView {
+  label:      string
+  eventType:  string
+  isReturn:   boolean | null
+  occurredAt: string
+}
+
+export interface ParcelView {
+  role:           'NEW' | 'RETURN'
+  roleLabel:      string
+  trackingNumber: string | null
+  stateLabel:     string
+  /** Nom brut de l'état, affiché tel quel s'il est inconnu. */
+  rawStateName:   string | null
+  unknownState:   boolean
+  isReturn:       boolean
+  lastEventAt:    string | null
+  events:         ParcelEventView[]
+}
+
+export interface OperationView {
+  id:             string
+  type:           DeliveryOperationType
+  typeLabel:      string
+  requestStatus:  'PENDING' | 'CREATED' | 'FAILED'
+  logisticStatus: LogisticStatus | null
+  amount:         number
+  feePayer:       'VENDOR' | 'CUSTOMER'
+  deliveryPrice:  number | null
+  returnPrice:    number | null
+  errorMessage:   string | null
+  createdAt:      string
+  completedAt:    string | null
+  /** PENDING depuis trop longtemps : issue inconnue chez ZR. */
+  stalePending:   boolean
+  parcels:        ParcelView[]
+}
+
+export interface ClaimLogisticsView {
+  /** Section affichée : action possible ou opération existante. */
+  visible:    boolean
+  canAct:     boolean
+  actions:    DeliveryOperationType[]
+  status:     ClaimLogistics | null
+  operations: OperationView[]
+}
+
+const ROLE_LABELS: Record<DeliveryOperationType, Record<'NEW' | 'RETURN', string>> = {
+  EXCHANGE:      { NEW: 'Nouveau colis',  RETURN: 'Colis retour' },
+  REFUND:        { NEW: 'Colis',          RETURN: 'Colis retour' },
+  REPAIR_PICKUP: { NEW: 'Colis',          RETURN: 'Colis retour' },
+  REPAIR_RESEND: { NEW: 'Colis de renvoi', RETURN: 'Colis retour' },
+}
+
+const ORDER: DeliveryOperationType[] = ['EXCHANGE', 'REFUND', 'REPAIR_PICKUP', 'REPAIR_RESEND']
+
+/**
+ * `vendorId` : marchand connecté (actions possibles) ; null pour un admin
+ * (lecture seule). L'appelant a déjà vérifié l'accès à la réclamation.
+ */
+export async function getClaimLogisticsView(claimId: string, vendorId: string | null): Promise<ClaimLogisticsView> {
+  const claim = await prisma.claim.findUnique({
+    where:  { id: claimId },
+    select: {
+      vendorId: true, status: true, aiDecision: true,
+      shipment: { select: { provider: true, externalParcelId: true } },
+      deliveryOperations: {
+        select: {
+          id: true, type: true, provider: true, requestStatus: true, logisticStatus: true, amount: true,
+          feePayer: true, deliveryPrice: true, returnPrice: true, errorMessage: true,
+          createdAt: true, updatedAt: true, completedAt: true,
+          parcels: {
+            orderBy: { createdAt: 'asc' },
+            select: {
+              role: true, trackingNumber: true, rawStateName: true, isReturn: true, lastEventAt: true,
+              events: {
+                orderBy: { occurredAt: 'desc' },
+                take:    30,
+                select:  { eventType: true, stateName: true, isReturn: true, occurredAt: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  const empty: ClaimLogisticsView = { visible: false, canAct: false, actions: [], status: null, operations: [] }
+  if (!claim) return empty
+
+  const now      = new Date()
+  const canAct   = vendorId !== null && claim.vendorId === vendorId
+  const active   = canAct ? await isZrIntegrationActive(vendorId) : false
+  const actions  = canAct ? availableActions(claim, active, now) : []
+
+  const operations: OperationView[] = [...claim.deliveryOperations]
+    .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
+    .map((op) => {
+      const logistic = op.requestStatus === 'CREATED'
+        ? (isLogisticStatus(op.logisticStatus) ? op.logisticStatus : computeLogisticStatus(op.provider, op.type, op.parcels))
+        : null
+      return {
+        id:             op.id,
+        type:           op.type,
+        typeLabel:      OPERATION_TYPE_LABELS[op.type],
+        requestStatus:  op.requestStatus,
+        logisticStatus: logistic,
+        amount:         op.amount,
+        feePayer:       op.feePayer,
+        deliveryPrice:  op.deliveryPrice,
+        returnPrice:    op.returnPrice,
+        errorMessage:   op.errorMessage,
+        createdAt:      op.createdAt.toISOString(),
+        completedAt:    op.completedAt?.toISOString() ?? null,
+        stalePending:   op.requestStatus === 'PENDING' && isRetryable(op, now),
+        parcels:        op.parcels.map((p) => {
+          const phase = parcelPhase(op.provider, p.rawStateName)
+          return {
+            role:           p.role,
+            roleLabel:      ROLE_LABELS[op.type][p.role],
+            trackingNumber: p.trackingNumber,
+            stateLabel:     phase === 'UNKNOWN' ? (p.rawStateName ?? '') : PARCEL_PHASE_LABELS[phase],
+            rawStateName:   p.rawStateName,
+            unknownState:   phase === 'UNKNOWN',
+            isReturn:       p.isReturn,
+            lastEventAt:    p.lastEventAt?.toISOString() ?? null,
+            events:         p.events.map((e) => {
+              const ph = parcelPhase(op.provider, e.stateName)
+              return {
+                label:      e.stateName
+                  ? (ph === 'UNKNOWN' ? e.stateName : `${PARCEL_PHASE_LABELS[ph]} (${e.stateName})`)
+                  : e.eventType === 'parcel.isReturn.updated' ? (e.isReturn ? 'Passé en retour' : 'Retour annulé') : e.eventType,
+                eventType:  e.eventType,
+                isReturn:   e.isReturn,
+                occurredAt: e.occurredAt.toISOString(),
+              }
+            }),
+          }
+        }),
+      }
+    })
+
+  const status = claimLogistics(claim.deliveryOperations)
+  return {
+    visible: actions.length > 0 || operations.length > 0,
+    canAct,
+    actions,
+    status,
+    operations,
+  }
+}

@@ -6,14 +6,25 @@ const { mockPrisma, mockEnv, mockVerify, mockLog } = vi.hoisted(() => ({
   mockVerify: vi.fn(),
   mockLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   mockPrisma: {
-    deliveryIntegration: { upsert: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
+    deliveryIntegration: {
+      upsert: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(),
+      // Suivi automatique (tracking-webhooks) : aucune ligne existante par défaut.
+      findUnique: vi.fn().mockResolvedValue(null), updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
   },
 }))
 
 vi.mock('@/lib/env', () => ({ env: mockEnv }))
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
-vi.mock('@/lib/delivery/zr-express/client', () => ({ verifyCredentials: mockVerify }))
+vi.mock('@/lib/delivery/zr-express/client', () => ({
+  verifyCredentials:      mockVerify,
+  createWebhookEndpoint:  vi.fn(),
+  getWebhookSecret:       vi.fn(),
+  deleteWebhookEndpoint:  vi.fn(),
+  ZR_WEBHOOK_EVENT_TYPES: ['parcel.state.updated', 'parcel.isReturn.updated'],
+  ZrExpressError:         class extends Error {},
+}))
 
 import { decrypt, encrypt } from '@/lib/crypto/encryption'
 import {
@@ -31,6 +42,8 @@ const allLogged = () => JSON.stringify([...mockLog.info.mock.calls, ...mockLog.w
 describe('lib/delivery/integrations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockPrisma.deliveryIntegration.findUnique.mockResolvedValue(null)
+    mockPrisma.deliveryIntegration.updateMany.mockResolvedValue({ count: 0 })
     mockEnv.INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString('base64')
   })
 

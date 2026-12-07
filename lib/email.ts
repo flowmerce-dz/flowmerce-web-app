@@ -88,7 +88,8 @@ export async function sendEmail({
       attachments,
     })
   } catch (err) {
-    log.error('email.send_error', { to, subject, err: String(err) })
+    // Adresse d'un client final jamais journalisée (donnée personnelle).
+    log.error('email.send_error', { ...(audience === 'customer' ? {} : { to }), audience, subject, err: String(err) })
     throw err
   }
 }

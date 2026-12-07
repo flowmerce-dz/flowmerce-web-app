@@ -18,6 +18,8 @@ import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
+import { ZrLogistics }        from '@/components/claims/ZrLogistics'
+import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
 import {
@@ -57,6 +59,7 @@ const NOTIFICATION_KIND = {
   // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
   CLAIM_RECEIVED: 'Suivi du statut',
   DECISION:       'Décision',
+  LOGISTICS:      'Logistique ZR',
 } as const
 const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const
 
@@ -158,6 +161,10 @@ export default async function ClaimDetailPage({
   ]
   const decision  = displayDecision ? RESOLUTION_CONFIG[displayDecision] : null
   const lastEvent = claim.decisionEvents.at(-1)
+
+  // Logistique ZR : affichée seulement si une action est possible ou qu'une
+  // opération existe (marchands sans ZR : rien ne change). Admin : lecture seule.
+  const logistics = await getClaimLogisticsView(claim.id, isAdmin ? null : (vendorId ?? null))
 
   return (
     <div className="w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
@@ -277,6 +284,8 @@ export default async function ClaimDetailPage({
 
         {/* ═════ Colonne principale ═════ */}
         <div className="min-w-0 space-y-6 lg:col-span-2">
+
+          {logistics.visible && <ZrLogistics claimId={claim.id} view={logistics} />}
 
           {/* ── Description ── */}
           <Card>

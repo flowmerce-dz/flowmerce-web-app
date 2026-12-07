@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS } from "@/lib/delivery/providers";
 import { listDeliveryIntegrations } from "@/lib/delivery/integrations";
-import { connectDeliveryAction, disconnectDeliveryAction } from "./actions";
+import { connectDeliveryAction, disconnectDeliveryAction, enableTrackingAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +41,7 @@ export default async function DeliveryIntegrationPage() {
               integration={integrations.find((i) => i.provider === provider) ?? null}
               connectAction={connectDeliveryAction}
               disconnectAction={disconnectDeliveryAction}
+              enableTrackingAction={enableTrackingAction}
             />
           </li>
         ))}

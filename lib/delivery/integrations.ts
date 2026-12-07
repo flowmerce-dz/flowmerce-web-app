@@ -18,6 +18,7 @@ import { log } from '@/lib/logger'
 import { assertEncryptionKey, decrypt, encrypt, EncryptionKeyError } from '@/lib/crypto/encryption'
 import { DELIVERY_ADAPTERS } from './adapters'
 import type { DeliveryDisplayField } from './types'
+import { registerTrackingWebhook, unregisterWebhookQuietly } from './tracking-webhooks'
 
 export const encryptionContext = (vendorId: string, provider: DeliveryProvider) =>
   `delivery:${vendorId}:${provider}`
@@ -34,12 +35,36 @@ export interface DeliveryIntegrationView {
   unreadable:  boolean
   /** Clé refusée par le transporteur depuis la connexion : le marchand doit se reconnecter. */
   needsReconnect: boolean
+  /**
+   * Suivi automatique des colis : `active`, `unavailable` (à relancer),
+   * `outdated` (endpoint déclaré à une ancienne URL : à réactiver), ou
+   * `unsupported` si le transporteur n'a pas de webhooks.
+   */
+  tracking: 'active' | 'unavailable' | 'outdated' | 'unsupported'
+}
+
+/**
+ * État du suivi automatique. Un endpoint actif déclaré avec une autre URL que
+ * celle attendue aujourd'hui (ancien format sans identifiant d'intégration,
+ * base publique changée) est « à réactiver » : ZR l'appelle à une adresse qui
+ * ne nous identifie plus l'intégration.
+ */
+function trackingState(row: {
+  id: string; provider: DeliveryProvider; webhookStatus: string; webhookUrl: string | null
+}): DeliveryIntegrationView['tracking'] {
+  const tracking = DELIVERY_ADAPTERS[row.provider].tracking
+  if (!tracking) return 'unsupported'
+  if (row.webhookStatus !== 'ACTIVE') return 'unavailable'
+  return row.webhookUrl !== null && row.webhookUrl === tracking.webhookUrl(row.id) ? 'active' : 'outdated'
 }
 
 export async function listDeliveryIntegrations(vendorId: string): Promise<DeliveryIntegrationView[]> {
   const rows = await prisma.deliveryIntegration.findMany({
     where:  { vendorId, isActive: true },
-    select: { provider: true, credentials: true, externalAccountName: true, verifiedAt: true },
+    select: {
+      id: true, provider: true, credentials: true, externalAccountName: true, verifiedAt: true,
+      webhookStatus: true, webhookUrl: true,
+    },
   })
 
   return rows.map((row) => {
@@ -64,6 +89,7 @@ export async function listDeliveryIntegrations(vendorId: string): Promise<Delive
       verifiedAt:  row.verifiedAt?.toISOString() ?? null,
       unreadable,
       needsReconnect: row.verifiedAt === null,
+      tracking: trackingState(row),
     }
   })
 }
@@ -77,6 +103,10 @@ export type ConnectDeliveryResult =
 /**
  * Valide le formulaire, vérifie les identifiants auprès du transporteur, puis
  * enregistre chiffré. Aucune écriture en base si une étape échoue.
+ *
+ * Suivi automatique, après la vérification : l'endpoint de l'ancienne clé est
+ * supprimé (au mieux), puis un nouvel endpoint est déclaré. Son échec laisse
+ * l'intégration connectée, avec le suivi « indisponible ».
  */
 export async function connectDeliveryIntegration(
   vendorId: string,
@@ -109,6 +139,29 @@ export async function connectDeliveryIntegration(
   const credentials = encrypt(JSON.stringify(parsed.data), encryptionContext(vendorId, provider))
   const now         = new Date()
 
+  // Modification de la clé : l'endpoint déclaré avec l'ancienne est supprimé
+  // avant d'être oublié. Ancienne clé d'abord ; si elle est révoquée, la
+  // nouvelle peut encore le supprimer quand le compte (tenant) est le même.
+  if (adapter.tracking) {
+    const previous = await prisma.deliveryIntegration.findUnique({
+      where:  { vendorId_provider: { vendorId, provider } },
+      select: { credentials: true, webhookEndpointId: true },
+    })
+    if (previous?.webhookEndpointId) {
+      let oldCredentials: unknown = null
+      try {
+        oldCredentials = adapter.credentialsSchema.parse(
+          JSON.parse(decrypt(previous.credentials, encryptionContext(vendorId, provider))),
+        )
+      } catch {
+        oldCredentials = null
+      }
+      const removed = oldCredentials !== null
+        && await unregisterWebhookQuietly(vendorId, provider, oldCredentials, previous.webhookEndpointId)
+      if (!removed) await unregisterWebhookQuietly(vendorId, provider, parsed.data, previous.webhookEndpointId)
+    }
+  }
+
   await prisma.deliveryIntegration.upsert({
     where:  { vendorId_provider: { vendorId, provider } },
     create: {
@@ -124,17 +177,50 @@ export async function connectDeliveryIntegration(
       externalAccountName: verified.accountName,
       isActive:            true,
       verifiedAt:          now,
+      webhookEndpointId:   null,
+      webhookSecret:       null,
+      webhookUrl:          null,
+      webhookStatus:       'UNAVAILABLE',
     },
   })
 
   log.info('delivery.connected', { provider, vendorId })
+
+  if (adapter.tracking) {
+    // Jamais bloquant : la connexion est acquise, le suivi peut être relancé.
+    await registerTrackingWebhook(vendorId, provider).catch((err) =>
+      log.error('delivery.webhook_register_error', { provider, vendorId, err: err instanceof Error ? err.name : 'unknown' }),
+    )
+  }
   return { ok: true }
 }
 
 // ── Déconnexion ──────────────────────────────────────────────────────────────
 
-/** Supprime l'intégration de CE marchand pour ce transporteur. */
+/**
+ * Supprime l'intégration de CE marchand pour ce transporteur. L'endpoint de
+ * suivi est supprimé chez le transporteur au mieux : son échec ne bloque pas
+ * la déconnexion (les événements qu'il enverrait encore seraient refusés,
+ * faute d'intégration).
+ */
 export async function deleteDeliveryIntegration(vendorId: string, provider: DeliveryProvider): Promise<void> {
+  const adapter = DELIVERY_ADAPTERS[provider]
+  if (adapter.tracking) {
+    const row = await prisma.deliveryIntegration.findUnique({
+      where:  { vendorId_provider: { vendorId, provider } },
+      select: { credentials: true, webhookEndpointId: true },
+    })
+    if (row?.webhookEndpointId) {
+      try {
+        const credentials = adapter.credentialsSchema.parse(
+          JSON.parse(decrypt(row.credentials, encryptionContext(vendorId, provider))),
+        )
+        await unregisterWebhookQuietly(vendorId, provider, credentials, row.webhookEndpointId)
+      } catch (err) {
+        log.warn('delivery.webhook_unregister_failed', { provider, vendorId, err: err instanceof Error ? err.name : 'unknown' })
+      }
+    }
+  }
   const { count } = await prisma.deliveryIntegration.deleteMany({ where: { vendorId, provider } })
   if (count > 0) log.info('delivery.disconnected', { provider, vendorId })
 }
