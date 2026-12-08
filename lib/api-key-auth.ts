@@ -6,7 +6,10 @@ import { log } from './logger'
 async function _findKey(hash: string) {
   return prisma.apiKey.findUnique({
     where:   { key: hash },
-    include: { vendor: { include: { returnPolicy: true } } },
+    include: {
+      vendor:     { include: { returnPolicy: true } },
+      partnerApp: { select: { status: true } },
+    },
   })
 }
 
@@ -40,6 +43,10 @@ export async function validateApiKey(rawKey: string | null): Promise<ApiKeyResul
   }
   if (keyRecord.vendor.status !== 'APPROVED') {
     return { ok: false, response: NextResponse.json({ error: 'Compte vendeur non approuvé' }, { status: 403 }) }
+  }
+  // Clé émise pour une plateforme partenaire : refusée tant que celle-ci n'est pas APPROVED.
+  if (keyRecord.partnerAppId !== null && keyRecord.partnerApp?.status !== 'APPROVED') {
+    return { ok: false, response: NextResponse.json({ error: 'Plateforme partenaire suspendue' }, { status: 403 }) }
   }
 
   return { ok: true, keyRecord }

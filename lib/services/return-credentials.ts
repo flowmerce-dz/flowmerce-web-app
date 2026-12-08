@@ -82,7 +82,14 @@ async function resolveFromApiKey(rawKey: string | null): Promise<ResolveResult> 
 async function resolveFromSession(token: string): Promise<ResolveResult> {
   const session = await prisma.returnSession.findUnique({
     where:   { token },
-    include: { vendor: { include: { vendor: { include: { returnPolicy: true } } } } },
+    include: {
+      vendor: {
+        include: {
+          vendor:     { include: { returnPolicy: true } },
+          partnerApp: { select: { status: true } },
+        },
+      },
+    },
   }).catch(() => null)
 
   if (!session) {
@@ -96,7 +103,8 @@ async function resolveFromSession(token: string): Promise<ResolveResult> {
   }
 
   const apiKey = session.vendor
-  if (!apiKey.isActive || apiKey.vendor.status !== 'APPROVED') {
+  const partnerSuspended = apiKey.partnerAppId !== null && apiKey.partnerApp?.status !== 'APPROVED'
+  if (!apiKey.isActive || apiKey.vendor.status !== 'APPROVED' || partnerSuspended) {
     return { ok: false, response: NextResponse.json({ error: 'Clé API invalide ou compte non approuvé.' }, { status: 403 }) }
   }
 

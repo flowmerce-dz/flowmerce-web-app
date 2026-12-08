@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { loginAction } from "./actions";
+import { safeConnectCallback } from "@/lib/partners/callback";
 import {
   AuthShell,
   AUTH_ASIDE_TEXT,
@@ -67,6 +68,8 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
+  // Retour vers une demande d'autorisation partenaire ; loginAction le revalide.
+  const callbackUrl = safeConnectCallback(searchParams.get("callbackUrl"));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ email: "", password: "" });
@@ -80,6 +83,7 @@ function LoginForm() {
     const fd = new FormData();
     fd.set("email", form.email);
     fd.set("password", form.password);
+    if (callbackUrl) fd.set("callbackUrl", callbackUrl);
     const result = await loginAction(fd);
 
     setLoading(false);
