@@ -28,9 +28,6 @@ __tests__
 coverage
 vitest.config.ts
 
-# ─── Build mobile Capacitor (inutile au serveur Next.js) ──────────
-android
-capacitor.config.ts
 assets
 
 # ─── Docker ───────────────────────────────────────────────────────

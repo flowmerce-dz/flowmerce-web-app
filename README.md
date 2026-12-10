@@ -36,7 +36,6 @@ Plateforme SaaS B2B de gestion des retours et détection de fraude pour e-commer
 | Email | Nodemailer (Gmail) |
 | ML backend | API HTTP externe (Render) |
 | Tests | Vitest 4 (+ couverture V8) |
-| Mobile | Capacitor 8 (Android) |
 | Analytics | Vercel Web Analytics (`@vercel/analytics`, URL redigées) |
 | Déploiement | Vercel (région `fra1`, cron inclus) |
 
@@ -109,7 +108,6 @@ Toutes les variables ci-dessous sont **obligatoires** sauf mention contraire —
 npm run dev           # Serveur de développement (localhost:3000)
 npm run build         # Build de production (lance `prisma generate` au préalable)
 npm run vercel-build  # Build Vercel : migrations Prisma (production seulement, cf. scripts/vercel-migrate.mjs) puis build
-npm run build:mobile  # Build en mode mobile (MOBILE_BUILD=true, pour Capacitor)
 npm run start         # Démarre le serveur de production
 npm run lint          # Analyse ESLint
 npm run typecheck     # Vérification TypeScript (tsc --noEmit)
@@ -183,10 +181,9 @@ flowmerce-web-app/
 │   └── api-key-auth.ts           # Middleware authentification clé API
 ├── hooks/                        # Hooks React personnalisés
 ├── __tests__/                    # Suite Vitest (lib, services, routes API)
-├── prisma/
-│   ├── schema.prisma             # Schéma de base de données
-│   └── seed.ts                   # Données de test
-└── android/                      # Application mobile Capacitor (Android)
+└── prisma/
+    ├── schema.prisma             # Schéma de base de données
+    └── seed.ts                   # Données de test
 ```
 
 ---
@@ -635,8 +632,8 @@ Une URL illisible est remplacée par `/` plutôt que transmise telle quelle.
 `Strict-Transport-Security` (2 ans, sans `includeSubDomains` ni `preload` tant
 qu'aucun sous-domaine ne sert en clair).
 
-> `trailingSlash` n'est activé **que** pour le build Capacitor (`MOBILE_BUILD=true`) :
-> actif sur le web, il transformait `POST /api/v1/returns` en redirection 308.
+> `trailingSlash` reste désactivé (valeur par défaut) : activé, il transformait
+> `POST /api/v1/returns` en redirection 308.
 
 Vue d'ensemble de la sécurité des trois dépôts : [`../SECURITE.md`](../SECURITE.md).
 
