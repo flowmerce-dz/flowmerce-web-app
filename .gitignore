@@ -41,3 +41,6 @@ prisma/*.db
 prisma/*.db-journal
 
 AUDIT_app.md
+
+# Claude Code : réglages locaux propres à chaque poste (peuvent contenir des secrets)
+.claude/settings.local.json
