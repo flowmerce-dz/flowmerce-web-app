@@ -16,9 +16,10 @@ import { prisma } from '@/lib/prisma'
 import { env } from '@/lib/env'
 import {
   findOrCreateFraudRecord,
-  computeFraudScore,
+  computeAdjustedFraudScore,
   recomputeNetworkSignals,
 } from '@/lib/fraud-score'
+import { explainCustomerPastReturns, NO_EXPLANATION } from '@/lib/services/product-issues'
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
 import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
@@ -179,8 +180,42 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
     customerEmailNorm,
     customerPhoneNorm ?? undefined,
   )
-  const fraudScore  = computeFraudScore(fraudRecord)
+
+  // 1 bis. Retours précédents expliqués par un problème collectif sur un
+  // produit : ils ne doivent pas pénaliser le client. Best-effort — un échec
+  // de lecture retombe sur le score brut, exactement le comportement antérieur.
+  const explanation = await explainCustomerPastReturns(customerEmailNorm, customerPhoneNorm)
+    .catch((e) => {
+      log.error('claim_ingestion.product_issue_explain_error', { err: String(e) })
+      return NO_EXPLANATION
+    })
+  const adjusted = computeAdjustedFraudScore(fraudRecord, explanation.discount)
+
+  const fraudScore  = adjusted.adjustedScore
+  // Nombre RÉEL de retours (Customer_Past_Returns) : c'est un fait, il n'est
+  // pas corrigé. Seuls le score et le drapeau « suspect » le sont.
   const pastReturns = fraudRecord.totalClaims
+
+  // Trace de l'ajustement, dans les logs (main n'a pas de colonne pour la
+  // conserver sur la réclamation). Les retours d'autres boutiques n'y
+  // apparaissent que comptés : leurs identifiants n'ont pas à être lisibles
+  // depuis la réclamation de ce vendeur.
+  if (explanation.discount > 0) {
+    const own = explanation.explained.filter(e => e.vendorId === input.vendor.id)
+    log.info('claim_ingestion.fraud_adjusted', {
+      vendorId:              input.vendor.id,
+      orderId:               input.orderId,
+      rawScore:              adjusted.rawScore,
+      adjustedScore:         adjusted.adjustedScore,
+      pastReturns:           adjusted.pastReturns,
+      adjustedPastReturns:   adjusted.adjustedPastReturns,
+      discount:              explanation.discount,
+      explainedOwnVendor:    own.length,
+      explainedOtherVendors: explanation.explained.length - own.length,
+      explained:             own.map(({ claimId, productKey, reason, confidence, discount }) =>
+        ({ claimId, productKey, reason, confidence, discount })),
+    })
+  }
 
   // 2. Prediction canonique (14 champs de base, sans aiDecision plat).
   // Le résultat ML sera mergé en plus si l'appel réussit (étape 5).
@@ -208,8 +243,10 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         ...(customerIdNorm ? { Customer_ID: customerIdNorm } : {}),
         Fraud_Score:           fraudScore,
         Customer_Past_Returns: pastReturns,
+        // Sur le nombre AJUSTÉ : un client n'est pas marqué suspect parce
+        // qu'un produit défaillant l'a fait revenir plusieurs fois.
         Is_Suspicious:
-          pastReturns >= (returnPolicy?.fraudReturnThreshold ?? 4) ? 1 : 0,
+          adjusted.adjustedPastReturns >= (returnPolicy?.fraudReturnThreshold ?? 4) ? 1 : 0,
       }
     : null
 
