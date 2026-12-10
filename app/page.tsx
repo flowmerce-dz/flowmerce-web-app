@@ -143,7 +143,7 @@ const MOCK_ROWS = [
   },
   {
     id: "#REC-4819",
-    product: "Sac à dos voyage, noir",
+    product: "Casque Bluetooth, noir",
     decision: "Réparation",
     cls: "bg-risk-mid-2/10 text-risk-mid-2",
   },

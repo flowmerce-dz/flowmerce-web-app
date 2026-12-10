@@ -3,12 +3,17 @@
 import { signIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AuthError } from "next-auth";
+import { safeLoginCallback } from "@/lib/login-callback-url";
 
 export async function loginAction(
   formData: FormData,
 ): Promise<{ error?: string; redirectTo?: string }> {
   const email    = String(formData.get("email")    ?? "");
   const password = String(formData.get("password") ?? "");
+  // Revalidé ici : la page n'est qu'un relais, seule une page du tableau de
+  // bord est un retour acceptable.
+  const rawCallback = formData.get("callbackUrl");
+  const callbackUrl = safeLoginCallback(typeof rawCallback === "string" ? rawCallback : null);
 
   if (!email || !password) {
     return { error: "Email et mot de passe requis" };
@@ -22,6 +27,8 @@ export async function loginAction(
     }
     throw error;
   }
+
+  if (callbackUrl) return { redirectTo: callbackUrl };
 
   // La session vient d'être posée dans un cookie de *réponse* : `auth()` ne la
   // voit pas encore dans cette même action. On relit donc le rôle en base pour
