@@ -171,7 +171,7 @@ type Lang = (typeof LANGS)[number]
 
 const CODE_A: Record<Lang, string> = {
   cURL: `# Appelé depuis VOTRE backend (jamais depuis le navigateur du client)
-curl -X POST https://flowmerce.app/api/v1/returns \\
+curl -X POST https://www.flowmerce-dz.com/api/v1/returns \\
   -H "Authorization: Bearer flk_votre_cle_api" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -196,7 +196,7 @@ curl -X POST https://flowmerce.app/api/v1/returns \\
 
 // Les champs et les valeurs acceptées viennent de GET /api/v1/return-form :
 // ne les codez pas en dur, rendez le formulaire à partir de sa définition.
-const res = await fetch("https://flowmerce.app/api/v1/returns", {
+const res = await fetch("https://www.flowmerce-dz.com/api/v1/returns", {
   method: "POST",
   headers: {
     "Authorization": \`Bearer \${process.env.FLOWMERCE_API_KEY}\`,
@@ -231,7 +231,7 @@ if (!res.ok) throw new Error(data.error)
 import os, requests
 
 response = requests.post(
-    "https://flowmerce.app/api/v1/returns",
+    "https://www.flowmerce-dz.com/api/v1/returns",
     headers={
         "Authorization": f"Bearer {os.environ['FLOWMERCE_API_KEY']}",
         "Content-Type":  "application/json",
@@ -263,7 +263,7 @@ data = response.json()
 $response = \\Illuminate\\Support\\Facades\\Http::withHeaders([
     'Authorization' => 'Bearer ' . env('FLOWMERCE_API_KEY'),
     'Content-Type'  => 'application/json',
-])->post('https://flowmerce.app/api/v1/returns', [
+])->post('https://www.flowmerce-dz.com/api/v1/returns', [
     'orderId'   => 'CMD-123',
     'productId' => 'PROD-5678',
     'answers'   => [
@@ -288,7 +288,7 @@ $data = $response->json();
 
 const CODE_B: Record<Lang, string> = {
   cURL: `# 1. Votre backend appelle Flowmerce pour générer un lien sécurisé
-curl -X POST https://flowmerce.app/api/return-sessions \\
+curl -X POST https://www.flowmerce-dz.com/api/return-sessions \\
   -H "Authorization: Bearer flk_votre_cle_api" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -302,7 +302,7 @@ curl -X POST https://flowmerce.app/api/return-sessions \\
 # Réponse :
 # {
 #   "token":      "ret_xxxxxxxxxxxx",
-#   "url":        "https://flowmerce.app/return/ret_xxxxxxxxxxxx",
+#   "url":        "https://www.flowmerce-dz.com/return/ret_xxxxxxxxxxxx",
 #   "expires_at": "2026-05-20T18:00:00.000Z"
 # }
 
@@ -310,7 +310,7 @@ curl -X POST https://flowmerce.app/api/return-sessions \\
 #    Quand il l'ouvre, Flowmerce affiche le formulaire et traite la demande.`,
 
   JavaScript: `// Côté serveur — génération du lien
-const res = await fetch("https://flowmerce.app/api/return-sessions", {
+const res = await fetch("https://www.flowmerce-dz.com/api/return-sessions", {
   method: "POST",
   headers: {
     "Authorization": "Bearer " + process.env.FLOWMERCE_API_KEY,
@@ -333,7 +333,7 @@ const { url, token, expires_at } = await res.json()
   Python: `import os, requests
 
 response = requests.post(
-    "https://flowmerce.app/api/return-sessions",
+    "https://www.flowmerce-dz.com/api/return-sessions",
     headers={
         "Authorization": f"Bearer {os.environ['FLOWMERCE_API_KEY']}",
         "Content-Type":  "application/json",
@@ -355,7 +355,7 @@ data = response.json()
 $response = \\Illuminate\\Support\\Facades\\Http::withHeaders([
     'Authorization' => 'Bearer ' . env('FLOWMERCE_API_KEY'),
     'Content-Type'  => 'application/json',
-])->post('https://flowmerce.app/api/return-sessions', [
+])->post('https://www.flowmerce-dz.com/api/return-sessions', [
     'order_id'       => 'CMD-123',
     'customer_email' => 'ahmed@exemple.com',
     'customer_name'  => 'Ahmed Benali',
@@ -660,7 +660,7 @@ if (![1].includes(form.version)) {
 
                 <div className="p-6 flex items-center gap-3 flex-wrap">
                   <span className="bg-brand-soft text-brand-ink text-xs font-black px-2.5 py-1 rounded-md">POST</span>
-                  <code className="text-sm font-mono text-ink">https://flowmerce.app/api/v1/returns</code>
+                  <code className="text-sm font-mono text-ink">https://www.flowmerce-dz.com/api/v1/returns</code>
                 </div>
 
                 {/* Corps de la requête */}
@@ -980,7 +980,7 @@ if (![1].includes(form.version)) {
 
                 <div className="p-6 flex items-center gap-3 flex-wrap">
                   <span className="bg-brand-soft text-brand-ink text-xs font-black px-2.5 py-1 rounded-md">POST</span>
-                  <code className="text-sm font-mono text-ink">https://flowmerce.app/api/return-sessions</code>
+                  <code className="text-sm font-mono text-ink">https://www.flowmerce-dz.com/api/return-sessions</code>
                 </div>
 
                 <div className="p-6 space-y-4">
@@ -1031,7 +1031,7 @@ if (![1].includes(form.version)) {
                     lang="JSON"
                     code={`{
   "token":      "ret_xxxxxxxxxxxx",
-  "url":        "https://flowmerce.app/return/ret_xxxxxxxxxxxx",
+  "url":        "https://www.flowmerce-dz.com/return/ret_xxxxxxxxxxxx",
   "expires_at": "2026-05-20T18:00:00.000Z"
 }`}
                   />
@@ -1058,7 +1058,7 @@ if (![1].includes(form.version)) {
 
                 <div className="flex items-center gap-3 flex-wrap mb-4">
                   <span className="bg-page text-ink text-xs font-black px-2.5 py-1 rounded-md">POST</span>
-                  <code className="text-sm font-mono text-ink">https://flowmerce.app/api/v1/returns</code>
+                  <code className="text-sm font-mono text-ink">https://www.flowmerce-dz.com/api/v1/returns</code>
                 </div>
 
                 <ul className="text-sm text-body space-y-1.5 list-disc list-inside">

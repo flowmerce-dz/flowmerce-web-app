@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'Flowmerce',
   webDir: 'out',           // dossier fallback, pas vraiment utilisé
   server: {
-    url: 'https://flowmerce-web-app.vercel.app/',
+    url: 'https://www.flowmerce-dz.com/',
     cleartext: false,
     androidScheme: 'https'
   }
