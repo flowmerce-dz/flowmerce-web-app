@@ -28,7 +28,6 @@ __tests__
 coverage
 vitest.config.ts
 
-assets
 
 # ─── Docker ───────────────────────────────────────────────────────
 Dockerfile
