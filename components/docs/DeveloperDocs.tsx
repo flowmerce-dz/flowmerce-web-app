@@ -128,7 +128,7 @@ function FieldRow({
 function ErrorRow({ code, status, when, action }: { code: string; status: number; when: string; action: string }) {
   const statusColor =
     status === 400 ? 'bg-orange-100 text-orange-700' :
-    status === 401 ? 'bg-red-100 text-red-700' :
+    status === 401 || status === 403 ? 'bg-red-100 text-red-700' :
     status === 409 ? 'bg-purple-100 text-purple-700' :
     status === 422 ? 'bg-amber-100 text-amber-700' :
     status === 429 ? 'bg-pink-100 text-pink-700' :
@@ -889,17 +889,26 @@ if (![1].includes(form.version)) {
                       </tr>
                     </thead>
                     <tbody>
-                      <ErrorRow status={400} code="VALIDATION"   when="Champ requis manquant, email invalide, HTML détecté, raison/résolution non reconnue" action="Corriger le payload côté votre backend" />
+                      <ErrorRow status={400} code="—"            when="Body JSON invalide, champ requis manquant, email invalide, champ trop long, HTML détecté, answers invalide" action="Corriger le payload ; le champ error décrit le problème" />
                       <ErrorRow status={400} code="CONSENT_REQUIRED" when="answers.data_consent absent ou différent de true" action="Afficher la section « consent » du formulaire et transmettre la case cochée par le client" />
-                      <ErrorRow status={401} code="AUTH"         when="Clé API invalide, désactivée, ou vendor non APPROVED" action="Vérifier la clé dans /dashboard/api-keys" />
-                      <ErrorRow status={409} code="DUPLICATE"    when="Un claim existe déjà pour (vendorId, order_id)" action='Afficher "un retour existe déjà" au client' />
-                      <ErrorRow status={422} code="DELAY_EXCEEDED" when="Délai de retour dépassé (selon return policy vendor)" action="Afficher la raison au client (champ `extra.policy_days`)" />
-                      <ErrorRow status={422} code="NON_REFUNDABLE_CATEGORY" when="Catégorie produit configurée comme non remboursable" action="Proposer un échange à la place" />
-                      <ErrorRow status={429} code="RATE_LIMIT"   when="3 demandes/client/jour ou trop de tentatives pour la même commande" action="Demander au client de réessayer plus tard" />
-                      <ErrorRow status={503} code="ML_DOWN"      when="Serveur ML temporairement indisponible (claim créé en PENDING)" action="Le claim sera rejoué automatiquement par le cron" />
+                      <ErrorRow status={401} code="—"            when="Clé API absente, invalide ou révoquée" action="Vérifier la clé dans /dashboard/api-keys" />
+                      <ErrorRow status={403} code="—"            when="Compte vendeur non approuvé" action="Contacter Flowmerce" />
+                      <ErrorRow status={409} code="—"            when="Une réclamation existe déjà pour cette commande (order_id)" action='Afficher "un retour existe déjà" au client' />
+                      <ErrorRow status={422} code="DELAY_EXCEEDED" when="Délai de retour dépassé (selon la politique du vendeur)" action="Afficher error au client (détail : policy_days, days_actual)" />
+                      <ErrorRow status={422} code="NON_REFUNDABLE_CATEGORY" when="Catégorie produit configurée comme non remboursable" action="Proposer un échange à la place (détail : category)" />
+                      <ErrorRow status={422} code="CLAIM_TYPE_NOT_ACCEPTED" when="Type de demande (desired_resolution) non accepté par le vendeur" action="Proposer un autre type de demande" />
+                      <ErrorRow status={429} code="—"            when="Trop de tentatives pour la même commande (réessayer dans 1 h), ou plus de 3 demandes pour ce client aujourd'hui" action="Demander au client de réessayer plus tard" />
+                      <ErrorRow status={503} code="—"            when="Vérification de la clé momentanément impossible (en-tête Retry-After: 30)" action="Réessayer après le délai indiqué" />
                     </tbody>
                   </table>
                 </div>
+                <p className="mt-4 text-sm text-body leading-relaxed">
+                  Toute réponse d&apos;erreur contient un champ <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">error</code> (message lisible).
+                  Le champ <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">code</code> n&apos;est présent que pour les cas nommés ci-dessus ;
+                  les autres se distinguent par le statut HTTP. Si le moteur IA est indisponible, la réclamation est quand même créée
+                  (<code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">201</code>, statut <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">PENDING</code>)
+                  et son analyse est relancée automatiquement.
+                </p>
               </div>
             </section>
 
@@ -1128,9 +1137,10 @@ if (![1].includes(form.version)) {
                       </tr>
                     </thead>
                     <tbody>
-                      <ErrorRow status={400} code="VALIDATION"   when="Champ requis manquant, email invalide, HTML détecté" action="Corriger le payload" />
-                      <ErrorRow status={401} code="AUTH"         when="Clé API invalide ou désactivée" action="Vérifier la clé dans /dashboard/api-keys" />
-                      <ErrorRow status={400} code="ORDER_DATE"   when="order_date illisible ou dans le futur" action="Corriger la date de commande" />
+                      <ErrorRow status={400} code="—"            when="Champ requis manquant, email invalide, champ trop long, HTML détecté, order_date illisible ou dans le futur, payment_method ou âge invalide" action="Corriger le payload ; le champ error décrit le problème" />
+                      <ErrorRow status={401} code="—"            when="Clé API absente, invalide ou révoquée" action="Vérifier la clé dans /dashboard/api-keys" />
+                      <ErrorRow status={403} code="—"            when="Compte vendeur non approuvé" action="Contacter Flowmerce" />
+                      <ErrorRow status={503} code="—"            when="Vérification de la clé momentanément impossible (en-tête Retry-After: 30)" action="Réessayer après le délai indiqué" />
                     </tbody>
                   </table>
                 </div>
@@ -1160,6 +1170,48 @@ if (![1].includes(form.version)) {
             </section>
           </div>
         )}
+
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {/* SIGNALER UN REFUS À LA LIVRAISON (commun aux deux modes)            */}
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+
+        <section>
+          <h2 id="refus-livraison" className="text-xl font-bold text-ink mb-2">Signaler un refus à la livraison</h2>
+          <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
+            Quand un client refuse un colis à la livraison, signalez-le : ces refus alimentent le score de fraude partagé entre
+            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande ;
+            il est alors marqué « non vérifié » et limité à 30 commandes par boutique et par 24 h. Un seul signalement par commande
+            est compté (appel idempotent).
+          </p>
+          <div className="space-y-4">
+            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://flowmerce.app/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
+            <CodeBlock
+              lang="JSON — requête"
+              code={`{
+  "order_id":       "CMD-123",           // obligatoire
+  "customer_email": "client@ex.com",     // customer_email OU customer_phone obligatoire
+  "customer_phone": "0555123456",
+  "refusal_reason": "Client absent"      // facultatif
+}`}
+            />
+            <CodeBlock
+              lang="JSON — réponse 200"
+              code={`{
+  "ok":              true,
+  "verified":        true,    // une réclamation ou un lien de retour existe pour cette commande
+  "alreadyReported": false,   // true : commande déjà signalée, rien n'est compté deux fois
+  "newFraudScore":   35,
+  "distinctVendors": 1,
+  "totalRefusals":   1
+}`}
+            />
+            <p className="text-sm text-body leading-relaxed">
+              Erreurs : <strong>400</strong> si le body n&apos;est pas du JSON ; <strong>401 / 403</strong> comme pour les retours ; <strong>422</strong> si order_id manque, si ni e-mail ni
+              téléphone n&apos;est fourni, si l&apos;e-mail est invalide, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
+              référencée ; <strong>429</strong> au-delà du quota de signalements non vérifiés.
+            </p>
+          </div>
+        </section>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
         {/* INTÉGRATIONS NATIVES (commun)                                       */}

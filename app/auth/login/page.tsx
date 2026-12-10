@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { loginAction } from "./actions";
+import { toLoginCallback } from "@/lib/login-callback-url";
 import {
   AuthShell,
   AUTH_ASIDE_TEXT,
@@ -67,6 +68,9 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
+  // Page du tableau de bord demandée avant la connexion (posée par le proxy) ;
+  // calculée à l'envoi, revalidée par loginAction.
+  const rawCallback = searchParams.get("callbackUrl");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ email: "", password: "" });
@@ -80,6 +84,8 @@ function LoginForm() {
     const fd = new FormData();
     fd.set("email", form.email);
     fd.set("password", form.password);
+    const callbackUrl = toLoginCallback(rawCallback, window.location.origin);
+    if (callbackUrl) fd.set("callbackUrl", callbackUrl);
     const result = await loginAction(fd);
 
     setLoading(false);
