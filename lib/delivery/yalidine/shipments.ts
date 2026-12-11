@@ -3,13 +3,14 @@
 // Colis d'origine d'une réclamation chez Yalidine, normalisé pour
 // lib/delivery/claim-verification.ts. Serveur uniquement.
 //
-//   1. GET /parcels?order_id= : seuls les colis de CE n° de commande, hors
-//      colis d'échange, comptent. Zéro : not_found ; plusieurs (ou d'autres
-//      pages) : multiple.
-//   2. Livré : `last_status` = « Livré » ; date : `date_last_status`, à défaut
-//      celle de « Livré » dans /histories. Retourné : statut d'échec ou de retour.
-//   3. Produits : `product_list` (texte libre) ; téléphones : MASQUÉS par
-//      Yalidine, donc non fournis (aucune comparaison).
+//   1. GET /parcels?order_id= : seuls les colis normaux de CE n° de commande
+//      comptent (colis annexes d'échange exclus : `is_exchange`). Zéro :
+//      not_found ; plusieurs (ou d'autres pages) : multiple.
+//   2. Livré : `last_status` = « Livré ». Date de livraison : celle du statut
+//      « Livré » dans GET /histories/:tracking (la plus récente), à défaut
+//      `date_last_status`. Retourné : statut d'échec ou de retour.
+//   3. Produits : `product_list` (texte libre, pas de SKU) ; téléphones :
+//      MASQUÉS par Yalidine, donc non fournis (aucune comparaison).
 
 import type { OriginalShipmentLookup, ParcelStatus } from '@/lib/delivery/types'
 import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth } from './client'
@@ -17,6 +18,16 @@ import { parseYalidineDate } from './dates'
 import { isYalidineReturnStatus, yalidineStatusPhase } from './states'
 
 const isDelivered = (status: string | null | undefined) => yalidineStatusPhase(status) === 'DELIVERED'
+
+/** Date du statut « Livré » le plus récent de l'historique ; null s'il n'y figure pas. Lève. */
+async function deliveryDate(auth: YalidineAuth, tracking: string, options: { signal?: AbortSignal }): Promise<Date | null> {
+  const history = await getParcelHistory(auth, tracking, options)
+  return history
+    .filter((h) => isDelivered(h.status))
+    .map((h) => parseYalidineDate(h.date_status))
+    .filter((d): d is Date => d !== null)
+    .sort((a, b) => b.getTime() - a.getTime())[0] ?? null
+}
 
 /** Ne lève pas : une erreur Yalidine donne `status: 'error'`. */
 export async function findYalidineOriginalShipment(
@@ -37,15 +48,10 @@ export async function findYalidineOriginalShipment(
 
     const parcel = outbound[0]
     tracking = parcel.tracking
-    const delivered = isDelivered(parcel.last_status)
-    let deliveredAt = delivered ? parseYalidineDate(parcel.date_last_status) : null
-    if (delivered && !deliveredAt) {
-      const history = await getParcelHistory(auth, parcel.tracking, options)
-      const entry   = history.filter((h) => isDelivered(h.status)).map((h) => parseYalidineDate(h.date_status))
-        .filter((d): d is Date => d !== null)
-        .sort((a, b) => b.getTime() - a.getTime())[0]
-      deliveredAt = entry ?? null
-    }
+    const delivered   = isDelivered(parcel.last_status)
+    const deliveredAt = delivered
+      ? await deliveryDate(auth, parcel.tracking, options) ?? parseYalidineDate(parcel.date_last_status)
+      : null
 
     return {
       status: 'found',
@@ -56,6 +62,7 @@ export async function findYalidineOriginalShipment(
         delivered,
         deliveredAt,
         products:         parcel.product_list ? [{ productSku: null, productName: parcel.product_list }] : null,
+        productSkus:      false,
         customerPhones:   null,
       },
     }

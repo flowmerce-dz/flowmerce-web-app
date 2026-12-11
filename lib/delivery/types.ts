@@ -105,6 +105,11 @@ export interface OriginalShipment {
   deliveredAt:      Date | null
   /** Produits commandés ; null si le transporteur ne les fournit pas (pas de rapprochement). */
   products:         ShipmentProduct[] | null
+  /**
+   * Le transporteur porte le SKU de chaque produit. false (texte libre) : le
+   * SKU de la réclamation est ignoré, le produit est rapproché par son nom.
+   */
+  productSkus:      boolean
   /** Téléphones du destinataire ; null si le transporteur ne les fournit pas (pas de comparaison). */
   customerPhones:   ReadonlyArray<string | null> | null
 }
@@ -253,6 +258,11 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   verify(credentials: C): Promise<DeliveryVerifyResult>
   /** Champs affichés une fois connecté ; les secrets y sont masqués. */
   display(credentials: C): DeliveryDisplayField[]
+  /**
+   * Téléphone du client exigé à la soumission d'une réclamation, pour les
+   * marchands connectés à ce transporteur (ex. il masque celui du colis).
+   */
+  requiresCustomerPhone?: boolean
 
   /** Textes affichés au marchand, propres au transporteur. */
   messages: {

@@ -47,6 +47,8 @@ export const yalidineAdapter: DeliveryProviderAdapter<YalidineCredentials, Yalid
   },
 
   credentialsSchema: YalidineCredentialsSchema,
+  // Téléphone masqué sur le colis : celui de la réclamation est le seul connu.
+  requiresCustomerPhone: true,
 
   async verify(credentials) {
     const res = await verifyYalidineCredentials(auth(credentials))

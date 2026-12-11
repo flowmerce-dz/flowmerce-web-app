@@ -8,7 +8,8 @@
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
 //   POST /v1/parcels (tableau)                  → { [order_id]: { success, tracking, message } }
 // En GET, firstname / familyname / contact_phone / address sont MASQUÉS.
-// Une réponse peut être programmée (statut, en-têtes, corps) ou une panne réseau.
+// Une réponse peut être programmée (statut, en-têtes, corps), une panne réseau
+// ou un appel qui ne répond jamais (seul le signal l'interrompt).
 
 export const FAKE_API_ID    = 'yal_api_id_123'
 export const FAKE_API_TOKEN = 'yal_token_' + 'z'.repeat(32)
@@ -56,7 +57,7 @@ export interface ProgrammedResponse {
   body?:    unknown
 }
 
-type Failure = { kind: 'network' } | ({ kind: 'response' } & ProgrammedResponse)
+type Failure = { kind: 'network' } | { kind: 'hang' } | ({ kind: 'response' } & ProgrammedResponse)
 
 export function createFakeYalidine() {
   const state = {
@@ -81,9 +82,16 @@ export function createFakeYalidine() {
     const method  = init.method ?? 'GET'
     const body    = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
     state.requests.push({ method, url, headers, body })
+    if (init.signal?.aborted) throw new DOMException('aborted', 'AbortError')
 
     const next = state.queue.shift()
     if (next?.kind === 'network') throw new TypeError('fetch failed')
+    if (next?.kind === 'hang') {
+      // Ne répond jamais : seul le signal (délai dépassé) interrompt l'appel.
+      return new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+      })
+    }
     if (next?.kind === 'response') return json(next.status, next.body ?? {}, next.headers)
 
     if (headers.get('x-api-id') !== FAKE_API_ID || headers.get('x-api-token') !== FAKE_API_TOKEN) {
@@ -126,5 +134,6 @@ export function createFakeYalidine() {
     /** Programme la prochaine réponse (avant toute vérification). */
     respond(r: ProgrammedResponse) { state.queue.push({ kind: 'response', ...r }) },
     networkError() { state.queue.push({ kind: 'network' }) },
+    hang() { state.queue.push({ kind: 'hang' }) },
   }
 }

@@ -9,11 +9,15 @@
 // déroule exactement comme avant. Le premier transporteur connecté, dans
 // l'ordre du catalogue (lib/delivery/providers), est interrogé.
 //
+//   0. Transporteur qui exige le téléphone du client (`requiresCustomerPhone`)
+//      et réclamation sans téléphone utilisable : refus, rien n'est créé et le
+//      transporteur n'est pas appelé.
 //   1. Colis d'origine de la commande (`findOriginalShipment`). Introuvable ou
 //      plusieurs : PARCEL_NOT_FOUND, la réclamation est créée.
 //   2. Colis retourné → refus ; colis pas encore livré → refus. Rien n'est créé.
 //   3. Téléphone et produit comparés, si le transporteur les fournit : écarts
-//      signalés, jamais bloquants.
+//      signalés, jamais bloquants. Sans SKU chez le transporteur, le produit
+//      est rapproché par son nom.
 //   4. Transporteur injoignable, lent, saturé ou clé refusée : UNVERIFIED, la
 //      réclamation est créée. Sur une clé refusée, l'intégration passe « à
 //      reconnecter ».
@@ -33,9 +37,13 @@ import type { OriginalShipmentLookup, ShipmentProduct } from './types'
 export const VERIFICATION_TIMEOUT_MS = 10_000
 
 export const SHIPMENT_BLOCK_MESSAGES = {
-  PARCEL_NOT_DELIVERED: "Votre colis n'a pas encore été livré.",
-  PARCEL_RETURNED:      "Ce colis n'a pas été livré.",
+  PARCEL_NOT_DELIVERED:    "Votre colis n'a pas encore été livré.",
+  PARCEL_RETURNED:         "Ce colis n'a pas été livré.",
+  CUSTOMER_PHONE_REQUIRED: 'Le numéro de téléphone est obligatoire pour cette demande. Indiquez celui utilisé pour la commande.',
 } as const
+
+/** Chiffres minimum d'un téléphone utilisable (numéro algérien sans indicatif : 9). */
+const MIN_PHONE_DIGITS = 9
 
 export type ShipmentBlockCode = keyof typeof SHIPMENT_BLOCK_MESSAGES
 
@@ -167,6 +175,10 @@ export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Prom
     if (!DELIVERY_ADAPTERS[provider].capabilities.verifyShipment) continue
     const creds = await getActiveDeliveryCredentials(input.vendorId, provider)
     if (!creds.ok && creds.reason === 'not_connected') continue
+    if (DELIVERY_ADAPTERS[provider].requiresCustomerPhone
+        && (input.customerPhone ?? '').replace(/\D/g, '').length < MIN_PHONE_DIGITS) {
+      return block(input.vendorId, provider, 'CUSTOMER_PHONE_REQUIRED')
+    }
     return verifyWith(provider, creds, input)
   }
   return { outcome: 'skipped' }
@@ -242,7 +254,7 @@ async function verifyWith(
 
       const product = parcel.products === null
         ? null
-        : matchProduct(parcel.products, { sku: input.productSku, name: input.productName })
+        : matchProduct(parcel.products, { sku: parcel.productSkus ? input.productSku : null, name: input.productName })
       if (parcel.products !== null && !product) flags.push('PRODUCT_NOT_MATCHED')
 
       return done({

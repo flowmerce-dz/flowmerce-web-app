@@ -70,6 +70,7 @@ describe('findOriginalShipment', () => {
         delivered:        true,
         deliveredAt:      new Date('2026-12-01T09:00:00Z'),
         products:         [{ productSku: null, productName: 'Nike Air Max 42' }],
+        productSkus:      false,
         customerPhones:   null,
       },
     })
@@ -126,7 +127,7 @@ describe('verifyClaimShipment — marchand connecté à Yalidine', () => {
 
   it('colis pas encore livré → bloqué', async () => {
     yal.state.parcels.push(yalParcel({ last_status: 'En préparation' }))
-    expect(await verifyClaimShipment({ vendorId: 'v1', orderId: 'CMD-1', customerPhone: null, productSku: null, productName: null }))
+    expect(await verifyClaimShipment({ vendorId: 'v1', orderId: 'CMD-1', customerPhone: '0555123456', productSku: null, productName: null }))
       .toMatchObject({ outcome: 'blocked', code: 'PARCEL_NOT_DELIVERED' })
   })
 })

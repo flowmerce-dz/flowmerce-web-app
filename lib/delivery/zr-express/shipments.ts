@@ -42,6 +42,7 @@ export async function findZrOriginalShipment(
         delivered:        deliveredAt !== null,
         deliveredAt,
         products:         parcel.orderedProducts.map((p) => ({ productSku: p.productSku, productName: p.productName })),
+        productSkus:      true,
         customerPhones:   [phones?.number1 ?? null, phones?.number2 ?? null, phones?.number3 ?? null],
       },
     }
