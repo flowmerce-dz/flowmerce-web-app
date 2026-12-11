@@ -118,7 +118,16 @@ export function isYalidineTerminalStatus(raw: string | null | undefined): boolea
   return !!raw && TERMINAL.has(key(raw))
 }
 
-/** Colis en échec de livraison ou en retour. */
+/**
+ * Colis réellement parti en retour, pour le suivi (`isReturn`). Une tentative
+ * de livraison échouée (`Echèc livraison`) n'en est pas un : Yalidine retente
+ * la livraison, l'opération reste « en cours ».
+ */
+export function isYalidineReturning(raw: string | null | undefined): boolean {
+  return isYalidineReturnStatus(raw) && key(raw!) !== key('Echèc livraison')
+}
+
+/** Colis en échec de livraison ou en retour (vérification d'une réclamation). */
 export function isYalidineReturnStatus(raw: string | null | undefined): boolean {
   return !!raw && RETURNS.has(key(raw))
 }

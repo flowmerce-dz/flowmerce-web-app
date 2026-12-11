@@ -17,6 +17,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([k, v]) => {
     if (v instanceof Date) return row[k] instanceof Date && (row[k] as Date).getTime() === v.getTime()
     if (v && typeof v === 'object' && 'not' in (v as object)) return row[k] !== (v as { not: unknown }).not
+    if (v && typeof v === 'object' && 'in' in (v as object)) return (v as { in: unknown[] }).in.includes(row[k])
     return row[k] === v
   })
 }
@@ -89,6 +90,19 @@ export function createFakeDb() {
         t.operations.push(row)
         return { ...row }
       },
+      // `select` ignoré ; `orderBy: { updatedAt }` et `take` respectés ; relations claim et parcels jointes.
+      findMany: async ({ where, orderBy, take }: { where: Record<string, unknown>; orderBy?: { updatedAt?: 'asc' | 'desc' }; take?: number }) => {
+        let rows = t.operations.filter((r) => matches(r, where))
+        if (orderBy?.updatedAt) {
+          const dir = orderBy.updatedAt === 'asc' ? 1 : -1
+          rows = [...rows].sort((a, b) => dir * ((a.updatedAt as Date).getTime() - (b.updatedAt as Date).getTime()))
+        }
+        return rows.slice(0, take ?? rows.length).map((o) => ({
+          ...o,
+          claim:   { vendorId: t.claims.find((c) => c.id === o.claimId)?.vendorId },
+          parcels: t.parcels.filter((p) => p.operationId === o.id),
+        }))
+      },
       findUnique: async ({ where }: { where: { id?: string; claimId_type?: { claimId: string; type: string } } }) => {
         const o = where.id
           ? t.operations.find((x) => x.id === where.id)
@@ -131,6 +145,12 @@ export function createFakeDb() {
       },
     },
     deliveryParcelEvent: {
+      findMany: async ({ where }: { where: Record<string, unknown> }) =>
+        t.parcelEvents.filter((r) => matches(r, where)).map((r) => ({ ...r })),
+      createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
+        for (const d of data) t.parcelEvents.push({ id: cuid('ev'), createdAt: new Date(), ...d })
+        return { count: data.length }
+      },
       create: async ({ data }: { data: Record<string, unknown> }) => {
         const row = { id: cuid('ev'), createdAt: new Date(), ...data }
         t.parcelEvents.push(row)

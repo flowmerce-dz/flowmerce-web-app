@@ -516,3 +516,20 @@ describe('de bout en bout', () => {
     expect(logged).not.toContain(CENTER_ADDRESS)
   })
 })
+
+describe('historique d’un colis (suivi sans webhook)', () => {
+  it('GET /histories : dates à l’heure d’Alger, entrées illisibles écartées, retour réel seulement', async () => {
+    yal.state.histories['yal-AAA111'] = [
+      { status: 'Expédié',             date_status: '2026-12-05 11:00:00', reason: null },
+      { status: 'Echèc livraison',     date_status: '2026-12-05 14:00:00', reason: 'Client absent' },
+      { status: 'Retour vers vendeur', date_status: '2026-12-06 09:30:00', reason: null },
+      { status: 'Centre',              date_status: 'pas une date',        reason: null },
+    ] as never
+    expect(await yalidineAdapter.fetchParcelHistory!(CREDS, 'yal-AAA111')).toEqual([
+      { rawStatus: 'Expédié',             isReturn: false, occurredAt: new Date('2026-12-05T10:00:00Z') },
+      { rawStatus: 'Echèc livraison',     isReturn: false, occurredAt: new Date('2026-12-05T13:00:00Z') },
+      { rawStatus: 'Retour vers vendeur', isReturn: true,  occurredAt: new Date('2026-12-06T08:30:00Z') },
+    ])
+    expect(yal.state.requests.map((r) => r.url.pathname)).toEqual(['/v1/histories/yal-AAA111'])
+  })
+})

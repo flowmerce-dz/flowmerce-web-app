@@ -1,0 +1,65 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const h = vi.hoisted(() => ({
+  poll:       vi.fn(),
+  completed:  vi.fn(),
+  failed:     vi.fn(),
+  afterQueue: [] as (() => unknown)[],
+}))
+
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (fn: () => unknown) => { h.afterQueue.push(fn) },
+}))
+vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: 'c'.repeat(32) } }))
+vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/delivery/parcel-polling', () => ({ pollAllParcels: h.poll }))
+vi.mock('@/lib/services/logistics-notification', () => ({
+  notifyOperationCompleted: h.completed,
+  notifyOperationFailed:    h.failed,
+}))
+
+import { GET } from '@/app/api/cron/delivery-polling/route'
+
+const req = (auth?: string) =>
+  new NextRequest('https://app.flowmerce.dz/api/cron/delivery-polling', { headers: auth ? { authorization: auth } : {} })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.afterQueue.length = 0
+  h.poll.mockResolvedValue({
+    polled: 3, newEvents: 4, errors: 1,
+    transitions: [
+      { operationId: 'op1', type: 'EXCHANGE', from: 'IN_PROGRESS', to: 'COMPLETED' },
+      { operationId: 'op2', type: 'REPAIR_RESEND', from: 'IN_PROGRESS', to: 'FAILED' },
+      { operationId: 'op3', type: 'EXCHANGE', from: 'CREATED', to: 'IN_PROGRESS' },
+    ],
+  })
+})
+
+describe('GET /api/cron/delivery-polling', () => {
+  it('sans CRON_SECRET valable : 401, aucun appel au transporteur', async () => {
+    expect((await GET(req())).status).toBe(401)
+    expect((await GET(req(`Bearer ${'x'.repeat(32)}`))).status).toBe(401)
+    expect(h.poll).not.toHaveBeenCalled()
+  })
+
+  it('appel de Vercel Cron : colis rafraîchis, bilan renvoyé, notifications après la réponse', async () => {
+    const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ polled: 3, newEvents: 4, errors: 1, transitions: 3 })
+    expect(h.completed).not.toHaveBeenCalled()
+    await Promise.all(h.afterQueue.map((fn) => fn()))
+    expect(h.completed).toHaveBeenCalledWith('op1', 'EXCHANGE')
+    expect(h.failed).toHaveBeenCalledWith('op2')
+    expect(h.completed).toHaveBeenCalledTimes(1)
+  })
+
+  it('erreur inattendue : 500 sans détail', async () => {
+    h.poll.mockRejectedValue(new Error('db down'))
+    const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'Internal error' })
+  })
+})

@@ -96,6 +96,16 @@ export interface ParcelStatus {
   updatedAt: Date | null
 }
 
+/** Entrée de l'historique d'un colis, lue à la demande (suivi sans webhook). */
+export interface ParcelHistoryEntry {
+  /** Nom brut de l'état chez le transporteur. */
+  rawStatus:  string
+  /** Colis passé en retour ; null si le transporteur ne le dit pas. */
+  isReturn:   boolean | null
+  /** Date de l'état, côté transporteur. */
+  occurredAt: Date
+}
+
 // ── Colis d'origine d'une réclamation ────────────────────────────────────────
 
 /** Produit du colis d'origine, tel que le transporteur le décrit. */
@@ -325,6 +335,15 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   parcelPhase(rawStatus: string | null): ParcelPhase
   /** Statut actuel d'un colis, pour le suivi par interrogation (`capabilities.polling`). Lève. */
   fetchParcelStatus?(credentials: C, externalParcelId: string): Promise<ParcelStatus>
+  /**
+   * Historique des états d'un colis, pour le suivi par interrogation
+   * (lib/delivery/parcel-polling.ts). Entrées sans date lisible écartées. Lève.
+   */
+  fetchParcelHistory?(
+    credentials:      C,
+    externalParcelId: string,
+    options?:         { signal?: AbortSignal },
+  ): Promise<ParcelHistoryEntry[]>
 
   /** Suivi des colis par webhooks, si le transporteur le permet. */
   webhook?: DeliveryWebhookAdapter<C>

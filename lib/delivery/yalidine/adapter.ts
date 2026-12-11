@@ -18,7 +18,7 @@ import {
   previewYalidineOperation,
   yalidineErrorMessage,
 } from './operations'
-import { fetchYalidineParcelStatus, findYalidineOriginalShipment } from './shipments'
+import { fetchYalidineParcelHistory, fetchYalidineParcelStatus, findYalidineOriginalShipment } from './shipments'
 import { yalidineStatusPhase } from './states'
 
 export const YalidineCredentialsSchema = z.object({
@@ -85,4 +85,6 @@ export const yalidineAdapter: DeliveryProviderAdapter<YalidineCredentials, Yalid
 
   parcelPhase:       yalidineStatusPhase,
   fetchParcelStatus: (credentials, tracking) => fetchYalidineParcelStatus(auth(credentials), tracking),
+  // Pas de webhook déclarable : suivi par GET /histories (lib/delivery/parcel-polling.ts).
+  fetchParcelHistory: (credentials, tracking, options) => fetchYalidineParcelHistory(auth(credentials), tracking, options),
 }

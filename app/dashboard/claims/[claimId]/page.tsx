@@ -20,6 +20,9 @@ import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
 import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
+import { refreshClaimParcels }   from '@/lib/delivery/parcel-polling'
+import { notifyOperationCompleted, notifyOperationFailed } from '@/lib/services/logistics-notification'
+import { after }                 from 'next/server'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
 import {
@@ -162,8 +165,17 @@ export default async function ClaimDetailPage({
   const decision  = displayDecision ? RESOLUTION_CONFIG[displayDecision] : null
   const lastEvent = claim.decisionEvents.at(-1)
 
-  // Logistique ZR : affichée seulement si une action est possible ou qu'une
-  // opération existe (marchands sans ZR : rien ne change). Admin : lecture seule.
+  // Colis des transporteurs sans webhook (Yalidine) : nouveaux états relus à
+  // l'ouverture, au plus toutes les 5 minutes. Ne lève jamais : une erreur du
+  // transporteur laisse l'affichage tel quel.
+  const polled = await refreshClaimParcels(claim.id).catch(() => null)
+  for (const t of polled?.transitions ?? []) {
+    if (t.to === 'COMPLETED') after(() => notifyOperationCompleted(t.operationId, t.type))
+    if (t.to === 'FAILED')    after(() => notifyOperationFailed(t.operationId))
+  }
+
+  // Logistique : affichée seulement si une action est possible ou qu'une
+  // opération existe (marchands sans transporteur : rien ne change). Admin : lecture seule.
   const logistics = await getClaimLogisticsView(claim.id, isAdmin ? null : (vendorId ?? null))
 
   return (

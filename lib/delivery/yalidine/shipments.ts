@@ -12,10 +12,10 @@
 //   3. Produits : `product_list` (texte libre, pas de SKU) ; téléphones :
 //      MASQUÉS par Yalidine, donc non fournis (aucune comparaison).
 
-import type { OriginalShipmentLookup, ParcelStatus } from '@/lib/delivery/types'
+import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
 import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth } from './client'
 import { parseYalidineDate } from './dates'
-import { isYalidineReturnStatus, yalidineStatusPhase } from './states'
+import { isYalidineReturning, isYalidineReturnStatus, yalidineStatusPhase } from './states'
 
 const isDelivered = (status: string | null | undefined) => yalidineStatusPhase(status) === 'DELIVERED'
 
@@ -73,6 +73,26 @@ export async function findYalidineOriginalShipment(
       parcel: tracking ? { externalParcelId: tracking, trackingNumber: tracking } : null,
     }
   }
+}
+
+/**
+ * Historique d'un colis (GET /histories/:tracking), pour le suivi sans webhook.
+ * Dates lues à l'heure d'Alger ; une entrée sans statut ou sans date lisible
+ * est écartée. Lève un `YalidineError`.
+ */
+export async function fetchYalidineParcelHistory(
+  auth:     YalidineAuth,
+  tracking: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<ParcelHistoryEntry[]> {
+  const entries = await getParcelHistory(auth, tracking, options)
+  const out: ParcelHistoryEntry[] = []
+  for (const e of entries) {
+    const occurredAt = parseYalidineDate(e.date_status)
+    if (!e.status || !occurredAt) continue
+    out.push({ rawStatus: e.status, isReturn: isYalidineReturning(e.status), occurredAt })
+  }
+  return out
 }
 
 /** Statut actuel d'un colis : GET /parcels/:tracking. Lève un `YalidineError`. */
