@@ -9,14 +9,27 @@
 // nom brut affiché tel quel, et le statut logistique le traite comme « en
 // cours ».
 //
-// Sources : 30 statuts concordants dans trois implémentations open source,
-// 6 dans deux autres (« En passation », « En transit », « Annulé »,
-// « Alerte résolue », « Retour non retiré », « Colis abandonné »), et
-// « Switch annulé ». Yalidine ne publie pas de liste officielle.
+// Source : liste officielle de la documentation Yalidine (espace fournisseur,
+// docs/livraison/yalidine-api.md §5), 37 statuts, recopiés tels quels.
+// « Alerte résolue » n'apparaît que dans /histories, pas dans `last_status`.
+// La doc ne donne PAS le sens des statuts : les étapes ci-dessous en sont
+// déduites. Le retour d'un colis refusé apparaît en statuts du même colis :
+// Echèc livraison → Retour vers centre → … → Retourné au vendeur (doc §4e).
 //
 // Importable côté client comme côté serveur (aucune dépendance serveur).
 
 import { PARCEL_PHASE_LABELS, type ParcelPhase } from '@/lib/delivery/types'
+
+/** Liste officielle, dans l'ordre de la documentation Yalidine (§5). */
+export const YALIDINE_OFFICIAL_STATUSES: readonly string[] = [
+  'Pas encore expédié', 'A vérifier', 'En préparation', 'Pas encore ramassé', 'Prêt à expédier',
+  'En passation', 'Ramassé', 'Bloqué', 'Débloqué', 'Transfert', 'Annulé', 'Alerte résolue',
+  'Expédié', 'Centre', 'En localisation', 'Vers Wilaya', 'En transit', 'Reçu à Wilaya',
+  'En attente du client', 'Prêt pour livreur', 'Sorti en livraison', 'En attente', 'En alerte',
+  'Switch annulé', 'Tentative échouée', 'Livré', 'Echèc livraison', 'Retour vers centre',
+  'Retourné au centre', 'Retour transfert', 'Retour groupé', 'Retour à retirer', 'Retour non retiré',
+  'Colis abandonné', 'Retour vers vendeur', 'Retourné au vendeur', 'Echange échoué',
+]
 
 const YALIDINE_STATUS_PHASES: Readonly<Record<string, Exclude<ParcelPhase, 'UNKNOWN'>>> = {
   // Pas encore pris en charge par le livreur
@@ -49,7 +62,7 @@ const YALIDINE_STATUS_PHASES: Readonly<Record<string, Exclude<ParcelPhase, 'UNKN
   'Retour non retiré':    'AWAITING_AT_OFFICE',
   // Livré au client
   'Livré':                'DELIVERED',
-  // Livraison échouée, colis en retour vers le marchand
+  // Livraison échouée : début du retour vers le marchand (doc §4e)
   'Echèc livraison':      'IN_TRANSIT',
   'Retour vers centre':   'IN_TRANSIT',
   'Retourné au centre':   'IN_TRANSIT',
@@ -70,8 +83,8 @@ export const YALIDINE_STATUSES: readonly string[] = Object.keys(YALIDINE_STATUS_
 
 /**
  * Statuts terminaux : plus aucun changement attendu, le suivi par
- * interrogation peut s'arrêter. Non confirmé par Yalidine : déduit du sens
- * des statuts.
+ * interrogation peut s'arrêter. NON documenté par Yalidine (doc §5, même
+ * déduction « non confirmée ») : déduit des libellés.
  */
 export const YALIDINE_TERMINAL_STATUSES: readonly string[] = [
   'Livré',
@@ -84,7 +97,8 @@ export const YALIDINE_TERMINAL_STATUSES: readonly string[] = [
 
 /**
  * Statuts d'un colis qui ne sera pas (ou plus) remis au client : livraison
- * échouée, retour en cours ou terminé.
+ * échouée, retour en cours ou terminé. Ce sont les statuts de retour de la
+ * doc (§4e) ; leur ordre exact n'y est pas donné.
  */
 export const YALIDINE_RETURN_STATUSES: readonly string[] = [
   'Echèc livraison',
@@ -113,21 +127,17 @@ export function yalidineStatusPhase(raw: string | null | undefined): ParcelPhase
   return BY_KEY.get(key(raw)) ?? 'UNKNOWN'
 }
 
-/** Statut terminal (non confirmé par Yalidine). */
+/** Statut terminal (non documenté par Yalidine). */
 export function isYalidineTerminalStatus(raw: string | null | undefined): boolean {
   return !!raw && TERMINAL.has(key(raw))
 }
 
 /**
- * Colis réellement parti en retour, pour le suivi (`isReturn`). Une tentative
- * de livraison échouée (`Echèc livraison`) n'en est pas un : Yalidine retente
- * la livraison, l'opération reste « en cours ».
+ * Colis en échec de livraison ou en retour : vérification d'une réclamation,
+ * et `isReturn` du suivi. `Echèc livraison` compris : la doc en fait le
+ * premier statut du retour (§4e) ; une tentative ratée a son propre statut,
+ * « Tentative échouée », qui reste « en cours ».
  */
-export function isYalidineReturning(raw: string | null | undefined): boolean {
-  return isYalidineReturnStatus(raw) && key(raw!) !== key('Echèc livraison')
-}
-
-/** Colis en échec de livraison ou en retour (vérification d'une réclamation). */
 export function isYalidineReturnStatus(raw: string | null | undefined): boolean {
   return !!raw && RETURNS.has(key(raw))
 }
@@ -136,4 +146,12 @@ export function isYalidineReturnStatus(raw: string | null | undefined): boolean 
 export function yalidineStatusLabel(raw: string | null | undefined): string {
   const phase = yalidineStatusPhase(raw)
   return phase === 'UNKNOWN' ? String(raw).trim() : PARCEL_PHASE_LABELS[phase]
+}
+
+/** Seul statut où Yalidine accepte la suppression (et la modification) d'un colis (doc §3.3, §3.4). */
+export const YALIDINE_DELETABLE_STATUS = 'En préparation'
+
+/** Colis encore supprimable chez Yalidine. */
+export function isYalidineDeletableStatus(raw: string | null | undefined): boolean {
+  return !!raw && key(raw) === key(YALIDINE_DELETABLE_STATUS)
 }

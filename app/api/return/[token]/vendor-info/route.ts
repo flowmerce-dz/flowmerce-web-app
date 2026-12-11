@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }           from '@/lib/prisma'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { buildReturnForm }  from '@/lib/services/return-form-builder'
+import { customerPhoneRequired } from '@/lib/delivery/customer-phone'
 import { log }              from '@/lib/logger'
 
 // ── Masquage PII ──────────────────────────────────────────────────────────
@@ -107,7 +108,14 @@ export async function GET(
   // `prefill` : valeurs connues de la session, indexées par id de champ du
   // formulaire. Elles sont affichées en lecture seule et ne sont jamais
   // redemandées ni resoumises — le serveur les relit depuis la session.
-  const form = buildReturnForm(apiKey.vendor, apiKey.vendor.returnPolicy)
+  // Téléphone obligatoire si le transporteur du marchand l'exige (Yalidine) :
+  // le dépôt le refuserait sinon. Base en panne : champ facultatif, le dépôt
+  // fait de toute façon le contrôle.
+  const phoneRequired = await customerPhoneRequired(apiKey.vendorId).catch((e) => {
+    log.error('vendor_info.phone_rule_error', { err: String(e) })
+    return false
+  })
+  const form = buildReturnForm(apiKey.vendor, apiKey.vendor.returnPolicy, { customerPhoneRequired: phoneRequired })
 
   const prefill: Record<string, string> = {
     order_id:       session.orderId,

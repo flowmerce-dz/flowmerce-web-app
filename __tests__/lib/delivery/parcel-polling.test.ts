@@ -3,7 +3,7 @@
 // base est en mémoire.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createFakeYalidine, FAKE_API_ID, FAKE_API_TOKEN } from './fake-yalidine'
+import { createFakeYalidine, yalParcel, FAKE_API_ID, FAKE_API_TOKEN } from './fake-yalidine'
 import { createFakeDb, type FakeDb } from './fake-db'
 
 const h = vi.hoisted(() => ({
@@ -59,6 +59,10 @@ function seedOperation(o: {
       rawStateName: p.rawStateName ?? null, isReturn: false, lastEventAt: p.lastEventAt ?? null,
       createdAt: now, updatedAt: p.updatedAt ?? now,
     })
+    // Colis connu de Yalidine (relu pour chercher le colis retour d'un échange).
+    if (!yal.state.parcels.some((x) => x.tracking === p.tracking)) {
+      yal.state.parcels.push(yalParcel({ tracking: p.tracking, order_id: `CMD-${opId}-ECH`, last_status: p.rawStateName ?? 'En préparation' }))
+    }
   }
   return opId
 }
@@ -134,16 +138,16 @@ describe('ouverture d’une réclamation', () => {
     expect(yal.state.requests).toHaveLength(0)
   })
 
-  it('tentative de livraison échouée : reste en cours ; retour vers le vendeur : échec', async () => {
+  it('« Tentative échouée » : reste en cours ; « Echèc livraison » (début du retour, doc §4e) : échec', async () => {
     seedOperation({ type: 'REPAIR_RESEND', logisticStatus: 'IN_PROGRESS' })
-    history('yal-NEW1', [['Echèc livraison', '12:00']])
+    history('yal-NEW1', [['Tentative échouée', '12:00']])
     expect((await refreshClaimParcels(CLAIM)).transitions).toEqual([])
-    expect(parcel('yal-NEW1')).toMatchObject({ rawStateName: 'Echèc livraison', isReturn: false })
+    expect(parcel('yal-NEW1')).toMatchObject({ rawStateName: 'Tentative échouée', isReturn: false })
 
-    history('yal-NEW1', [['Echèc livraison', '12:00'], ['Retour vers vendeur', '16:00']])
+    history('yal-NEW1', [['Tentative échouée', '12:00'], ['Echèc livraison', '16:00']])
     const res = await refreshClaimParcels(CLAIM)
     expect(res.transitions).toEqual([expect.objectContaining({ from: 'IN_PROGRESS', to: 'FAILED' })])
-    expect(parcel('yal-NEW1').isReturn).toBe(true)
+    expect(parcel('yal-NEW1')).toMatchObject({ rawStateName: 'Echèc livraison', isReturn: true })
   })
 
   it('un rafraîchissement par réclamation toutes les 5 minutes', async () => {
@@ -177,7 +181,8 @@ describe('ouverture d’une réclamation', () => {
 
 describe('une erreur Yalidine ne casse jamais l’affichage', () => {
   it('Yalidine en 500, injoignable ou 429 : résumé en erreur, rien ne lève, rien n’est écrit', async () => {
-    seedOperation()
+    // Renvoi : aucune recherche de colis retour, la panne touche l'historique.
+    seedOperation({ type: 'REPAIR_RESEND' })
     for (const fail of [
       () => yal.respond({ status: 500 }),
       () => yal.networkError(),
@@ -313,7 +318,7 @@ describe('passage quotidien', () => {
 
     // 60 colis, 50 par minute au plus, budget de 30 s : le passage s'arrête à 50.
     h.db = createFakeDb()
-    seedOperation({ parcels: Array.from({ length: 60 }, (_, i) => ({ tracking: `yal-M${i}` })) })
+    seedOperation({ type: 'REPAIR_RESEND', parcels: Array.from({ length: 60 }, (_, i) => ({ tracking: `yal-M${i}` })) })
     const clock2 = fakeClock()
     const calls2 = trackCalls(clock2)
     const res = await pollAllParcels({ clock: clock2, budgetMs: 30_000 })
@@ -332,5 +337,120 @@ describe('passage quotidien', () => {
     expect(res).toMatchObject({ errors: 1, polled: 1 })
     expect(events('yal-B1')).toHaveLength(1)
     expect(yal.state.requests.some((r) => r.url.pathname === '/v1/histories/yal-A2')).toBe(false)
+  })
+})
+
+// ── Colis retour d'échange recherché à chaque rafraîchissement ───────────────
+
+describe('échange sans colis retour : recherché à nouveau à chaque rafraîchissement', () => {
+  const annex = (tracking: string, orderId: string) =>
+    yalParcel({ tracking, order_id: orderId, is_exchange: true, last_status: 'En préparation' })
+  const searchCalls = () => yal.state.requests.filter((r) => r.url.pathname === '/v1/parcels' && r.url.searchParams.get('is_exchange') === '1')
+  const returnParcels = () => h.db.t.parcels.filter((p) => p.role === 'RETURN')
+
+  it('colis annexe apparu après la création : rattaché en RETURN et suivi dès ce passage', async () => {
+    const opId = seedOperation({ logisticStatus: 'IN_PROGRESS', parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    yal.state.parcels.push(annex('yal-ANX1', `CMD-${opId}-ECH`))
+    history('yal-ANX1', [['En préparation', '09:00']])
+
+    const res = await refreshClaimParcels(CLAIM)
+    expect(res).toMatchObject({ returnParcelsFound: 1, errors: 0, polled: 2 })
+    // Colis principal relu pour son order_id, puis colis annexes de cet order_id.
+    expect(yal.state.requests.some((r) => r.url.pathname === '/v1/parcels/yal-NEW1')).toBe(true)
+    expect(searchCalls().map((r) => r.url.searchParams.get('order_id'))).toEqual([`CMD-${opId}-ECH`])
+    expect(returnParcels()).toEqual([expect.objectContaining({
+      operationId: opId, role: 'RETURN', externalParcelId: 'yal-ANX1', trackingNumber: 'yal-ANX1',
+    })])
+    expect(events('yal-ANX1')).toHaveLength(0) // id généré par la base, pas « pc-yal-ANX1 »
+    expect(h.db.t.parcelEvents.filter((e) => e.parcelId === returnParcels()[0].id).map((e) => e.stateName)).toEqual(['En préparation'])
+    expect(h.mockLog.info).toHaveBeenCalledWith('delivery.return_parcel_found', expect.objectContaining({ operationId: opId }))
+  })
+
+  it('introuvable : rien n’est rattaché ; trouvé au rafraîchissement suivant', async () => {
+    const opId = seedOperation({ logisticStatus: 'IN_PROGRESS', parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    expect(await refreshClaimParcels(CLAIM)).toMatchObject({ returnParcelsFound: 0, errors: 0 })
+    expect(returnParcels()).toHaveLength(0)
+
+    yal.state.parcels.push(annex('yal-ANX2', `CMD-${opId}-ECH`))
+    expect(await refreshClaimParcels(CLAIM)).toMatchObject({ returnParcelsFound: 1 })
+    expect(returnParcels().map((p) => p.externalParcelId)).toEqual(['yal-ANX2'])
+
+    // Rattaché : plus aucune recherche.
+    const before = searchCalls().length
+    await refreshClaimParcels(CLAIM)
+    expect(searchCalls()).toHaveLength(before)
+  })
+
+  it('même règle qu’à la création : deux colis annexes (ambigu) → rien n’est rattaché', async () => {
+    const opId = seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    yal.state.parcels.push(annex('yal-ANX3', `CMD-${opId}-ECH`), annex('yal-ANX4', `CMD-${opId}-ECH`))
+    expect(await refreshClaimParcels(CLAIM)).toMatchObject({ returnParcelsFound: 0 })
+    expect(returnParcels()).toHaveLength(0)
+  })
+
+  it('le colis principal lui-même n’est jamais pris pour le colis retour', async () => {
+    const opId = seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    const main = yal.state.parcels.find((p) => p.tracking === 'yal-NEW1')!
+    main.is_exchange = true // même s'il était marqué ainsi
+    expect(main.order_id).toBe(`CMD-${opId}-ECH`)
+    expect(await refreshClaimParcels(CLAIM)).toMatchObject({ returnParcelsFound: 0 })
+    expect(returnParcels()).toHaveLength(0)
+  })
+
+  it('aucune recherche : colis retour déjà connu, renvoi, colis principal terminé, échange en échec', async () => {
+    seedOperation({ claimId: 'c1', parcels: [{ tracking: 'yal-A', rawStateName: 'Expédié' }, { tracking: 'yal-R', role: 'RETURN' }] })
+    seedOperation({ claimId: 'c2', type: 'REPAIR_RESEND', parcels: [{ tracking: 'yal-B', rawStateName: 'Expédié' }] })
+    seedOperation({ claimId: 'c3', logisticStatus: 'IN_PROGRESS', parcels: [{ tracking: 'yal-C', rawStateName: 'Livré' }] })
+    seedOperation({ claimId: 'c4', logisticStatus: 'FAILED', parcels: [{ tracking: 'yal-D', rawStateName: 'Expédié' }] })
+    for (const c of ['c1', 'c2', 'c3', 'c4']) await refreshClaimParcels(c)
+    expect(searchCalls()).toHaveLength(0)
+  })
+
+  it('Yalidine en erreur pendant la recherche : erreur comptée, l’historique est quand même relu', async () => {
+    seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    history('yal-NEW1', [['Expédié', '10:00'], ['Centre', '11:00']])
+    yal.respond({ status: 500 }) // GET /parcels/yal-NEW1
+    const res = await refreshClaimParcels(CLAIM)
+    expect(res).toMatchObject({ errors: 1, polled: 1, newEvents: 2, returnParcelsFound: 0 })
+  })
+
+  it('identifiants refusés pendant la recherche : intégration « à reconnecter », ce compte s’arrête', async () => {
+    seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    yal.respond({ status: 401 })
+    const res = await refreshClaimParcels(CLAIM)
+    expect(res).toMatchObject({ errors: 1, polled: 0 })
+    expect(h.mockMarkUnverified).toHaveBeenCalledWith(VENDOR, 'YALIDINE')
+    expect(historyCalls()).toHaveLength(0)
+  })
+
+  it('colis annexe déjà rattaché à une autre opération : ignoré sans erreur', async () => {
+    const opId = seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    seedOperation({ claimId: 'other', type: 'REPAIR_RESEND', parcels: [{ tracking: 'yal-ANX9', rawStateName: 'Livré' }] })
+    yal.state.parcels.find((p) => p.tracking === 'yal-ANX9')!.order_id = `CMD-${opId}-ECH`
+    yal.state.parcels.find((p) => p.tracking === 'yal-ANX9')!.is_exchange = true
+    const res = await refreshClaimParcels(CLAIM)
+    expect(res).toMatchObject({ returnParcelsFound: 0, errors: 0 })
+    expect(returnParcels()).toHaveLength(0)
+  })
+
+  it('passage quotidien : recherche faite aussi, ses deux requêtes comptées dans le rythme', async () => {
+    const opId = seedOperation({ parcels: [{ tracking: 'yal-NEW1', rawStateName: 'Expédié' }] })
+    yal.state.parcels.push(annex('yal-ANX5', `CMD-${opId}-ECH`))
+    const res = await pollAllParcels({ clock: fakeClock() })
+    expect(res).toMatchObject({ returnParcelsFound: 1, polled: 2 })
+    expect(returnParcels().map((p) => p.externalParcelId)).toEqual(['yal-ANX5'])
+
+    // 50 requêtes par minute, budget de 30 s : la recherche en prend 2, il reste 48 historiques.
+    h.db = createFakeDb()
+    seedOperation({ parcels: Array.from({ length: 60 }, (_, i) => ({ tracking: `yal-Q${i}`, rawStateName: 'Expédié' })) })
+    const clock = fakeClock()
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname.startsWith('/v1/histories/')) calls.push(String(input))
+      return yal.fetch(input, init)
+    }))
+    const res2  = await pollAllParcels({ clock, budgetMs: 30_000 })
+    expect(calls).toHaveLength(48)
+    expect(res2.polled).toBe(48)
   })
 })

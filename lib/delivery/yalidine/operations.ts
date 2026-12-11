@@ -18,14 +18,20 @@
 // Ceux du colis d'origine sont MASQUÉS par Yalidine : jamais repris. L'adresse,
 // exigée par Yalidine même en point relais, est celle du centre.
 //
-// `order_id` du nouveau colis : celui d'origine suivi de -ECH ou -REN. Une
-// nouvelle tentative réutilise le même : si un premier envoi a abouti malgré
-// une erreur, Yalidine refuse le doublon au lieu de créer un second colis.
+// `order_id` du nouveau colis : celui d'origine suivi de -ECH ou -REN. Yalidine
+// n'impose son unicité qu'à l'intérieur d'une même requête, plusieurs colis
+// peuvent le porter (doc §3.1, §3.2) : avant de créer, le colis est cherché
+// sous cet order_id. Si un premier envoi a abouti malgré une erreur (délai
+// dépassé), la nouvelle tentative le reprend au lieu d'en créer un second.
+//
+// Champs numériques : entiers (doc §3.1) ; `price` et `declared_value` de 0 à
+// 150000, dimensions et poids ≥ 0.
 //
 // Colis retour d'un échange : Yalidine crée un colis annexe (`is_exchange`) que
 // sa réponse de création ne renvoie pas. Il est cherché au mieux (filtre non
-// documenté) ; introuvable, l'opération est suivie sur le colis principal
-// (adapter.exchangeReturnOptional).
+// documenté) à la création, puis à chaque rafraîchissement du suivi tant qu'il
+// manque (adapter.findExchangeReturnParcel). Introuvable, l'opération est
+// suivie sur le colis principal (adapter.exchangeReturnOptional).
 
 import type { DeliveryOperationType } from '@prisma/client'
 import { OperationInputError } from '@/lib/delivery/errors'
@@ -39,6 +45,7 @@ import type {
 import {
   createParcel,
   findExchangeParcels,
+  findParcelsByOrderId,
   getCenter,
   getParcel,
   listCommunes,
@@ -60,7 +67,7 @@ export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create'): st
     case 'unreachable':  return 'Yalidine est injoignable. Réessayez.'
     case 'timeout':
       return phase === 'create'
-        ? 'Yalidine n’a pas répondu à temps. Le colis a peut-être été créé : vérifiez dans votre espace Yalidine avant de réessayer.'
+        ? 'Yalidine n’a pas répondu à temps. Le colis a peut-être été créé : une nouvelle tentative le retrouvera au lieu d’en créer un second.'
         : 'Yalidine n’a pas répondu à temps. Réessayez.'
     case 'unexpected':
       if (err.detail) return `Yalidine a refusé la demande : ${err.detail}`
@@ -112,7 +119,12 @@ export function normalizeAlgerianPhone(raw: string): string | null {
   return /^0[5-7]\d{8}$/.test(digits) || /^0[2-4]\d{7}$/.test(digits) ? digits : null
 }
 
-const positive = (n: number | null): n is number => n !== null && Number.isFinite(n) && n > 0
+/** Plafond de `price` et `declared_value` (doc §3.1). */
+export const YALIDINE_MAX_AMOUNT = 150_000
+
+/** Entier ≥ 0 tel que Yalidine l'exige (doc §3.1), ou null si la valeur est absente ou invalide. */
+const toUint = (n: number | null): number | null =>
+  n !== null && Number.isFinite(n) && n >= 0 ? Math.round(n) : null
 
 async function placeName(
   name:   string | null,
@@ -139,9 +151,11 @@ async function placeNames(auth: YalidineAuth, parcel: YalidineParcel) {
 }
 
 /**
- * Adresse exigée par Yalidine à la création, même en point relais : celle du
- * centre (GET /centers/:id). À confirmer en test réel : champ `address` de la
- * réponse, et acceptation par Yalidine d'une adresse de centre pour un stop desk.
+ * Adresse exigée par Yalidine à la création, même en stop desk (doc §3.1 :
+ * « Adresse du destinataire », obligatoire sans condition). Celle du
+ * destinataire est masquée en GET : celle du centre (GET /centers/:id, champ
+ * `address` documenté au §7) la remplace. À confirmer en test réel : que
+ * Yalidine accepte une adresse de centre dans ce champ.
  */
 async function centerAddress(auth: YalidineAuth, centerId: number): Promise<string> {
   const center  = await getCenter(auth, centerId)
@@ -168,13 +182,19 @@ export async function buildYalidineOperation(
   const parcel     = await getParcel(auth, input.externalParcelId)
   const stopdeskId = stopdeskOf(parcel)
   if (!parcel.product_list) throw new OperationInputError('Produit du colis d’origine inconnu chez Yalidine.')
-  const { length, width, height, weight } = parcel
-  if (!positive(length) || !positive(width) || !positive(height) || !positive(weight)) {
+  const [length, width, height, weight] = [parcel.length, parcel.width, parcel.height, parcel.weight].map(toUint)
+  if (length === null || width === null || height === null || weight === null) {
     throw new OperationInputError('Dimensions ou poids du colis d’origine inconnus chez Yalidine.')
   }
-  const declared = input.flowmercePrice ?? parcel.declared_value
-  if (declared === null || !Number.isFinite(declared) || declared < 0) {
-    throw new OperationInputError('Valeur déclarée du produit inconnue.')
+  const declared = toUint(input.flowmercePrice ?? parcel.declared_value)
+  if (declared === null) throw new OperationInputError('Valeur déclarée du produit inconnue.')
+  if (declared > YALIDINE_MAX_AMOUNT) {
+    throw new OperationInputError(`Valeur déclarée trop élevée : Yalidine accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
+  }
+  const price = toUint(input.amount)
+  if (price === null) throw new OperationInputError('Montant à encaisser invalide.')
+  if (price > YALIDINE_MAX_AMOUNT) {
+    throw new OperationInputError(`Montant à encaisser trop élevé : Yalidine accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
   }
   const places  = await placeNames(auth, parcel)
   const address = await centerAddress(auth, stopdeskId)
@@ -190,7 +210,7 @@ export async function buildYalidineOperation(
     to_wilaya_name:   places.wilaya,
     to_commune_name:  places.commune,
     product_list:     parcel.product_list,
-    price:            input.amount,
+    price,
     do_insurance:     parcel.do_insurance ?? false,
     declared_value:   declared,
     length, width, height, weight,
@@ -203,29 +223,72 @@ export async function buildYalidineOperation(
 }
 
 /**
- * Colis annexe de retour d'un échange, au mieux : exactement un colis
- * `is_exchange` sous cet order_id, autre que le colis principal. Ne lève
- * jamais : introuvable, ambigu ou Yalidine en erreur → null.
+ * Colis annexe de retour d'un échange : exactement un colis `is_exchange` (ou
+ * `parcel_sub_type` « exchange ») autre que le colis principal ; sinon null.
+ */
+function pickReturnParcel(items: readonly YalidineParcel[], mainTracking: string): CreatedParcel | null {
+  const annex = items.filter((p) =>
+    p.tracking !== mainTracking && (p.is_exchange === true || p.parcel_sub_type?.toLowerCase() === 'exchange'))
+  if (annex.length !== 1) return null
+  return { role: 'RETURN', externalParcelId: annex[0].tracking, trackingNumber: annex[0].tracking }
+}
+
+/**
+ * Colis annexe de retour d'un échange, au mieux, à la création. Ne lève
+ * jamais : introuvable, ambigu ou Yalidine en erreur → null (il sera
+ * recherché à nouveau par le suivi, `findYalidineExchangeReturnParcel`).
  */
 async function findReturnParcel(auth: YalidineAuth, orderId: string, mainTracking: string): Promise<CreatedParcel | null> {
   try {
     const { items } = await findExchangeParcels(auth, orderId)
-    const annex = items.filter((p) =>
-      p.tracking !== mainTracking && (p.is_exchange === true || p.parcel_sub_type?.toLowerCase() === 'exchange'))
-    if (annex.length !== 1) return null
-    return { role: 'RETURN', externalParcelId: annex[0].tracking, trackingNumber: annex[0].tracking }
+    return pickReturnParcel(items, mainTracking)
   } catch {
     return null
   }
 }
 
 /**
- * Création chez Yalidine : le colis principal (rôle NEW), puis pour un échange
+ * Colis retour d'un échange recherché après coup (suivi) : relit le colis
+ * principal pour son `order_id` (GET /parcels/:tracking), puis même règle
+ * qu'à la création (GET /parcels?order_id=&is_exchange=1). Deux requêtes.
+ * Lève un `YalidineError`.
+ */
+export async function findYalidineExchangeReturnParcel(
+  auth:         YalidineAuth,
+  mainTracking: string,
+  options:      { signal?: AbortSignal } = {},
+): Promise<CreatedParcel | null> {
+  const main = await getParcel(auth, mainTracking, options)
+  if (!main.order_id) return null
+  const { items } = await findExchangeParcels(auth, main.order_id, options)
+  return pickReturnParcel(items, mainTracking)
+}
+
+/**
+ * Colis déjà créé sous cet order_id (hors colis annexes d'échange) : celui
+ * d'un premier envoi qui a abouti malgré une erreur. Yalidine accepte
+ * plusieurs colis sous un même order_id : sans ce contrôle, une nouvelle
+ * tentative créerait un doublon. Plusieurs colis : refus, le marchand
+ * vérifie. Lève un `YalidineError` si la recherche échoue (rien n'est créé).
+ */
+async function existingParcel(auth: YalidineAuth, orderId: string): Promise<string | null> {
+  const page = await findParcelsByOrderId(auth, orderId)
+  const own  = page.items.filter((p) =>
+    p.order_id === orderId && p.is_exchange !== true && p.parcel_sub_type?.toLowerCase() !== 'exchange')
+  if (own.length > 1 || page.hasMore) {
+    throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${orderId} chez Yalidine. Vérifiez dans votre espace Yalidine.`)
+  }
+  return own[0]?.tracking ?? null
+}
+
+/**
+ * Création chez Yalidine : le colis principal (rôle NEW), repris s'il existe
+ * déjà sous cet order_id, sinon créé ; puis pour un échange
  * son colis annexe de retour s'il est retrouvé (rôle RETURN). Lève un
  * `YalidineError` si la création elle-même échoue.
  */
 export async function createYalidineOperation(auth: YalidineAuth, request: YalidineParcelInput): Promise<CreatedOperation> {
-  const { tracking } = await createParcel(auth, request)
+  const tracking = (await existingParcel(auth, request.order_id)) ?? (await createParcel(auth, request)).tracking
   const parcels: CreatedParcel[] = [{ role: 'NEW', externalParcelId: tracking, trackingNumber: tracking }]
   if (request.has_exchange) {
     const annex = await findReturnParcel(auth, request.order_id, tracking)

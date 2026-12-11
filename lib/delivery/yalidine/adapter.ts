@@ -15,6 +15,7 @@ import { verifyYalidineCredentials, type YalidineAuth, type YalidineParcelInput 
 import {
   buildYalidineOperation,
   createYalidineOperation,
+  findYalidineExchangeReturnParcel,
   previewYalidineOperation,
   yalidineErrorMessage,
 } from './operations'
@@ -87,4 +88,7 @@ export const yalidineAdapter: DeliveryProviderAdapter<YalidineCredentials, Yalid
   fetchParcelStatus: (credentials, tracking) => fetchYalidineParcelStatus(auth(credentials), tracking),
   // Pas de webhook déclarable : suivi par GET /histories (lib/delivery/parcel-polling.ts).
   fetchParcelHistory: (credentials, tracking, options) => fetchYalidineParcelHistory(auth(credentials), tracking, options),
+  // Colis retour d'échange introuvable à la création : recherché à chaque rafraîchissement.
+  findExchangeReturnParcel: (credentials, tracking, options) =>
+    findYalidineExchangeReturnParcel(auth(credentials), tracking, options),
 }

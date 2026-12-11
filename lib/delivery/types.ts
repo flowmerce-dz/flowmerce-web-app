@@ -345,6 +345,18 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
     options?:         { signal?: AbortSignal },
   ): Promise<ParcelHistoryEntry[]>
 
+  /**
+   * Échange (`exchangeReturnOptional`) : colis retour recherché après coup,
+   * quand il n'a pas été trouvé à la création ; appelé à chaque rafraîchissement
+   * du suivi (lib/delivery/parcel-polling.ts). Même règle qu'à la création.
+   * `null` : introuvable ou ambigu. Lève sur une erreur du transporteur.
+   */
+  findExchangeReturnParcel?(
+    credentials:  C,
+    mainParcelId: string,
+    options?:     { signal?: AbortSignal },
+  ): Promise<CreatedParcel | null>
+
   /** Suivi des colis par webhooks, si le transporteur le permet. */
   webhook?: DeliveryWebhookAdapter<C>
 }

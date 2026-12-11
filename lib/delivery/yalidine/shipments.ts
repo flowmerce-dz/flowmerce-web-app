@@ -15,7 +15,7 @@
 import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
 import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth } from './client'
 import { parseYalidineDate } from './dates'
-import { isYalidineReturning, isYalidineReturnStatus, yalidineStatusPhase } from './states'
+import { isYalidineReturnStatus, yalidineStatusPhase } from './states'
 
 const isDelivered = (status: string | null | undefined) => yalidineStatusPhase(status) === 'DELIVERED'
 
@@ -90,7 +90,7 @@ export async function fetchYalidineParcelHistory(
   for (const e of entries) {
     const occurredAt = parseYalidineDate(e.date_status)
     if (!e.status || !occurredAt) continue
-    out.push({ rawStatus: e.status, isReturn: isYalidineReturning(e.status), occurredAt })
+    out.push({ rawStatus: e.status, isReturn: isYalidineReturnStatus(e.status), occurredAt })
   }
   return out
 }

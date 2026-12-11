@@ -41,6 +41,7 @@ import { computeAgeFromBirthDate, parseOrderDate, daysSinceOrder } from '@/lib/u
 import { log }                       from '@/lib/logger'
 import { createClaimLinkUrl }        from '@/lib/telegram/links'
 import { verifyClaimShipment, type ClaimShipmentRecord } from '@/lib/delivery/claim-verification'
+import { customerPhoneBlock } from '@/lib/delivery/customer-phone'
 import type { ReturnPolicy, Vendor } from '@prisma/client'
 
 const HTML_RE  = /<[^>]*>/
@@ -187,6 +188,9 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   // ── 2. Définition du formulaire du vendeur ───────────────────────────────
   // Construite avant la fusion : c'est elle qui désigne les champs `merchant`,
   // donc ceux que le client final n'a pas le droit de renseigner.
+  // Sans l'option `customerPhoneRequired` : le téléphone exigé par le
+  // transporteur est contrôlé plus bas (étape 6 bis), avec son code dédié
+  // CUSTOMER_PHONE_REQUIRED, toujours avant les limites de tentatives.
   const form = buildReturnForm(ctx.vendor, ctx.returnPolicy)
 
   // Face à un client final, tout champ `merchant` est verrouillé — la règle est
@@ -335,6 +339,17 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   }
   const orderDate    = parsedOrderDate.ok ? parsedOrderDate.date : null
   const daysToReturn = daysSinceOrder(orderDate)
+
+  // ── 6 bis. Téléphone exigé par le transporteur ───────────────────────────
+  // Marchand dont le transporteur masque le téléphone du colis (Yalidine) :
+  // sans téléphone utilisable, refus AVANT les limites de tentatives, pour
+  // qu'une demande à compléter ne consomme pas une tentative. Lecture en base
+  // seulement, et seulement quand le téléphone manque.
+  const phoneBlock = await customerPhoneBlock(ctx.vendorId, customerPhone)
+  if (phoneBlock) {
+    log.info('delivery.claim_verification', { vendorId: ctx.vendorId, blocked: phoneBlock.code, stage: 'before_rate_limit' })
+    return NextResponse.json({ error: phoneBlock.message, code: phoneBlock.code }, { status: 422 })
+  }
 
   // ── 7. Rate limiting ─────────────────────────────────────────────────────
   const allowed = await checkRateLimit(`${ip}:${orderId}`)

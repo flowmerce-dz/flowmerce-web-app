@@ -7,12 +7,15 @@
 // délai de 10 s, la traduction des erreurs et la reprise sur 429.
 //
 // Authentification : en-têtes X-API-ID et X-API-TOKEN ; corps JSON.
-// Quotas : 5/s, 50/min, 1000/h, 10000/j. Sur 429, `Retry-After` est respecté
+// Quotas (doc §1) : 5/s, 50/min, 1000/h, 10000/j, en fenêtres fixes ouvertes
+// par la première requête. Sur 429, `Retry-After` (secondes) est respecté
 // pour UNE seule nouvelle tentative ; une attente trop longue n'est pas tentée.
+// Des dépassements répétés suspendent l'accès : ne jamais insister.
 //
-// Données masquées : en GET, `firstname`, `familyname`, `contact_phone` et
-// `address` sont masqués par Yalidine (« 0********6 »). Ils ne sont JAMAIS lus
-// ici (zod les écarte) : rien ne peut les réutiliser par erreur.
+// Données masquées (doc §1) : en GET et en PATCH, `firstname`, `familyname`,
+// `contact_phone`, `address`, `phone_number` et le téléphone de `qr_text` sont
+// masqués par Yalidine (« 0********6 »). Ils ne sont JAMAIS lus ici (zod les
+// écarte) : rien ne peut les réutiliser par erreur.
 //
 // Sécurité : le token ne figure ni dans l'URL, ni dans un journal, ni dans un
 // message d'erreur. Un lien de pagination n'est suivi que s'il reste sur
@@ -20,6 +23,7 @@
 
 import { z } from 'zod'
 import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
+import { isYalidineDeletableStatus, YALIDINE_DELETABLE_STATUS } from '@/lib/delivery/yalidine/states'
 
 export const YALIDINE_BASE_URL = 'https://api.yalidine.app/v1/'
 const TIMEOUT_MS          = 10_000
@@ -45,7 +49,7 @@ export interface YalidineAuth {
 // ── Requête ──────────────────────────────────────────────────────────────────
 
 interface RequestOptions {
-  method?:  'GET' | 'POST'
+  method?:  'GET' | 'POST' | 'DELETE'
   body?:    unknown
   query?:   Record<string, string>
   signal?:  AbortSignal
@@ -184,9 +188,11 @@ export async function yalidineRequest<T>(
     throw new YalidineError(mapStatus(res.status), res.status)
   }
 
+  // Corps vide (204, ou DELETE sans contenu) : null, que le schéma accepte ou non.
   let json: unknown
   try {
-    json = await res.json()
+    const text = await res.text()
+    json = text.trim() === '' ? null : JSON.parse(text)
   } catch {
     throw new YalidineError('unexpected', res.status)
   }
@@ -328,7 +334,8 @@ export async function findParcelsByOrderId(
   return yalidineList('parcels', auth, ParcelSchema, { query: { order_id: orderId }, signal: options.signal, maxPages: 1 })
 }
 
-// GET /parcels/:tracking : l'objet, ou une liste `data` d'un seul élément.
+// GET /parcels/:tracking : la doc montre un objet colis (§3.8) ; une liste
+// `data` d'un seul élément est aussi acceptée, par prudence.
 const SingleParcelSchema = z.unknown().transform((v, ctx): YalidineParcel => {
   const candidate = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
     ? (v as { data: unknown[] }).data[0]
@@ -370,8 +377,10 @@ export async function getParcelHistory(
 
 /**
  * GET /parcels?order_id=&is_exchange=1 : colis annexes d'échange de cette
- * commande. Filtre NON documenté par Yalidine (au mieux) : l'appelant revérifie
- * `is_exchange` sur chaque colis. Lève un `YalidineError`.
+ * commande. Filtre `is_exchange` documenté (doc §3.2 : « le colis est l'annexe
+ * d'un échange ») ; le lien entre le colis annexe et son colis principal ne
+ * l'est PAS (même order_id supposé) : l'appelant revérifie chaque colis.
+ * Lève un `YalidineError`.
  */
 export async function findExchangeParcels(
   auth:    YalidineAuth,
@@ -410,7 +419,9 @@ const CenterSchema = z.object({
 
 export type YalidineCenter = z.infer<typeof CenterSchema>
 
-// GET /centers/:id : l'objet, ou une liste `data` d'un seul élément (comme /parcels/:tracking).
+// GET /centers/:id : forme non documentée ; l'objet, ou une liste `data` d'un
+// seul élément (comme /parcels/:tracking). Champs documentés (doc §7) :
+// `center_id` (= `stopdesk_id` du colis), `name`, `address`, commune, wilaya.
 const SingleCenterSchema = z.unknown().transform((v, ctx): YalidineCenter => {
   const candidate = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
     ? (v as { data: unknown[] }).data[0]
@@ -468,7 +479,7 @@ const CreateEntrySchema = z.object({
 /**
  * POST /parcels avec un seul colis. Le corps est un tableau ; la réponse est
  * indexée par `order_id`, avec un succès possible pour certains colis
- * seulement : l'entrée de CE colis fait foi. Refus → `YalidineError`
+ * seulement (doc §3.1) : l'entrée de CE colis fait foi. Refus → `YalidineError`
  * `unexpected` avec son motif.
  */
 export async function createParcel(auth: YalidineAuth, parcel: YalidineParcelInput): Promise<YalidineCreated> {
@@ -481,4 +492,69 @@ export async function createParcel(auth: YalidineAuth, parcel: YalidineParcelInp
     throw new YalidineError('unexpected', 200, cleanDetail(entry.data.message, auth.apiToken))
   }
   return { tracking: entry.data.tracking }
+}
+
+// ── Suppression ──────────────────────────────────────────────────────────────
+
+/** Colis qui n'est plus « En préparation » : Yalidine ne le supprime pas. */
+export class YalidineNotDeletableError extends YalidineError {
+  constructor(readonly lastStatus: string | null) {
+    super('unexpected', undefined,
+      `Yalidine ne supprime qu’un colis « ${YALIDINE_DELETABLE_STATUS} »${lastStatus ? ` ; celui-ci est « ${lastStatus} »` : ''}.`)
+    this.name = 'YalidineNotDeletableError'
+  }
+}
+
+const DeletionEntrySchema = z.object({ tracking: nullableString, deleted: looseBoolean }).passthrough()
+
+/**
+ * Entrée `{ tracking, deleted }` de CE colis. La doc donne ces deux champs par
+ * colis, mais un exemple JSON invalide : l'enveloppe (objet seul, tableau, ou
+ * objet indexé par tracking) n'est pas connue, les trois sont lues.
+ */
+function deletionEntry(res: unknown, tracking: string): { deleted: boolean | null } | null {
+  const candidates: unknown[] = Array.isArray(res)
+    ? res
+    : res && typeof res === 'object'
+      ? [res, (res as Record<string, unknown>)[tracking], ...Object.values(res as Record<string, unknown>)]
+      : []
+  for (const c of candidates) {
+    const parsed = DeletionEntrySchema.safeParse(c)
+    if (parsed.success && parsed.data.tracking === tracking) return { deleted: parsed.data.deleted }
+  }
+  // Une seule entrée sans tracking lisible : la sienne.
+  if (Array.isArray(res) && res.length === 1) {
+    const only = DeletionEntrySchema.safeParse(res[0])
+    if (only.success && only.data.tracking === null) return { deleted: only.data.deleted }
+  }
+  return null
+}
+
+/**
+ * DELETE /parcels/:tracking (doc §3.4). Yalidine ne supprime qu'un colis
+ * « En préparation » : le statut est relu d'abord (GET /parcels/:tracking) et,
+ * s'il est autre, la suppression n'est pas tentée (`YalidineNotDeletableError`).
+ *
+ * Réponse : `{ tracking, deleted }` pour ce colis. Supprimé seulement si
+ * `deleted` vaut true ; `false` (suppression impossible, colis inexistant ou
+ * déjà supprimé, d'après la doc) ou entrée introuvable → `YalidineError`
+ * `unexpected`. Refus 4xx : motif lu. Lève un `YalidineError`.
+ */
+export async function deleteParcel(
+  auth:     YalidineAuth,
+  tracking: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<void> {
+  const parcel = await getParcel(auth, tracking, options)
+  if (!isYalidineDeletableStatus(parcel.last_status)) throw new YalidineNotDeletableError(parcel.last_status)
+
+  const res = await yalidineRequest(`parcels/${encodeURIComponent(tracking)}`, auth, z.unknown(), {
+    method: 'DELETE', signal: options.signal, readErrorDetail: true,
+  })
+  const entry = deletionEntry(res, tracking)
+  if (!entry) throw new YalidineError('unexpected', 200)
+  if (entry.deleted !== true) {
+    throw new YalidineError('unexpected', 200,
+      'Yalidine n’a pas supprimé le colis (suppression impossible, colis inexistant ou déjà supprimé).')
+  }
 }

@@ -20,6 +20,7 @@ import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
 import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
+import { DELIVERY_PROVIDERS }    from '@/lib/delivery/providers'
 import { refreshClaimParcels }   from '@/lib/delivery/parcel-polling'
 import { notifyOperationCompleted, notifyOperationFailed } from '@/lib/services/logistics-notification'
 import { after }                 from 'next/server'
@@ -62,7 +63,7 @@ const NOTIFICATION_KIND = {
   // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
   CLAIM_RECEIVED: 'Suivi du statut',
   DECISION:       'Décision',
-  LOGISTICS:      'Logistique ZR',
+  LOGISTICS:      'Logistique',
 } as const
 const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const
 
@@ -92,8 +93,10 @@ export default async function ClaimDetailPage({
       vendor:         { select: { companyName: true } },
       decisionEvents: { orderBy: { createdAt: 'asc' } },
       shipment:       {
-        select: { verificationStatus: true, flags: true, trackingNumber: true, deliveredAt: true },
+        select: { verificationStatus: true, flags: true, trackingNumber: true, deliveredAt: true, provider: true },
       },
+      // Transporteur des opérations logistiques : nommé dans le journal des notifications.
+      deliveryOperations: { select: { provider: true }, orderBy: { createdAt: 'asc' }, take: 1 },
       notifications:  {
         orderBy: { createdAt: 'desc' },
         take:    50,
@@ -132,6 +135,13 @@ export default async function ClaimDetailPage({
 
   // Drapeau informatif calculé côté web app (jamais par le ML)
   const refundEligible = prediction?.refundEligible === true
+
+  // Journal des notifications : « Logistique Yalidine », « Logistique ZR Express ».
+  const carrier = claim.deliveryOperations[0]?.provider ?? claim.shipment?.provider ?? null
+  const notificationKindLabel = (kind: keyof typeof NOTIFICATION_KIND): string =>
+    kind === 'LOGISTICS' && carrier
+      ? `${NOTIFICATION_KIND.LOGISTICS} ${DELIVERY_PROVIDERS[carrier].label}`
+      : NOTIFICATION_KIND[kind]
   const confidence     = claim.aiScore != null ? Math.round(claim.aiScore * 100) : null
   const fraudScore     = claim.fraudScore != null ? Math.round(claim.fraudScore) : null
   const risk           = riskBand(fraudScore)
@@ -416,7 +426,7 @@ export default async function ClaimDetailPage({
                   <li key={n.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-[13px]">
                     <span className="min-w-0 text-ink">
                       <span className="font-semibold">{NOTIFICATION_CHANNEL[n.channel]}</span>
-                      <span className="text-body"> · {NOTIFICATION_KIND[n.kind]} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
+                      <span className="text-body"> · {notificationKindLabel(n.kind)} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-3">
                       <span
@@ -483,6 +493,7 @@ export default async function ClaimDetailPage({
                   <Field label="Colis">
                     <ShipmentBadges
                       status={claim.shipment.verificationStatus}
+                      provider={claim.shipment.provider}
                       flags={claim.shipment.flags}
                     />
                   </Field>

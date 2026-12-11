@@ -8,6 +8,8 @@
 //   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] }
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
 //   POST /v1/parcels (tableau)                  → { [order_id]: { success, tracking, message } }
+//   DELETE /v1/parcels/:tracking                → { tracking, deleted } (doc §3.4 ; enveloppe réelle
+//                                                 non documentée) ; réponse programmable (`deleteResult`)
 // En GET, firstname / familyname / contact_phone / address sont MASQUÉS.
 // Une réponse peut être programmée (statut, en-têtes, corps), une panne réseau
 // ou un appel qui ne répond jamais (seul le signal l'interrompt).
@@ -72,6 +74,9 @@ export function createFakeYalidine() {
     created:   [] as unknown[],
     /** Réponse de création programmée, par order_id. */
     createResult: {} as Record<string, { success: boolean; tracking?: string; message?: string }>,
+    /** Réponse de suppression programmée, par tracking (corps renvoyé tel quel, en 200). */
+    deleteResult: {} as Record<string, unknown>,
+    deleted:   [] as string[],
     requests:  [] as { method: string; url: URL; headers: Headers; body: unknown }[],
     queue:     [] as Failure[],
   }
@@ -138,6 +143,15 @@ export function createFakeYalidine() {
         }
       }
       return json(200, out)
+    }
+    if (method === 'DELETE' && path.startsWith('parcels/')) {
+      const tracking = decodeURIComponent(path.slice(8))
+      const i = state.parcels.findIndex((x) => x.tracking === tracking)
+      if (i < 0) return json(200, { tracking, deleted: false })
+      if (tracking in state.deleteResult) return json(200, state.deleteResult[tracking])
+      state.parcels.splice(i, 1)
+      state.deleted.push(tracking)
+      return json(200, { tracking, deleted: true })
     }
     return json(404, {})
   }

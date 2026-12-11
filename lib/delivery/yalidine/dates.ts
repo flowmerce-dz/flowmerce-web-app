@@ -1,8 +1,9 @@
 // lib/delivery/yalidine/dates.ts — Flowmerce
 //
-// Dates Yalidine (« 2026-06-26 21:14:13 ») : sans fuseau horaire. Lues à
-// l'heure d'Alger (UTC+1, pas d'heure d'été) — supposé, Yalidine ne le
-// précise pas. Un fuseau explicite (Z ou ±hh:mm), s'il apparaît, est respecté.
+// Dates Yalidine au format `YYYY-MM-DD HH:MM:SS` (doc §5), sans fuseau
+// horaire. Lues à l'heure d'Alger (UTC+1, pas d'heure d'été) — supposé : la
+// doc ne précise pas le fuseau. Un fuseau explicite (Z ou ±hh:mm), s'il
+// apparaît, est respecté.
 
 const RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?(Z|[+-]\d{2}:?\d{2})?$/
 

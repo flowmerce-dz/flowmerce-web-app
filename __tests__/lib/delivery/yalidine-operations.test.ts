@@ -168,6 +168,23 @@ describe('construction de la demande (sans rien créer)', () => {
     await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toThrow('Dimensions ou poids')
   })
 
+  it('champs numériques entiers (doc §3.1) : montants et dimensions arrondis, 0 accepté', async () => {
+    Object.assign(yal.state.parcels[0], { length: 30.4, width: 0, height: 12.6, weight: 1.5 })
+    const body = await yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ amount: 499.6, flowmercePrice: 8900.4 }))
+    expect(body).toMatchObject({ price: 500, declared_value: 8900, length: 30, width: 0, height: 13, weight: 2 })
+    for (const k of ['price', 'declared_value', 'length', 'width', 'height', 'weight'] as const) {
+      expect(Number.isInteger(body[k])).toBe(true)
+    }
+  })
+
+  it('montant ou valeur déclarée au-delà de 150000 DA (plafond de la doc) → refus, rien n’est créé', async () => {
+    await expect(yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ amount: 150_001 }))).rejects.toThrow('150000 DA au plus')
+    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput({ flowmercePrice: 200_000 }))).rejects.toThrow('Valeur déclarée trop élevée')
+    expect(await yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ amount: 150_000 }))).toMatchObject({ price: 150_000 })
+    await expect(yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ amount: -1 }))).rejects.toThrow('Montant à encaisser invalide')
+    expect(posts()).toHaveLength(0)
+  })
+
   it('remboursement et récupération : jamais construits chez Yalidine (étapes manuelles)', async () => {
     await expect(yalidineAdapter.buildOperation(CREDS, 'REFUND', opInput())).rejects.toBeInstanceOf(OperationInputError)
     await expect(yalidineAdapter.buildOperation(CREDS, 'REPAIR_PICKUP', opInput())).rejects.toBeInstanceOf(OperationInputError)
@@ -241,6 +258,39 @@ describe('création chez Yalidine', () => {
     expect(lookups()).toHaveLength(0)
   })
 
+  it('order_id non unique chez Yalidine (doc §3.1) : colis déjà créé par un premier envoi → repris, aucun POST', async () => {
+    // Premier envoi abouti malgré un délai dépassé : le colis existe sous CMD-1-ECH.
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-FIRST', order_id: 'CMD-1-ECH', last_status: 'En préparation' }))
+    const created = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())
+    expect(created.parcels[0]).toEqual({ role: 'NEW', externalParcelId: 'yal-FIRST', trackingNumber: 'yal-FIRST' })
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('avant de créer : recherche sous l’order_id du nouveau colis ; un colis annexe seul ne compte pas', async () => {
+    yal.state.parcels.push(annex('yal-RETOLD'))
+    const created = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())
+    expect(posts()).toHaveLength(1)
+    expect(created.parcels[0].externalParcelId).toBe('yal-NEW1')
+    const search = yal.state.requests.find((r) => r.url.pathname === '/v1/parcels' && r.method === 'GET' && !r.url.searchParams.has('is_exchange'))
+    expect(search?.url.searchParams.get('order_id')).toBe('CMD-1-ECH')
+  })
+
+  it('plusieurs colis déjà sous cet order_id : refus, rien n’est créé', async () => {
+    yal.state.parcels.push(
+      yalParcel({ tracking: 'yal-D1', order_id: 'CMD-1-ECH' }),
+      yalParcel({ tracking: 'yal-D2', order_id: 'CMD-1-ECH' }),
+    )
+    await expect(yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())).rejects.toThrow('Plusieurs colis portent déjà')
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('recherche préalable en erreur : rien n’est créé (YalidineError)', async () => {
+    const request = await build()
+    yal.networkError()
+    await expect(yalidineAdapter.createOperation(CREDS, 'EXCHANGE', request)).rejects.toMatchObject({ code: 'unreachable' })
+    expect(posts()).toHaveLength(0)
+  })
+
   it('refus de Yalidine pour ce colis → YalidineError avec son motif', async () => {
     yal.state.createResult['CMD-1-ECH'] = { success: false, message: 'Centre fermé' }
     const err = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build()).catch((e) => e)
@@ -265,7 +315,7 @@ describe('création chez Yalidine', () => {
 
   it('messages d’erreur', () => {
     expect(yalidineErrorMessage(new YalidineError('unauthorized', 401), 'read')).toContain('Reconnectez Yalidine')
-    expect(yalidineErrorMessage(new YalidineError('timeout'), 'create')).toContain('a peut-être été créé')
+    expect(yalidineErrorMessage(new YalidineError('timeout'), 'create')).toContain('une nouvelle tentative le retrouvera')
     expect(yalidineErrorMessage(new OperationInputError('x'), 'read')).toBe('x')
     expect(yalidineErrorMessage(new Error('boom'), 'read')).toBe('Une erreur est survenue. Réessayez.')
   })
@@ -518,18 +568,66 @@ describe('de bout en bout', () => {
 })
 
 describe('historique d’un colis (suivi sans webhook)', () => {
-  it('GET /histories : dates à l’heure d’Alger, entrées illisibles écartées, retour réel seulement', async () => {
+  it('GET /histories : dates à l’heure d’Alger, entrées illisibles écartées, statuts de retour de la doc', async () => {
     yal.state.histories['yal-AAA111'] = [
       { status: 'Expédié',             date_status: '2026-12-05 11:00:00', reason: null },
+      { status: 'Tentative échouée',   date_status: '2026-12-05 12:00:00', reason: 'Client ne répond pas' },
       { status: 'Echèc livraison',     date_status: '2026-12-05 14:00:00', reason: 'Client absent' },
       { status: 'Retour vers vendeur', date_status: '2026-12-06 09:30:00', reason: null },
       { status: 'Centre',              date_status: 'pas une date',        reason: null },
     ] as never
     expect(await yalidineAdapter.fetchParcelHistory!(CREDS, 'yal-AAA111')).toEqual([
       { rawStatus: 'Expédié',             isReturn: false, occurredAt: new Date('2026-12-05T10:00:00Z') },
-      { rawStatus: 'Echèc livraison',     isReturn: false, occurredAt: new Date('2026-12-05T13:00:00Z') },
+      // Tentative ratée : en cours. Echèc livraison : premier statut du retour (doc §4e).
+      { rawStatus: 'Tentative échouée',   isReturn: false, occurredAt: new Date('2026-12-05T11:00:00Z') },
+      { rawStatus: 'Echèc livraison',     isReturn: true,  occurredAt: new Date('2026-12-05T13:00:00Z') },
       { rawStatus: 'Retour vers vendeur', isReturn: true,  occurredAt: new Date('2026-12-06T08:30:00Z') },
     ])
     expect(yal.state.requests.map((r) => r.url.pathname)).toEqual(['/v1/histories/yal-AAA111'])
+  })
+})
+
+// ── Colis retour d'échange recherché après coup (suivi) ──────────────────────
+
+describe('findExchangeReturnParcel — recherche du colis retour après la création', () => {
+  const find = (main = 'yal-NEWX') => yalidineAdapter.findExchangeReturnParcel!(CREDS, main)
+  const mainParcel = () => yalParcel({ tracking: 'yal-NEWX', order_id: 'CMD-1-ECH', has_exchange: 1, last_status: 'Expédié' })
+  const annexParcel = (tracking: string, o: Partial<FakeYalParcel> = {}) =>
+    yalParcel({ tracking, order_id: 'CMD-1-ECH', is_exchange: true, ...o })
+
+  it('relit le colis principal pour son order_id, puis prend l’unique colis annexe', async () => {
+    yal.state.parcels.push(mainParcel(), annexParcel('yal-ANX1'))
+    expect(await find()).toEqual({ role: 'RETURN', externalParcelId: 'yal-ANX1', trackingNumber: 'yal-ANX1' })
+    expect(yal.state.requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual(['GET /v1/parcels/yal-NEWX', 'GET /v1/parcels'])
+    expect(lookups()[0].url.searchParams.get('order_id')).toBe('CMD-1-ECH')
+  })
+
+  it('parcel_sub_type « exchange » vaut colis annexe (même sans is_exchange)', async () => {
+    yal.state.parcels.push(mainParcel())
+    const annex = annexParcel('yal-ANX2', { is_exchange: false, parcel_sub_type: 'Exchange' })
+    const fetchMock = vi.fn(yal.fetch)
+      .mockImplementationOnce(yal.fetch) // GET /parcels/yal-NEWX
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ has_more: false, data: [annex], links: {} }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await find()).toEqual({ role: 'RETURN', externalParcelId: 'yal-ANX2', trackingNumber: 'yal-ANX2' })
+  })
+
+  it('aucun ou plusieurs colis annexes : null', async () => {
+    yal.state.parcels.push(mainParcel())
+    expect(await find()).toBeNull()
+    yal.state.parcels.push(annexParcel('yal-ANX3'), annexParcel('yal-ANX4'))
+    expect(await find()).toBeNull()
+  })
+
+  it('colis principal sans order_id : null, sans seconde requête', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-NEWX', order_id: '' as unknown as string }))
+    expect(await find()).toBeNull()
+    expect(lookups()).toHaveLength(0)
+  })
+
+  it('erreur Yalidine : levée (le suivi la compte et décide)', async () => {
+    yal.state.parcels.push(mainParcel())
+    yal.respond({ status: 401 })
+    await expect(find()).rejects.toMatchObject({ code: 'unauthorized' })
   })
 })

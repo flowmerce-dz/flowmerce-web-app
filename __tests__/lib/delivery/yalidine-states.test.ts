@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   isYalidineReturnStatus,
   isYalidineTerminalStatus,
   yalidineStatusLabel,
   yalidineStatusPhase,
+  YALIDINE_OFFICIAL_STATUSES,
   YALIDINE_STATUSES,
   YALIDINE_TERMINAL_STATUSES,
 } from '@/lib/delivery/yalidine/states'
@@ -14,6 +17,15 @@ describe('statuts Yalidine → étapes', () => {
   it('37 statuts, tous traduits', () => {
     expect(YALIDINE_STATUSES).toHaveLength(37)
     for (const s of YALIDINE_STATUSES) expect([s, yalidineStatusPhase(s)]).not.toEqual([s, 'UNKNOWN'])
+  })
+
+  it('table = liste officielle de la doc Yalidine (§5), à l’octet près, ni plus ni moins', () => {
+    const doc  = readFileSync(join(process.cwd(), 'docs/livraison/yalidine-api.md'), 'utf8')
+    const line = doc.split('\n').find((l) => l.startsWith('`Pas encore expédié`'))!
+    const fromDoc = [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1])
+    expect(fromDoc).toHaveLength(37)
+    expect(YALIDINE_OFFICIAL_STATUSES).toEqual(fromDoc)
+    expect([...YALIDINE_STATUSES].sort()).toEqual([...fromDoc].sort())
   })
 
   it('valeurs exactes de l’API, accents compris', () => {

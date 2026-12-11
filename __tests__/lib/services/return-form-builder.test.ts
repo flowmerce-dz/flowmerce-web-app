@@ -329,3 +329,16 @@ describe('buildReturnForm', () => {
     expect(form.meta.shop.website).toBeNull()
   })
 })
+
+describe('buildReturnForm — téléphone exigé par le transporteur', () => {
+  const phone = (form: ReturnType<typeof buildReturnForm>) =>
+    allFields(form).find((f) => f.id === 'customer_phone')
+
+  it('facultatif par défaut', () => {
+    expect(phone(buildReturnForm(vendor, null))?.required).toBe(false)
+  })
+
+  it('obligatoire avec customerPhoneRequired', () => {
+    expect(phone(buildReturnForm(vendor, null, { customerPhoneRequired: true }))?.required).toBe(true)
+  })
+})

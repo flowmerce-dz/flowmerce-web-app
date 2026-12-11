@@ -28,6 +28,9 @@ vi.mock('@/lib/services/claim-ingestion', () => ({
 // soumission doit se dérouler exactement comme avant.
 const { mockVerifyShipment } = vi.hoisted(() => ({ mockVerifyShipment: vi.fn() }))
 vi.mock('@/lib/delivery/claim-verification', () => ({ verifyClaimShipment: mockVerifyShipment }))
+// Téléphone exigé par le transporteur : jamais ici (sans intégration livraison).
+// Règle couverte par __tests__/lib/delivery/customer-phone.test.ts.
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneBlock: vi.fn().mockResolvedValue(null) }))
 
 vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: () => ({}),

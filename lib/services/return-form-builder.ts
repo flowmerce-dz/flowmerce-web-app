@@ -204,7 +204,15 @@ function field(
   }
 }
 
-export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): ReturnForm {
+export interface ReturnFormOptions {
+  /**
+   * Téléphone du client obligatoire : marchand dont le transporteur masque le
+   * téléphone du colis (lib/delivery/claim-verification, `customerPhoneRequired`).
+   */
+  customerPhoneRequired?: boolean
+}
+
+export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, options: ReturnFormOptions = {}): ReturnForm {
   const maxClaimDays = policy?.maxClaimDays ?? DEFAULTS.maxClaimDays
   const acceptedTypes = policy && policy.acceptedTypes.length > 0
     ? policy.acceptedTypes
@@ -246,7 +254,7 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
           field({ id: 'order_id', type: 'text', label: 'Numéro de commande', required: true, placeholder: 'CMD-1234', validation: { maxLength: 200 } }),
           field({ id: 'customer_name', type: 'text', label: 'Nom complet', required: true, placeholder: 'Ahmed Benali', validation: { maxLength: 200 } }),
           field({ id: 'customer_email', type: 'email', label: 'Adresse e-mail', required: true, placeholder: 'client@exemple.com', validation: { maxLength: 254, pattern: EMAIL_PATTERN } }),
-          field({ id: 'customer_phone', type: 'tel', label: 'Téléphone', required: false, placeholder: '0555123456' }),
+          field({ id: 'customer_phone', type: 'tel', label: 'Téléphone', required: options.customerPhoneRequired === true, placeholder: '0555123456' }),
           field({ id: 'product_name', type: 'text', label: 'Produit', required: true, placeholder: 'Nike Air Max', validation: { maxLength: 500 } }),
           field({ id: 'order_date', type: 'date', label: 'Date de commande', required: false }),
         ],

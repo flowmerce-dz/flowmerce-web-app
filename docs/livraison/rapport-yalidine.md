@@ -523,31 +523,38 @@ Aucun appel à Yalidine, et les identifiants ne sont pas lus.
 
 ---
 
-## 7. Suppositions non confirmées
+## 7. Suppositions confrontées à la doc officielle
 
-| Supposition | Où c'est marqué dans le code |
-|---|---|
-| Liste des 37 statuts : 30 concordants dans trois projets open source, 6 dans deux, plus « Switch annulé ». Pas de liste officielle. | `lib/delivery/yalidine/states.ts:12-15` |
-| Statuts terminaux : Livré, Retourné au vendeur, Annulé, Colis abandonné, Échange échoué, Switch annulé | `states.ts:72-83` (« Non confirmé par Yalidine »), `states.ts:116` |
-| Statuts de retour (9), dont `Echèc livraison` pour la vérification | `states.ts:85-99` |
-| `Echèc livraison` n'est pas un retour pour le suivi (Yalidine retente) | `states.ts:126` (`isYalidineReturning`) |
-| Dates Yalidine à l'heure d'Alger (UTC+1) | `lib/delivery/yalidine/dates.ts:3-5` (« supposé ») |
-| `GET /parcels/:tracking` renvoie l'objet, ou `{ data: [colis] }` | `lib/delivery/yalidine/client.ts:331` |
-| `GET /centers/:id` : même forme ; le champ `address` existe | `client.ts:413` ; `lib/delivery/yalidine/operations.ts:141-149` |
-| Yalidine accepte l'adresse du centre dans `address` pour un colis en point relais | `operations.ts:143` (« À confirmer en test réel ») |
-| Yalidine crée un colis annexe `is_exchange` pour un échange, porte le même `order_id` et accepte le filtre `is_exchange=1` | `client.ts:372-383` (« Filtre NON documenté »), `operations.ts:25-28`, `operations.ts:206-215` |
-| Sens de `is_exchange` et `parcel_sub_type = 'exchange'` (colis annexe) | `lib/delivery/yalidine/shipments.ts:42`, `operations.ts:214` |
-| Réponse de `POST /parcels` indexée par `order_id`, avec `success`, `tracking`, `message` | `client.ts:462-484` |
-| Yalidine refuse un `order_id` déjà utilisé (une nouvelle tentative ne crée pas de doublon) | `operations.ts:21-23` |
-| Champs exigés à la création (wilaya d'origine, dimensions, poids, valeur déclarée…) | `operations.ts` (`buildYalidineOperation`) ; non documenté de façon vérifiée |
-| `price` est le montant encaissé ; `freeshipping` vaut « frais à la charge du marchand » | `operations.ts:193`, `operations.ts:197` |
-| `Retry-After` en secondes ou en date HTTP ; 1 s sans en-tête ; pas d'attente au-delà de 10 s | `client.ts:27-29`, `client.ts:98` |
-| Pagination par `links.next` ou `links.after` | `client.ts:216` |
-| Champs masqués en GET : `firstname`, `familyname`, `contact_phone`, `address` (donnée du prompt) | `client.ts:13` ; non lus (`ParcelSchema`, `client.ts:291`) |
-| Entrées de `/histories` : `status`, `date_status`, `reason` | `client.ts:353` |
-| « Livré » est le seul statut de livraison | `states.ts:51`, `shipments.ts:9-11` |
-| Un téléphone utilisable a au moins 9 chiffres | `lib/delivery/claim-verification.ts:46` |
-| Hobby : le cron part entre 3 h et 3 h 59 UTC | `vercel.json:9` (source : doc Vercel) |
+Le 12/12/2026, chaque supposition a été comparée à la documentation officielle de l'API Yalidine, lue dans l'espace fournisseur le 11/12/2026 et recopiée dans `docs/livraison/yalidine-api.md` (le « § » de la colonne Doc renvoie à ce fichier). Trois verdicts :
+- **Confirmée** : la doc le dit ;
+- **Contredite** : la doc dit autre chose, et le code a été corrigé ;
+- **Non documentée** : la doc ne le dit pas.
+
+| # | Supposition | Verdict | Doc | Correction ou état du code |
+|---|---|---|---|---|
+| 1 | Liste des 37 statuts, issue de projets open source | **Confirmée** : les 37 valeurs du code sont exactement les 37 officielles, à l'octet près. Seule précision : « Alerte résolue » n'existe que dans `/histories`. | §5 | Source citée dans le code, liste officielle dans l'ordre de la doc (`YALIDINE_OFFICIAL_STATUSES`, `states.ts:12-32`), test qui relit la doc et compare (`yalidine-states.test.ts`). |
+| 2 | Statuts terminaux : Livré, Retourné au vendeur, Annulé, Colis abandonné, Echange échoué, Switch annulé | **Non documentée** : la doc fait la même déduction, « non confirmée ». | §5 | Inchangé (`states.ts:84-96`). |
+| 3 | Statuts de retour (9), dont `Echèc livraison` | **Confirmée** pour la liste : ce sont les statuts de retour d'un colis refusé. L'ordre exact n'est pas documenté. | §4e | Inchangé (`states.ts:98-113`). |
+| 4 | `Echèc livraison` n'est pas un retour pour le suivi (« Yalidine retente ») | **Contredite** : la doc en fait le premier statut du retour. La tentative ratée a son propre statut, `Tentative échouée`. | §4e, §6 | `isYalidineReturning` supprimée. Le suivi utilise `isYalidineReturnStatus`, comme la vérification (`shipments.ts:93`) : un colis Flowmerce en `Echèc livraison` passe l'opération en échec, et `Tentative échouée` reste « en cours ». |
+| 5 | Dates à l'heure d'Alger (UTC+1) | **Non documentée** : format `YYYY-MM-DD HH:MM:SS` confirmé, fuseau non précisé. | §5 | Inchangé, commentaire mis à jour (`dates.ts:3-6`). |
+| 6 | `GET /parcels/:tracking` renvoie l'objet, ou `{ data: [colis] }` | **Confirmée en partie** : l'exemple de la doc est un objet colis seul. La forme `{ data: […] }` n'y figure pas. | §3.2, §3.8 | Les deux formes restent acceptées, par prudence (`client.ts:337`). |
+| 7 | `GET /centers/:id` : même forme ; le champ `address` existe | `address` **confirmé** (ainsi que `center_id` = `stopdesk_id`). Forme de la réponse unitaire **non documentée**. | §7 | Inchangé, commentaire mis à jour (`client.ts:422`). |
+| 8 | Yalidine accepte l'adresse du centre dans `address` pour un stop desk | **Non documentée** : `address` (« adresse du destinataire ») est obligatoire sans condition, même en stop desk. Rien ne dit qu'une adresse de centre est acceptée. | §3.1 | Inchangé ; toujours « à confirmer en test réel » (`operations.ts:153-158`). |
+| 9 | Colis annexe `is_exchange` créé pour un échange, sous le même `order_id`, filtre `is_exchange=1` accepté | Colis annexe et filtre **confirmés**. Lien avec le colis principal (même `order_id`) **non documenté** : pas de `parent_tracking`. | §3.2, §4a | Commentaire mis à jour (`client.ts:378-384`). La recherche reste au mieux : à la création, puis à chaque rafraîchissement. |
+| 10 | Sens de `is_exchange` et de `parcel_sub_type = 'exchange'` | `is_exchange` **confirmé** (le colis est l'annexe d'un échange). Valeur `exchange` de `parcel_sub_type` **non documentée** quant à son sens. | §3.2, §3.7 | Inchangé : les deux marquent un colis annexe (`shipments.ts:42`, `operations.ts:229-234`). |
+| 11 | Réponse de `POST /parcels` indexée par `order_id`, avec `success`, `tracking`, `message` ; succès partiel possible | **Confirmée**. | §3.1 | Inchangé (`client.ts:480-494`). |
+| 12 | Yalidine refuse un `order_id` déjà utilisé, donc pas de doublon en cas de nouvelle tentative | **Contredite** : l'unicité ne vaut qu'à l'intérieur d'une requête, et plusieurs colis peuvent porter le même `order_id`. | §3.1, §3.2 | Avant de créer, le colis est cherché sous son `order_id` : s'il existe déjà (premier envoi abouti malgré un délai dépassé), il est repris sans POST ; s'il y en a plusieurs, refus (`existingParcel`, `operations.ts:267-291`). Message de délai dépassé corrigé. |
+| 13 | Champs exigés à la création | **Confirmée** pour la liste : `YalidineParcelInput` porte exactement les champs obligatoires. **Contredite** pour les types : `price`, `declared_value`, dimensions et poids sont des **entiers**, avec `price` et `declared_value` entre 0 et 150000. | §3.1 | Valeurs arrondies à l'entier. Montant ou valeur déclarée au-delà de 150000 DA : refus avant tout appel. Dimensions et poids : 0 accepté, une valeur absente est toujours refusée (`operations.ts:122-127`, `buildYalidineOperation`). |
+| 14 | `price` est le montant encaissé ; `freeshipping` = frais à la charge du marchand | **Confirmée**. | §3.1 | Inchangé (`operations.ts:213`, `:217`). |
+| 15 | `Retry-After` en secondes ou en date HTTP ; 1 s sans en-tête ; pas d'attente au-delà de 10 s | Secondes **confirmées**. Forme date, 1 s par défaut et plafond de 10 s : **non documentés** (ce sont des choix de Flowmerce). La doc ajoute que des dépassements répétés suspendent l'accès. | §1 | Inchangé (`client.ts:31-33`, `:102`). |
+| 16 | Quotas 5/s, 50/min, 1000/h, 10000/j | **Confirmée**. Précision : fenêtres fixes ouvertes par la première requête. Le limiteur de Flowmerce, à fenêtres glissantes, est au moins aussi strict. | §1 | Commentaire mis à jour (`client.ts:10-13`). |
+| 17 | Pagination par `links.next` ou `links.after` | **Confirmée** : la doc elle-même est ambiguë et dit de gérer les deux. | §1 | Inchangé (`client.ts:222`). |
+| 18 | Champs masqués en GET : `firstname`, `familyname`, `contact_phone`, `address` | **Confirmée**, avec en plus `phone_number` et le téléphone de `qr_text`, en GET et en PATCH. | §1 | Aucun de ces champs n'est lu (`ParcelSchema`, `client.ts:297`). Commentaire mis à jour (`client.ts:15-18`). |
+| 19 | Entrées de `/histories` : `status`, `date_status`, `reason` | **Confirmée** (plus `tracking`, centre, wilaya et commune, non lus). | §5 | Inchangé (`client.ts:360`). |
+| 20 | « Livré » est le seul statut de livraison | **Non documentée** : la doc ne donne pas le sens des statuts. « Livré » est le seul libellé de livraison de la liste officielle. | §5 | Inchangé (`states.ts:64`). |
+| 21 | Un téléphone utilisable a au moins 9 chiffres | **Confirmée** : `contact_phone` commence par 0, suivi de 9 chiffres (mobile) ou 8 (fixe), soit 9 chiffres au minimum. `normalizeAlgerianPhone` accepte ces deux formats. | §3.1 | Inchangé (`claim-verification.ts:48`, `operations.ts:115`). |
+| 22 | `DELETE /parcels/:tracking` (ajout du 12/12) | **Confirmée** : seulement en « En préparation ». Réponse `{ tracking, deleted }` par colis ; enveloppe (objet ou tableau) **non documentée**, l'exemple de la doc étant invalide. | §3.4 | `deleteParcel` relit le statut, ne supprime qu'en « En préparation », et ne tient le colis pour supprimé que si `deleted` vaut true pour ce tracking (`client.ts:543`). |
+| 23 | Hobby : le cron part entre 3 h et 3 h 59 UTC | Hors Yalidine : source Vercel, inchangée. | — | `vercel.json:9`. |
 
 ---
 
@@ -653,47 +660,51 @@ Les autres tests ZR ne sont pas modifiés par la branche : `zr-express-client`, 
 
 ### Prompt 7 : test réel
 
-Avec un compte Yalidine de test :
+La doc ne prévoit pas de sandbox (§1) : le test se fait sur un vrai compte.
 1. connexion ;
 2. vérification sur un vrai `order_id` ;
-3. `GET /centers/:id` ;
-4. création d'un échange, puis contrôle du colis annexe ;
-5. suppression du colis créé.
+3. `GET /centers/:id` : forme de la réponse ;
+4. création d'un échange : l'adresse du centre est-elle acceptée dans `address` ? Un colis annexe apparaît-il, et sous quel `order_id` ?
+5. suppression du colis créé avec `deleteParcel`, tant qu'il est « En préparation » : enveloppe réelle de la réponse `{ tracking, deleted }`.
 
-Il faut confirmer chaque ligne du §7. Le client n'a pas encore de fonction de suppression.
+Il faut confirmer les lignes « non documentée » du §7 : 5, 6, 7, 8, 9, 10 et 22.
 
-### Webhook Yalidine (mode manuel)
+### Webhook Yalidine
 
-- route de réception générique ;
-- vérification de la signature, si Yalidine en fournit une ;
-- `webhook: { mode: 'manual', webhookUrl }` dans l'adaptateur ;
-- affichage de l'URL à coller dans le portail. Aujourd'hui, la carte Yalidine n'affiche pas de suivi automatique (`tracking: 'unsupported'`).
+La doc décrit les webhooks (§6). Ils ne se déclarent que depuis le dashboard, sans API : c'est le mode `manual` du contrat. À faire :
+- route de réception générique (HTTPS) ;
+- réponse au challenge : `GET` avec `subscribe` et `crc_token`, renvoyer `crc_token` en 2xx en moins de 10 s. Yalidine le refait de temps en temps, et le webhook est désactivé si cela échoue ;
+- signature `X-YALIDINE-SIGNATURE` = HMAC-SHA256 du corps brut avec le secret du webhook (hexadécimal supposé ; l'encodage n'est pas précisé) ;
+- dédoublonnage sur `event_id`, tri sur `occurred_at` (aucun ordre garanti), plusieurs événements par requête ;
+- `parcel_status_updated` ne porte que `tracking`, `status` et `reason` ;
+- réponse 2xx en moins de 10 s, traitement ensuite. Après 7 échecs (environ 40 h), le webhook est désactivé ;
+- `webhook: { mode: 'manual', webhookUrl }` dans l'adaptateur, puis affichage de l'URL et saisie du secret sur la carte Yalidine. Aujourd'hui `tracking: 'unsupported'`.
 
-### Questions à envoyer à Yalidine
+Le suivi par interrogation resterait en secours.
 
-1. Liste officielle des statuts, et lesquels sont terminaux.
-2. Fuseau horaire des dates (`date_last_status`, `date_status`).
-3. Pour un colis `has_exchange`, un colis annexe est-il créé ? À quel moment ? Avec quel `order_id` ? Le filtre `is_exchange=1` est-il accepté ?
-4. Pour un stop desk, `address` est-il obligatoire ? L'adresse du centre convient-elle ?
-5. Forme exacte de `GET /centers/:id` et de `GET /parcels/:tracking`.
-6. Un `order_id` en double est-il refusé ?
-7. Comment supprimer ou annuler un colis par l'API (pour le test réel) ?
-8. Webhooks : format, signature, événements disponibles.
-9. Les quotas sont-ils bien par compte (API ID) ? Comportement exact de `Retry-After` ?
-10. Sens de `freeshipping` et de `price` pour un échange.
+### Questions à envoyer à Yalidine (developer@yalidine.com)
+
+1. Comment obtenir le tracking du colis annexe d'un échange et le relier au colis principal ? Porte-t-il le même `order_id` ?
+2. Quels statuts sont terminaux ? Que signifient les statuts (en particulier `Echèc livraison` par rapport à `Tentative échouée`) ?
+3. Dans quel fuseau horaire sont `date_status` et `date_last_status` ?
+4. En stop desk, l'adresse du centre convient-elle dans `address` ?
+5. Forme exacte des réponses de `GET /centers/:id`, `GET /parcels/:tracking` et `DELETE /parcels/:tracking` ?
+6. Que signifient les valeurs `exchange`, `rcc`, `rccback`, `sm` et `accuse` de `parcel_sub_type` ?
+7. Peut-on créer par l'API un enlèvement seul, avec ou sans remise d'argent (remboursement, réparation) ?
+8. Encodage de la signature des webhooks (hexadécimal ?).
 
 ### Autres points
 
-- Corriger les libellés « ZR » restants (`ShipmentBadges.tsx:10`, `page.tsx:65`).
-- Rendre le téléphone obligatoire dans le formulaire hébergé pour les marchands Yalidine, et vérifier le téléphone avant les limites de tentatives.
-- Rechercher à nouveau le colis retour d'échange pendant le suivi, pas seulement à la création.
 - Pouvoir annuler une étape manuelle confirmée par erreur.
 - Supprimer ou utiliser `fetchParcelStatus`.
 - Renommer le code de résultat `'zr'`.
 - Migrer `vercel.json` vers Schedules.
-- Relire la logique de `Echèc livraison` pour la vérification (refus dès une tentative échouée).
 - Compter les pages d'historique dans le limiteur.
+- Un échange déjà terminé (nouveau colis livré, sans colis retour connu) n'est plus interrogé : son colis retour n'est plus cherché.
+- `shipments.ts:42` compare `parcel_sub_type` à `'exchange'` en tenant compte de la casse ; `operations.ts` l'ignore. À aligner.
 - Pousser les branches et ouvrir la PR, quand tu le décides.
+
+Fait le 12/12 : libellés « ZR » corrigés, téléphone obligatoire dans le formulaire hébergé et contrôlé avant les limites de tentatives, colis retour recherché à chaque rafraîchissement, `deleteParcel`, logique de `Echèc livraison` relue (ligne 4 du §7).
 
 ---
 

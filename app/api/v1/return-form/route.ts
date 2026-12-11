@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { validateApiKey }            from '@/lib/api-key-auth'
 import { buildReturnForm }           from '@/lib/services/return-form-builder'
+import { customerPhoneRequired }     from '@/lib/delivery/customer-phone'
 import { log }                       from '@/lib/logger'
 
 export async function GET(req: NextRequest) {
@@ -35,8 +36,13 @@ export async function GET(req: NextRequest) {
   const { keyRecord } = auth
   const vendor = keyRecord.vendor
 
-  // 3. Construire la représentation générique du formulaire
-  const form = buildReturnForm(vendor, vendor.returnPolicy)
+  // 3. Construire la représentation générique du formulaire (même définition
+  //    que la page hébergée, téléphone obligatoire compris)
+  const phoneRequired = await customerPhoneRequired(vendor.id).catch((e) => {
+    log.error('return_form.phone_rule_error', { err: String(e) })
+    return false
+  })
+  const form = buildReturnForm(vendor, vendor.returnPolicy, { customerPhoneRequired: phoneRequired })
 
   // 4. Mettre à jour lastUsedAt de la clé
   await prisma.apiKey.update({

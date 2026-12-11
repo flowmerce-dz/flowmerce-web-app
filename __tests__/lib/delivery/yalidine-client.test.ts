@@ -4,6 +4,7 @@ import { createFakeYalidine, yalParcel, FAKE_API_ID, FAKE_API_TOKEN } from './fa
 import {
   cleanDetail,
   createParcel,
+  deleteParcel,
   getParcel,
   resolveYalidineUrl,
   retryAfterMs,
@@ -11,6 +12,7 @@ import {
   yalidineList,
   yalidineRequest,
   YalidineError,
+  YalidineNotDeletableError,
   type YalidineParcelInput,
 } from '@/lib/delivery/yalidine/client'
 
@@ -201,5 +203,86 @@ describe('createParcel — réponse indexée par order_id', () => {
     expect(cleanDetail({ message: 'x'.repeat(500) }, 't')).toHaveLength(400)
     expect(cleanDetail({ errors: ['a', 'b'] }, 'tok')).toBe('a · b')
     expect(cleanDetail(null, 'tok')).toBeUndefined()
+  })
+})
+
+describe('deleteParcel — DELETE /parcels/:tracking, seulement « En préparation »', () => {
+  it('colis « En préparation » : relit le statut puis supprime', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL1', last_status: 'En préparation' }))
+    await deleteParcel(AUTH, 'yal-DEL1')
+    expect(yal.state.requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
+      'GET /v1/parcels/yal-DEL1',
+      'DELETE /v1/parcels/yal-DEL1',
+    ])
+    expect(yal.state.deleted).toEqual(['yal-DEL1'])
+    const del = yal.state.requests[1]
+    expect(del.headers.get('x-api-token')).toBe(FAKE_API_TOKEN)
+    expect(del.url.toString()).not.toContain(FAKE_API_TOKEN)
+  })
+
+  it('statut comparé sans tenir compte de la casse ni de la normalisation des accents', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL2', last_status: ' en pre\u0301paration ' }))
+    await deleteParcel(AUTH, 'yal-DEL2')
+    expect(yal.state.deleted).toEqual(['yal-DEL2'])
+  })
+
+  it('autre statut : aucun DELETE, erreur dédiée avec le statut lu', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL3', last_status: 'Expédié' }))
+    const err = await deleteParcel(AUTH, 'yal-DEL3').catch((e) => e)
+    expect(err).toBeInstanceOf(YalidineNotDeletableError)
+    expect(err).toBeInstanceOf(YalidineError)
+    expect(err.lastStatus).toBe('Expédié')
+    expect(err.detail).toContain('En préparation')
+    expect(yal.state.requests.some((r) => r.method === 'DELETE')).toBe(false)
+  })
+
+  it('colis introuvable : 404 → unexpected, aucun DELETE', async () => {
+    await expect(deleteParcel(AUTH, 'yal-NOPE')).rejects.toMatchObject({ code: 'unexpected', status: 404 })
+    expect(yal.state.requests.some((r) => r.method === 'DELETE')).toBe(false)
+  })
+
+  it.each([
+    ['objet seul',            (t: string) => ({ tracking: t, deleted: true })],
+    ['tableau',               (t: string) => [{ tracking: 'yal-AUTRE', deleted: false }, { tracking: t, deleted: true }]],
+    ['objet indexé par tracking', (t: string) => ({ [t]: { tracking: t, deleted: true } })],
+    ['deleted en 1',          (t: string) => ({ tracking: t, deleted: 1 })],
+  ])('réponse { tracking, deleted: true } (%s) : supprimé', async (_label, body) => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL4', last_status: 'En préparation' }))
+    yal.state.deleteResult['yal-DEL4'] = body('yal-DEL4')
+    await expect(deleteParcel(AUTH, 'yal-DEL4')).resolves.toBeUndefined()
+  })
+
+  it('deleted: false pour CE colis : refus avec les motifs possibles donnés par la doc', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL5', last_status: 'En préparation' }))
+    yal.state.deleteResult['yal-DEL5'] = { tracking: 'yal-DEL5', deleted: false }
+    const err = await deleteParcel(AUTH, 'yal-DEL5').catch((e) => e)
+    expect(err).toMatchObject({ code: 'unexpected', status: 200 })
+    expect(err.detail).toContain('n’a pas supprimé')
+  })
+
+  it('réponse sans entrée pour CE colis (vide, autre tracking) : refus, rien n’est tenu pour supprimé', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL8', last_status: 'En préparation' }))
+    yal.state.deleteResult['yal-DEL8'] = { tracking: 'yal-AUTRE', deleted: true }
+    await expect(deleteParcel(AUTH, 'yal-DEL8')).rejects.toMatchObject({ code: 'unexpected', status: 200 })
+
+    fetchMock.mockImplementationOnce(yal.fetch).mockImplementationOnce(async () => new Response(null, { status: 204 }))
+    await expect(deleteParcel(AUTH, 'yal-DEL8')).rejects.toMatchObject({ code: 'unexpected' })
+  })
+
+  it('refus 4xx au DELETE : motif lu, sans le token', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL6', last_status: 'En préparation' }))
+    fetchMock.mockImplementationOnce(yal.fetch).mockImplementationOnce(async () => new Response(
+      JSON.stringify({ error: { message: `Colis déjà ramassé ${FAKE_API_TOKEN}` } }), { status: 422 }))
+    const err = await deleteParcel(AUTH, 'yal-DEL6').catch((e) => e)
+    expect(err).toMatchObject({ code: 'unexpected', status: 422 })
+    expect(err.detail).toContain('Colis déjà ramassé')
+    expect(String(err.detail)).not.toContain(FAKE_API_TOKEN)
+  })
+
+  it('identifiants refusés au DELETE → unauthorized', async () => {
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-DEL7', last_status: 'En préparation' }))
+    fetchMock.mockImplementationOnce(yal.fetch).mockImplementationOnce(async () => new Response('{}', { status: 401 }))
+    await expect(deleteParcel(AUTH, 'yal-DEL7')).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+    expect(fetchMock.mock.calls).toHaveLength(2)
   })
 })

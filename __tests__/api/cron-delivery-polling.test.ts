@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.afterQueue.length = 0
   h.poll.mockResolvedValue({
-    polled: 3, newEvents: 4, errors: 1,
+    polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1,
     transitions: [
       { operationId: 'op1', type: 'EXCHANGE', from: 'IN_PROGRESS', to: 'COMPLETED' },
       { operationId: 'op2', type: 'REPAIR_RESEND', from: 'IN_PROGRESS', to: 'FAILED' },
@@ -48,7 +48,7 @@ describe('GET /api/cron/delivery-polling', () => {
   it('appel de Vercel Cron : colis rafraîchis, bilan renvoyé, notifications après la réponse', async () => {
     const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ polled: 3, newEvents: 4, errors: 1, transitions: 3 })
+    expect(await res.json()).toEqual({ polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1, transitions: 3 })
     expect(h.completed).not.toHaveBeenCalled()
     await Promise.all(h.afterQueue.map((fn) => fn()))
     expect(h.completed).toHaveBeenCalledWith('op1', 'EXCHANGE')

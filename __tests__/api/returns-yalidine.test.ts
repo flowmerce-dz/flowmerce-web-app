@@ -9,7 +9,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createFakeYalidine, yalParcel, FAKE_API_ID, FAKE_API_TOKEN } from '../lib/delivery/fake-yalidine'
 
-const { mockValidateApiKey, mockCheckRateLimit, mockIngestClaim, mockCreds, mockMarkUnverified } = vi.hoisted(() => ({
+const { mockValidateApiKey, mockCheckRateLimit, mockIngestClaim, mockCreds, mockMarkUnverified, mockIntegrations } = vi.hoisted(() => ({
+  mockIntegrations:   vi.fn(),
   mockValidateApiKey: vi.fn(),
   mockCheckRateLimit: vi.fn(),
   mockIngestClaim:    vi.fn(),
@@ -18,7 +19,13 @@ const { mockValidateApiKey, mockCheckRateLimit, mockIngestClaim, mockCreds, mock
 }))
 
 vi.mock('@/lib/api-key-auth', () => ({ validateApiKey: mockValidateApiKey }))
-vi.mock('@/lib/prisma', () => ({ prisma: { returnSession: { findUnique: vi.fn(), update: vi.fn() } } }))
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    returnSession:       { findUnique: vi.fn(), update: vi.fn() },
+    // Intégrations actives du marchand (règle du téléphone, lib/delivery/customer-phone).
+    deliveryIntegration: { findMany: mockIntegrations },
+  },
+}))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: mockCheckRateLimit }))
 vi.mock('@/lib/services/claim-ingestion', () => ({ ingestClaim: mockIngestClaim }))
 vi.mock('@/lib/services/ml', () => ({ buildMLPayload: (i: Record<string, unknown>) => i }))
@@ -49,6 +56,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(yal.fetch))
   mockValidateApiKey.mockResolvedValue({ ok: true, keyRecord: { id: 'k_1', key: 'hash', vendorId: 'v_1', vendor } })
   mockCheckRateLimit.mockResolvedValue(true)
+  mockIntegrations.mockResolvedValue([{ provider: 'YALIDINE' }])
   mockCreds.mockImplementation(async (_v: string, provider: string) =>
     provider === 'YALIDINE'
       ? { ok: true, credentials: { apiId: FAKE_API_ID, apiToken: FAKE_API_TOKEN } }
@@ -90,6 +98,22 @@ describe('POST /api/v1/returns — marchand connecté à Yalidine', () => {
     })
     expect(mockIngestClaim).not.toHaveBeenCalled()
     expect(yal.state.requests).toHaveLength(0)
+  })
+
+  it('sans téléphone : refus AVANT les limites de tentatives (aucune consommée)', async () => {
+    const res = await merchant({ customer_phone: '05 55' })
+    expect(res.status).toBe(422)
+    expect(mockCheckRateLimit).not.toHaveBeenCalled()
+    expect(mockIntegrations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ vendorId: 'v_1', isActive: true }),
+    }))
+  })
+
+  it('téléphone présent : la règle ne lit pas la base, les limites s’appliquent', async () => {
+    yal.state.parcels.push(yalParcel({ order_id: ORDER }))
+    await merchant()
+    expect(mockIntegrations).not.toHaveBeenCalled()
+    expect(mockCheckRateLimit).toHaveBeenCalled()
   })
 
   it('colis retourné → 422 PARCEL_RETURNED', async () => {

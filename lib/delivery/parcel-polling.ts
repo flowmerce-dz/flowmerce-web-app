@@ -19,6 +19,11 @@
 //   · le statut logistique de l'opération est recalculé sous verrou de
 //     l'opération (aucune transition perdue ou doublée).
 //
+// Échange dont le colis retour n'a pas été trouvé à la création
+// (`exchangeReturnOptional`) : il est recherché à nouveau à chaque passage
+// (`adapter.findExchangeReturnParcel`, même règle qu'à la création), rattaché
+// à l'opération s'il est trouvé, puis suivi comme les autres colis.
+//
 // Rien n'est journalisé hormis des identifiants et des codes d'erreur.
 
 import type { DeliveryOperationType, DeliveryProvider } from '@prisma/client'
@@ -31,7 +36,7 @@ import { deliveryErrorCode } from './errors'
 import { markDeliveryIntegrationUnverified } from './integrations'
 import { computeLogisticStatus, type LogisticStatus } from './logistic-status'
 import { DELIVERY_PROVIDER_KEYS } from './providers'
-import type { ParcelHistoryEntry, ParcelPhase } from './types'
+import type { CreatedParcel, ParcelHistoryEntry, ParcelPhase } from './types'
 
 /** Un rafraîchissement par réclamation au plus, sur cette durée. */
 export const CLAIM_REFRESH_INTERVAL_MS = 5 * 60_000
@@ -64,6 +69,8 @@ export interface PollSummary {
   polled:      number
   /** Nouveaux états enregistrés. */
   newEvents:   number
+  /** Colis retour d'échange retrouvés et rattachés. */
+  returnParcelsFound: number
   /** Colis en erreur chez le transporteur (ou de notre côté). */
   errors:      number
   transitions: LogisticsTransition[]
@@ -72,7 +79,7 @@ export interface PollSummary {
 }
 
 const emptySummary = (skipped?: PollSummary['skipped']): PollSummary =>
-  ({ polled: 0, newEvents: 0, errors: 0, transitions: [], ...(skipped ? { skipped } : {}) })
+  ({ polled: 0, newEvents: 0, returnParcelsFound: 0, errors: 0, transitions: [], ...(skipped ? { skipped } : {}) })
 
 // ── Rythme ───────────────────────────────────────────────────────────────────
 
@@ -139,13 +146,27 @@ function pollingProviders(): DeliveryProvider[] {
   })
 }
 
+/** Échange suivi sans colis retour : colis retour à rechercher à partir du colis principal. */
+interface ReturnSearchTarget {
+  operationId:  string
+  provider:     DeliveryProvider
+  vendorId:     string
+  mainParcelId: string
+}
+
+interface Targets {
+  parcels:        PollTarget[]
+  returnSearches: ReturnSearchTarget[]
+}
+
 /**
  * Colis non terminés d'opérations créées chez un transporteur suivi par
- * interrogation (hors étapes manuelles, hors opérations terminées).
+ * interrogation (hors étapes manuelles, hors opérations terminées), et
+ * échanges dont le colis retour reste à trouver.
  */
-async function pollTargets(claimId?: string): Promise<PollTarget[]> {
+async function pollTargets(claimId?: string): Promise<Targets> {
   const providers = pollingProviders()
-  if (providers.length === 0) return []
+  if (providers.length === 0) return { parcels: [], returnSearches: [] }
   const ops = await prisma.deliveryOperation.findMany({
     where: {
       ...(claimId ? { claimId } : {}),
@@ -154,21 +175,21 @@ async function pollTargets(claimId?: string): Promise<PollTarget[]> {
       manualStep:    null,
     },
     select: {
-      id: true, provider: true, logisticStatus: true,
+      id: true, provider: true, type: true, logisticStatus: true,
       claim:   { select: { vendorId: true } },
-      parcels: { select: { id: true, externalParcelId: true, rawStateName: true, updatedAt: true } },
+      parcels: { select: { id: true, role: true, externalParcelId: true, rawStateName: true, updatedAt: true } },
     },
     orderBy: { updatedAt: 'asc' },
     take:    MAX_OPERATIONS,
   })
 
-  const targets: PollTarget[] = []
+  const targets: Targets = { parcels: [], returnSearches: [] }
   for (const op of ops) {
     if (op.logisticStatus === 'COMPLETED') continue
     const adapter = DELIVERY_ADAPTERS[op.provider]
     for (const p of op.parcels) {
       if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName))) continue
-      targets.push({
+      targets.parcels.push({
         parcelId:         p.id,
         externalParcelId: p.externalParcelId,
         operationId:      op.id,
@@ -177,8 +198,65 @@ async function pollTargets(claimId?: string): Promise<PollTarget[]> {
         updatedAt:        p.updatedAt,
       })
     }
+    const main = op.parcels.find((p) => p.role === 'NEW')
+    // Colis principal terminé (livré, revenu, échec) : plus rien à attendre du retour.
+    if (op.type === 'EXCHANGE' && op.logisticStatus !== 'FAILED' && main
+        && !TERMINAL_PHASES.has(adapter.parcelPhase(main.rawStateName))
+        && adapter.exchangeReturnOptional && adapter.findExchangeReturnParcel
+        && !op.parcels.some((p) => p.role === 'RETURN')) {
+      targets.returnSearches.push({
+        operationId:  op.id,
+        provider:     op.provider,
+        vendorId:     op.claim.vendorId,
+        mainParcelId: main.externalParcelId,
+      })
+    }
   }
   return targets
+}
+
+const isUniqueViolation = (err: unknown) =>
+  !!err && typeof err === 'object' && (err as { code?: unknown }).code === 'P2002'
+
+/**
+ * Rattache le colis retour retrouvé à son échange, sous verrou de l'opération,
+ * s'il lui manque toujours, puis recalcule le statut logistique. `null` : déjà
+ * rattaché entre-temps, ou ce colis est déjà connu (autre opération).
+ */
+async function attachReturnParcel(
+  target: ReturnSearchTarget,
+  parcel: CreatedParcel,
+  now:    Date = new Date(),
+): Promise<{ parcelId: string; transition: LogisticsTransition | null } | null> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "DeliveryOperation" WHERE "id" = ${target.operationId} FOR UPDATE`
+      const op = await tx.deliveryOperation.findUnique({
+        where:  { id: target.operationId },
+        select: {
+          type: true, provider: true, requestStatus: true, logisticStatus: true,
+          parcels: { select: { role: true, rawStateName: true, isReturn: true } },
+        },
+      })
+      if (!op || op.requestStatus !== 'CREATED' || op.parcels.some((p) => p.role === 'RETURN')) return null
+
+      const created = await tx.deliveryParcel.create({
+        data:   { operationId: target.operationId, role: 'RETURN', externalParcelId: parcel.externalParcelId, trackingNumber: parcel.trackingNumber },
+        select: { id: true },
+      })
+      const parcels = [...op.parcels, { role: 'RETURN' as const, rawStateName: null, isReturn: false }]
+      const next    = computeLogisticStatus(op.provider, op.type, parcels)
+      if (next === op.logisticStatus) return { parcelId: created.id, transition: null }
+      await tx.deliveryOperation.update({
+        where: { id: target.operationId },
+        data:  { logisticStatus: next, completedAt: next === 'COMPLETED' ? now : null },
+      })
+      return { parcelId: created.id, transition: { operationId: target.operationId, type: op.type, from: op.logisticStatus, to: next } }
+    })
+  } catch (err) {
+    if (isUniqueViolation(err)) return null
+    throw err
+  }
 }
 
 // ── Application d'un historique ──────────────────────────────────────────────
@@ -276,20 +354,39 @@ interface PollOptions {
   clock?:    Clock
 }
 
+/**
+ * Erreur du transporteur sur un compte : `true` si ce compte doit s'arrêter
+ * là (identifiants refusés → intégration « à reconnecter », ou quota atteint :
+ * ce compte attendra le prochain passage).
+ */
+async function stopAccountOn(err: unknown, ctx: { vendorId: string; provider: DeliveryProvider; operationId: string; step: 'history' | 'return_search' }): Promise<boolean> {
+  const code = deliveryErrorCode(err)
+  log.warn('delivery.poll_failed', { vendorId: ctx.vendorId, provider: ctx.provider, operationId: ctx.operationId, step: ctx.step, err: code })
+  if (code === 'unauthorized') {
+    await markDeliveryIntegrationUnverified(ctx.vendorId, ctx.provider).catch(() => {})
+    return true
+  }
+  return code === 'rate_limited'
+}
+
 /** Interroge les colis, groupés par marchand et transporteur. Ne lève pas. */
-async function pollTargetsWith(targets: readonly PollTarget[], options: PollOptions): Promise<PollSummary> {
+async function pollTargetsWith(targets: Targets, options: PollOptions): Promise<PollSummary> {
   const clock   = options.clock ?? realClock
   const summary = emptySummary()
-  const groups  = new Map<string, PollTarget[]>()
-  for (const t of targets) {
-    const k = `${t.vendorId}|${t.provider}`
-    groups.set(k, [...(groups.get(k) ?? []), t])
+  const groups  = new Map<string, Targets>()
+  const groupOf = (vendorId: string, provider: DeliveryProvider) => {
+    const k = `${vendorId}|${provider}`
+    let g = groups.get(k)
+    if (!g) groups.set(k, g = { parcels: [], returnSearches: [] })
+    return g
   }
+  for (const t of targets.returnSearches) groupOf(t.vendorId, t.provider).returnSearches.push(t)
+  for (const t of targets.parcels) groupOf(t.vendorId, t.provider).parcels.push(t)
   const outOfTime = () => options.signal?.aborted || (options.deadline !== undefined && clock.now() >= options.deadline)
 
   for (const group of groups.values()) {
     if (outOfTime()) break
-    const { vendorId, provider } = group[0]
+    const { vendorId, provider } = group.returnSearches[0] ?? group.parcels[0]
     const adapter = DELIVERY_ADAPTERS[provider]
     if (!adapter.fetchParcelHistory) continue
 
@@ -297,15 +394,54 @@ async function pollTargetsWith(targets: readonly PollTarget[], options: PollOpti
     try {
       creds = await getActiveDeliveryCredentials(vendorId, provider)
     } catch {
-      summary.errors += group.length
+      summary.errors += group.parcels.length + group.returnSearches.length
       continue
     }
     if (!creds.ok) continue // intégration déconnectée ou illisible : rien à interroger
 
     const limiter = options.limiter?.()
-    for (const target of group) {
+    const pace = async () => {
       if (limiter) await limiter.wait()
       if (options.globalLimiter) await options.globalLimiter.wait()
+    }
+    let stopped = false
+
+    // 1. Colis retour d'échange encore inconnus : un colis retrouvé est suivi
+    //    dès ce passage (ajouté aux colis à interroger).
+    for (const target of group.returnSearches) {
+      if (!adapter.findExchangeReturnParcel) break
+      // Deux requêtes chez Yalidine (colis principal, puis colis annexes).
+      await pace(); await pace()
+      if (outOfTime()) break
+      try {
+        const found = await adapter.findExchangeReturnParcel(creds.credentials, target.mainParcelId, { signal: options.signal })
+        if (!found) continue
+        const attached = await attachReturnParcel(target, found)
+        if (!attached) continue
+        summary.returnParcelsFound++
+        if (attached.transition) summary.transitions.push(attached.transition)
+        log.info('delivery.return_parcel_found', { vendorId, provider, operationId: target.operationId })
+        group.parcels.push({
+          parcelId:         attached.parcelId,
+          externalParcelId: found.externalParcelId,
+          operationId:      target.operationId,
+          provider,
+          vendorId,
+          updatedAt:        new Date(),
+        })
+      } catch (err) {
+        summary.errors++
+        if (await stopAccountOn(err, { vendorId, provider, operationId: target.operationId, step: 'return_search' })) {
+          stopped = true
+          break
+        }
+      }
+    }
+    if (stopped) continue
+
+    // 2. Historique des colis non terminés.
+    for (const target of group.parcels) {
+      await pace()
       if (outOfTime()) break
       try {
         const entries = await adapter.fetchParcelHistory(creds.credentials, target.externalParcelId, { signal: options.signal })
@@ -315,14 +451,7 @@ async function pollTargetsWith(targets: readonly PollTarget[], options: PollOpti
         if (res.transition) summary.transitions.push(res.transition)
       } catch (err) {
         summary.errors++
-        const code = deliveryErrorCode(err)
-        log.warn('delivery.poll_failed', { vendorId, provider, operationId: target.operationId, err: code })
-        if (code === 'unauthorized') {
-          await markDeliveryIntegrationUnverified(vendorId, provider).catch(() => {})
-          break
-        }
-        // Quota atteint : ce compte attendra le prochain passage.
-        if (code === 'rate_limited') break
+        if (await stopAccountOn(err, { vendorId, provider, operationId: target.operationId, step: 'history' })) break
       }
     }
   }
@@ -341,15 +470,18 @@ export async function refreshClaimParcels(
 ): Promise<PollSummary> {
   try {
     const targets = await pollTargets(claimId)
-    if (targets.length === 0) return emptySummary('nothing')
+    if (targets.parcels.length === 0 && targets.returnSearches.length === 0) return emptySummary('nothing')
     if (!(await checkRateLimit(`delivery-poll:${claimId}`, 1, CLAIM_REFRESH_INTERVAL_MS))) {
       return emptySummary('rate_limited')
     }
     const summary = await pollTargetsWith(targets, {
       signal: AbortSignal.timeout(options.budgetMs ?? CLAIM_REFRESH_BUDGET_MS),
     })
-    if (summary.newEvents > 0 || summary.errors > 0) {
-      log.info('delivery.claim_polled', { claimId, polled: summary.polled, newEvents: summary.newEvents, errors: summary.errors })
+    if (summary.newEvents > 0 || summary.errors > 0 || summary.returnParcelsFound > 0) {
+      log.info('delivery.claim_polled', {
+        claimId, polled: summary.polled, newEvents: summary.newEvents,
+        returnParcelsFound: summary.returnParcelsFound, errors: summary.errors,
+      })
     }
     return summary
   } catch (err) {
@@ -366,8 +498,9 @@ export async function refreshClaimParcels(
  */
 export async function pollAllParcels(options: { clock?: Clock; budgetMs?: number } = {}): Promise<PollSummary> {
   const clock   = options.clock ?? realClock
-  const targets = (await pollTargets()).sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
-  if (targets.length === 0) return emptySummary('nothing')
+  const targets = await pollTargets()
+  targets.parcels.sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+  if (targets.parcels.length === 0 && targets.returnSearches.length === 0) return emptySummary('nothing')
   const summary = await pollTargetsWith(targets, {
     deadline: clock.now() + (options.budgetMs ?? DAILY_BUDGET_MS),
     limiter:       () => createRateLimiter(DAILY_ACCOUNT_LIMITS, clock),
@@ -375,7 +508,8 @@ export async function pollAllParcels(options: { clock?: Clock; budgetMs?: number
     clock,
   })
   log.info('delivery.daily_poll', {
-    targets: targets.length, polled: summary.polled, newEvents: summary.newEvents,
+    targets: targets.parcels.length, returnSearches: targets.returnSearches.length,
+    polled: summary.polled, newEvents: summary.newEvents, returnParcelsFound: summary.returnParcelsFound,
     errors: summary.errors, transitions: summary.transitions.length,
   })
   return summary

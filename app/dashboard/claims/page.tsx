@@ -122,7 +122,7 @@ export default async function ClaimsPage({
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: {
-        shipment:           { select: { verificationStatus: true, flags: true } },
+        shipment:           { select: { verificationStatus: true, flags: true, provider: true } },
         deliveryOperations: { select: { type: true, requestStatus: true, logisticStatus: true, manualStep: true } },
       },
     }),
@@ -476,6 +476,7 @@ export default async function ClaimsPage({
                         <span className="mt-1 flex">
                           <ShipmentBadges
                             status={claim.shipment.verificationStatus}
+                            provider={claim.shipment.provider}
                             flags={claim.shipment.flags}
                           />
                         </span>

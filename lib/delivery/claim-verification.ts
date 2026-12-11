@@ -11,7 +11,9 @@
 //
 //   0. Transporteur qui exige le téléphone du client (`requiresCustomerPhone`)
 //      et réclamation sans téléphone utilisable : refus, rien n'est créé et le
-//      transporteur n'est pas appelé.
+//      transporteur n'est pas appelé. La soumission fait déjà ce contrôle
+//      avant ses limites de tentatives (lib/delivery/customer-phone) ; il est
+//      gardé ici pour tout autre appelant.
 //   1. Colis d'origine de la commande (`findOriginalShipment`). Introuvable ou
 //      plusieurs : PARCEL_NOT_FOUND, la réclamation est créée.
 //   2. Colis retourné → refus ; colis pas encore livré → refus. Rien n'est créé.
@@ -46,6 +48,11 @@ export const SHIPMENT_BLOCK_MESSAGES = {
 const MIN_PHONE_DIGITS = 9
 
 export type ShipmentBlockCode = keyof typeof SHIPMENT_BLOCK_MESSAGES
+
+/** Téléphone utilisable pour retrouver le client chez le transporteur (au moins 9 chiffres). */
+export function isUsableCustomerPhone(phone: string | null | undefined): boolean {
+  return (phone ?? '').replace(/\D/g, '').length >= MIN_PHONE_DIGITS
+}
 
 /** Colis rattaché à une réclamation, tel qu'il est enregistré (ClaimShipment). */
 export interface ClaimShipmentRecord {
@@ -175,8 +182,7 @@ export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Prom
     if (!DELIVERY_ADAPTERS[provider].capabilities.verifyShipment) continue
     const creds = await getActiveDeliveryCredentials(input.vendorId, provider)
     if (!creds.ok && creds.reason === 'not_connected') continue
-    if (DELIVERY_ADAPTERS[provider].requiresCustomerPhone
-        && (input.customerPhone ?? '').replace(/\D/g, '').length < MIN_PHONE_DIGITS) {
+    if (DELIVERY_ADAPTERS[provider].requiresCustomerPhone && !isUsableCustomerPhone(input.customerPhone)) {
       return block(input.vendorId, provider, 'CUSTOMER_PHONE_REQUIRED')
     }
     return verifyWith(provider, creds, input)

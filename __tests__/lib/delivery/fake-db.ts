@@ -122,6 +122,12 @@ export function createFakeDb() {
       },
     },
     deliveryParcel: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (t.parcels.some((p) => p.externalParcelId === data.externalParcelId)) throw uniqueError()
+        const row = { id: cuid('pc'), rawStateName: null, isReturn: false, lastEventAt: null, createdAt: new Date(), updatedAt: new Date(), ...data }
+        t.parcels.push(row)
+        return { ...row }
+      },
       createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
         for (const d of data) {
           if (t.parcels.some((p) => p.externalParcelId === d.externalParcelId)) throw uniqueError()

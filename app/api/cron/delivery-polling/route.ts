@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       polled:      summary.polled,
       newEvents:   summary.newEvents,
+      returnParcelsFound: summary.returnParcelsFound,
       errors:      summary.errors,
       transitions: summary.transitions.length,
     });

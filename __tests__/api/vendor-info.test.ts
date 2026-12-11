@@ -14,7 +14,9 @@ vi.mock('@/lib/prisma', () => ({
 }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn().mockResolvedValue(true) }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
-vi.mock('@/lib/services/return-form-builder', () => ({ buildReturnForm: () => ({ sections: [] }) }))
+const { mockBuildForm, mockPhoneRequired } = vi.hoisted(() => ({ mockBuildForm: vi.fn(), mockPhoneRequired: vi.fn() }))
+vi.mock('@/lib/services/return-form-builder', () => ({ buildReturnForm: mockBuildForm }))
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneRequired: mockPhoneRequired }))
 
 const DAY = 86_400_000
 
@@ -48,6 +50,8 @@ async function callGet() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockBuildForm.mockReturnValue({ sections: [] })
+  mockPhoneRequired.mockResolvedValue(false)
 })
 
 describe('GET /api/return/[token]/vendor-info — session déjà utilisée', () => {
@@ -84,5 +88,30 @@ describe('GET /api/return/[token]/vendor-info — session déjà utilisée', () 
     expect(body.valid).toBe(true)
     expect(body.alreadySubmitted).toBeUndefined()
     expect(body.form).toEqual({ sections: [] })
+  })
+})
+
+describe('GET /api/return/[token]/vendor-info — téléphone exigé par le transporteur', () => {
+  it('marchand connecté à Yalidine : formulaire construit avec le téléphone obligatoire', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockPhoneRequired.mockResolvedValue(true)
+    const res = await callGet()
+    expect(res.status).toBe(200)
+    expect(mockPhoneRequired).toHaveBeenCalledWith('v_1')
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: true })
+  })
+
+  it('aucun transporteur ne l’exige : téléphone facultatif', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    await callGet()
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: false })
+  })
+
+  it('règle illisible (base en panne) : formulaire servi quand même, téléphone facultatif', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockPhoneRequired.mockRejectedValue(new Error('db down'))
+    const res = await callGet()
+    expect(res.status).toBe(200)
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: false })
   })
 })
