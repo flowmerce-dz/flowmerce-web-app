@@ -3,7 +3,8 @@
 // Reproduit le contrat connu :
 //   en-têtes X-API-ID / X-API-TOKEN exigés ; identifiants inconnus → 401 ;
 //   GET  /v1/wilayas, /v1/communes?wilaya_id=   → { has_more, data, links }
-//   GET  /v1/parcels?order_id=                  → { has_more, data, links }
+//   GET  /v1/parcels?order_id=[&is_exchange=1]  → { has_more, data, links }
+//   GET  /v1/centers/:id                        → { has_more, data: [centre] }
 //   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] }
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
 //   POST /v1/parcels (tableau)                  → { [order_id]: { success, tracking, message } }
@@ -65,6 +66,9 @@ export function createFakeYalidine() {
     histories: {} as Record<string, { status: string; date_status: string; reason: string | null }[]>,
     wilayas:   [{ id: 16, name: 'Alger' }, { id: 31, name: 'Oran' }],
     communes:  [{ id: 3101, name: 'Oran', wilaya_id: 31 }, { id: 3102, name: 'Bir El Djir', wilaya_id: 31 }],
+    centers:   [{ center_id: 31001, name: 'Agence Oran Centre', address: '5 boulevard de la Soummam, Oran', commune_name: 'Oran', wilaya_name: 'Oran' }] as Record<string, unknown>[],
+    /** Colis annexe d'échange que Yalidine ajoute à la création, par order_id du colis principal. */
+    exchangeAnnex: {} as Record<string, FakeYalParcel>,
     created:   [] as unknown[],
     /** Réponse de création programmée, par order_id. */
     createResult: {} as Record<string, { success: boolean; tracking?: string; message?: string }>,
@@ -106,7 +110,12 @@ export function createFakeYalidine() {
     }
     if (method === 'GET' && path === 'parcels') {
       const order = url.searchParams.get('order_id')
-      return page(state.parcels.filter((p) => p.order_id === order))
+      const onlyExchange = url.searchParams.get('is_exchange') === '1'
+      return page(state.parcels.filter((p) => p.order_id === order && (!onlyExchange || p.is_exchange === true || p.is_exchange === 1)))
+    }
+    if (method === 'GET' && path.startsWith('centers/')) {
+      const c = state.centers.find((x) => String(x.center_id) === decodeURIComponent(path.slice(8)))
+      return c ? json(200, { has_more: false, data: [c] }) : json(404, { error: { message: 'Not found' } })
     }
     if (method === 'GET' && path.startsWith('parcels/')) {
       const p = state.parcels.find((x) => x.tracking === decodeURIComponent(path.slice(8)))
@@ -121,6 +130,12 @@ export function createFakeYalidine() {
         state.created.push(p)
         out[p.order_id] = state.createResult[p.order_id]
           ?? { success: true, order_id: p.order_id, tracking: `yal-NEW${state.created.length}`, import_id: 1, label: 'x', message: '' }
+        const result = out[p.order_id] as { success: boolean; tracking?: string }
+        if (result.success && result.tracking) {
+          state.parcels.push(yalParcel({ ...(p as Record<string, unknown>), tracking: result.tracking, order_id: p.order_id, last_status: 'En préparation' }))
+          const annex = state.exchangeAnnex[p.order_id]
+          if (annex) state.parcels.push(annex)
+        }
       }
       return json(200, out)
     }

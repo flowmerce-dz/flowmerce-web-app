@@ -368,7 +368,22 @@ export async function getParcelHistory(
   return page.items
 }
 
-// ── Référentiel : wilayas, communes ─────────────────────────────────────────
+/**
+ * GET /parcels?order_id=&is_exchange=1 : colis annexes d'échange de cette
+ * commande. Filtre NON documenté par Yalidine (au mieux) : l'appelant revérifie
+ * `is_exchange` sur chaque colis. Lève un `YalidineError`.
+ */
+export async function findExchangeParcels(
+  auth:    YalidineAuth,
+  orderId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<Page<YalidineParcel>> {
+  return yalidineList('parcels', auth, ParcelSchema, {
+    query: { order_id: orderId, is_exchange: '1' }, signal: options.signal, maxPages: 1,
+  })
+}
+
+// ── Référentiel : wilayas, communes, centres ────────────────────────────────
 // Création par noms, réponses par identifiants : ces listes font le lien.
 
 const PlaceSchema = z.object({ id: looseNumber, name: nullableString })
@@ -383,6 +398,34 @@ export async function listWilayas(auth: YalidineAuth): Promise<YalidinePlace[]> 
 /** GET /communes?wilaya_id=. Lève un `YalidineError`. */
 export async function listCommunes(auth: YalidineAuth, wilayaId: number): Promise<YalidinePlace[]> {
   return (await yalidineList('communes', auth, PlaceSchema, { query: { wilaya_id: String(wilayaId) } })).items
+}
+
+const CenterSchema = z.object({
+  center_id:    looseNumber,
+  name:         nullableString,
+  address:      nullableString,
+  commune_name: nullableString,
+  wilaya_name:  nullableString,
+})
+
+export type YalidineCenter = z.infer<typeof CenterSchema>
+
+// GET /centers/:id : l'objet, ou une liste `data` d'un seul élément (comme /parcels/:tracking).
+const SingleCenterSchema = z.unknown().transform((v, ctx): YalidineCenter => {
+  const candidate = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
+    ? (v as { data: unknown[] }).data[0]
+    : v
+  const parsed = CenterSchema.safeParse(candidate)
+  if (!parsed.success) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'center' })
+    return z.NEVER
+  }
+  return parsed.data
+})
+
+/** GET /centers/:id : point relais (stop desk). Lève un `YalidineError`. */
+export async function getCenter(auth: YalidineAuth, centerId: number): Promise<YalidineCenter> {
+  return yalidineRequest(`centers/${encodeURIComponent(String(centerId))}`, auth, SingleCenterSchema)
 }
 
 // ── Création ─────────────────────────────────────────────────────────────────

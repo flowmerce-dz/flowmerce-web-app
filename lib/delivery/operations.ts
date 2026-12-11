@@ -14,6 +14,11 @@
 // La traduction en requêtes du transporteur vit dans son adaptateur
 // (lib/delivery/<transporteur>/).
 //
+// Étapes manuelles (`adapter.manualSteps`) : opération que le transporteur ne
+// fait pas (ex. remboursement chez Yalidine). Aucun appel au transporteur :
+// elle est enregistrée « à faire » sous le même verrou, puis le marchand la
+// confirme (`confirmManualStep`), une seule fois.
+//
 // Idempotence : l'opération est enregistrée PENDING sous l'unicité
 // (réclamation, type) AVANT l'appel de création. Un second clic trouve la
 // ligne et n'appelle pas le transporteur. Un échec passe la ligne en FAILED et
@@ -26,6 +31,7 @@
 
 import type {
   DeliveryFeePayer,
+  DeliveryManualStep,
   DeliveryOperationRequestStatus,
   DeliveryOperationType,
   DeliveryProvider,
@@ -123,7 +129,7 @@ export function availableActions(
   if (!provider || !claim.shipment?.externalParcelId) return []
   const base = claim.aiDecision ? OPERATION_FOR_DECISION[claim.aiDecision] : undefined
   if (!base) return []
-  const capabilities = DELIVERY_ADAPTERS[provider].capabilities
+  const { capabilities, manualSteps } = DELIVERY_ADAPTERS[provider]
 
   const ops = claim.deliveryOperations
   const candidates: DeliveryOperationType[] = [base]
@@ -132,7 +138,7 @@ export function availableActions(
     if (pickup?.requestStatus === 'CREATED' && pickup.logisticStatus === 'COMPLETED') candidates.push('REPAIR_RESEND')
   }
   return candidates.filter((type) => {
-    if (!capabilities[OPERATION_CAPABILITY[type]]) return false
+    if (!capabilities[OPERATION_CAPABILITY[type]] && !manualSteps?.[type]) return false
     const op = ops.find((o) => o.type === type)
     return !op || isRetryable(op, now)
   })
@@ -175,6 +181,8 @@ type Ctx =
       claim:       LoadedClaim
       provider:    DeliveryProvider
       adapter:     DeliveryProviderAdapter<unknown>
+      /** Étape faite par le marchand : pas d'appel au transporteur, pas d'identifiants lus. */
+      manualStep:  DeliveryManualStep | null
       credentials: unknown
       parcelId:    string
     }
@@ -189,28 +197,29 @@ async function context(vendorId: string, claimId: string, type: DeliveryOperatio
   const active   = provider ? await isDeliveryIntegrationActive(vendorId, provider) : false
   if (!provider || !availableActions(claim, active).includes(type)) return { ok: false, error: NOT_ALLOWED }
 
-  const adapter = DELIVERY_ADAPTERS[provider]
-  const creds   = await getActiveDeliveryCredentials(vendorId, provider)
+  const adapter    = DELIVERY_ADAPTERS[provider]
+  const manualStep = adapter.manualSteps?.[type] ?? null
+  const base       = { ok: true as const, claim, provider, adapter, manualStep, parcelId: claim.shipment!.externalParcelId! }
+  if (manualStep) return { ...base, credentials: null }
+
+  const creds = await getActiveDeliveryCredentials(vendorId, provider)
   if (!creds.ok) {
     return {
       ok: false,
       error: creds.reason === 'unreadable' ? adapter.messages.credentialsUnreadable : NOT_ALLOWED,
     }
   }
-  return {
-    ok:          true,
-    claim,
-    provider,
-    adapter,
-    credentials: creds.credentials,
-    parcelId:    claim.shipment!.externalParcelId!,
-  }
+  return { ...base, credentials: creds.credentials }
 }
 
-/** Destinataire prérempli : nom de la réclamation (premier mot = prénom), téléphone. */
-function recipientPrefill(claim: LoadedClaim): OperationRecipient {
+/**
+ * Destinataire prérempli : nom de la réclamation (premier mot = prénom),
+ * téléphone ; adresse vide à saisir, ou absente si le transporteur la déduit.
+ */
+function recipientPrefill(claim: LoadedClaim, withAddress: boolean): OperationRecipient {
   const [firstName = '', ...rest] = (claim.customerName ?? '').trim().split(/\s+/)
-  return { firstName, lastName: rest.join(' '), phone: claim.customerPhone?.trim() ?? '', address: '' }
+  const recipient: OperationRecipient = { firstName, lastName: rest.join(' '), phone: claim.customerPhone?.trim() ?? '' }
+  return withAddress ? { ...recipient, address: '' } : recipient
 }
 
 export const RECIPIENT_MAX = { firstName: 100, lastName: 100, phone: 20, address: 255 } as const
@@ -224,7 +233,9 @@ function cleanRecipient(r: OperationRecipient | null | undefined): OperationReci
   if (!r) return null
   const out = {} as OperationRecipient
   for (const k of ['firstName', 'lastName', 'phone', 'address'] as const) {
-    const v = typeof r[k] === 'string' ? r[k].replace(/\s+/g, ' ').trim() : ''
+    if (k === 'address' && r.address === undefined) continue
+    const raw = r[k]
+    const v = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : ''
     if (v.length > RECIPIENT_MAX[k] || /[<>]/.test(v)) return 'invalid'
     out[k] = v
   }
@@ -263,6 +274,8 @@ export interface OperationDraft {
    * réclamation. Absent : le transporteur reprend celui du colis d'origine.
    */
   recipient?:           OperationRecipient
+  /** Étape faite par le marchand : rien n'est créé chez le transporteur. */
+  manualStep?:          DeliveryManualStep
 }
 
 export type PrepareResult = { ok: true; draft: OperationDraft } | { ok: false; error: string }
@@ -280,15 +293,17 @@ export async function prepareOperation(
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return ctx
 
-  let preview: OperationPreview
-  try {
-    preview = await ctx.adapter.previewOperation(ctx.credentials, type, {
-      externalParcelId:  ctx.parcelId,
-      matchedProductSku: ctx.claim.shipment?.matchedProductSku ?? null,
-    })
-  } catch (err) {
-    await onProviderError(vendorId, ctx.provider, err, 'delivery.operation_prepare_failed', { claimId, type })
-    return { ok: false, error: ctx.adapter.errorMessage(err, 'read') }
+  let preview: OperationPreview = { products: [], preselectedProductId: null, estimatedFees: null }
+  if (!ctx.manualStep) {
+    try {
+      preview = await ctx.adapter.previewOperation(ctx.credentials, type, {
+        externalParcelId:  ctx.parcelId,
+        matchedProductSku: ctx.claim.shipment?.matchedProductSku ?? null,
+      })
+    } catch (err) {
+      await onProviderError(vendorId, ctx.provider, err, 'delivery.operation_prepare_failed', { claimId, type })
+      return { ok: false, error: ctx.adapter.errorMessage(err, 'read') }
+    }
   }
   const reason = extractReturnReason(ctx.claim.mlInput, ctx.claim.description)
 
@@ -297,7 +312,8 @@ export async function prepareOperation(
     products:             preview.products,
     preselectedProductId: preview.preselectedProductId,
     defaultFeePayer:      defaultFeePayer(reason),
-    ...(preview.recipientRequired ? { recipient: recipientPrefill(ctx.claim) } : {}),
+    ...(preview.recipientRequired ? { recipient: recipientPrefill(ctx.claim, preview.recipientAddress !== false) } : {}),
+    ...(ctx.manualStep ? { manualStep: ctx.manualStep } : {}),
   }
   const fees = preview.estimatedFees
 
@@ -369,7 +385,8 @@ export interface CreateOperationInput {
 }
 
 export type CreateOperationResult =
-  | { ok: true; operationId: string }
+  /** `manual` : étape enregistrée « à faire », rien n'a été créé chez le transporteur. */
+  | { ok: true; operationId: string; manual?: true }
   /** `zr` : erreur du transporteur (code historique, conservé pour les appelants). */
   | { ok: false; error: string; code: 'not_allowed' | 'invalid' | 'busy' | 'zr' }
 
@@ -438,6 +455,8 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return { ok: false, code: 'not_allowed', error: ctx.error }
   const { adapter, provider } = ctx
+
+  if (ctx.manualStep) return createManualOperation(input, provider, ctx.manualStep, amount, now)
 
   // 1-2. Colis d'origine relu et demande construite, avant toute écriture.
   let request: unknown
@@ -521,4 +540,73 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   if (parcels.length === 0) log.warn('delivery.operation_untracked', { vendorId, claimId, type, operationId: slot.id })
   log.info('delivery.operation_created', { vendorId, claimId, type, operationId: slot.id })
   return { ok: true, operationId: slot.id }
+}
+
+/** Étape manuelle enregistrée « à faire », sous le même verrou (réclamation, type). */
+async function createManualOperation(
+  input:      CreateOperationInput,
+  provider:   DeliveryProvider,
+  manualStep: DeliveryManualStep,
+  amount:     number,
+  now:        Date,
+): Promise<CreateOperationResult> {
+  const { vendorId, claimId, type } = input
+  const slot = await acquireSlot(provider, claimId, type, { amount, feePayer: input.feePayer, createdById: input.userId }, now)
+  if (!slot) {
+    log.info('delivery.operation_busy', { vendorId, claimId, type })
+    return { ok: false, code: 'busy', error: 'Cette opération est déjà en cours de création ou déjà créée.' }
+  }
+  await prisma.deliveryOperation.update({
+    where: { id: slot.id },
+    data:  {
+      requestStatus: 'CREATED', logisticStatus: 'CREATED', manualStep,
+      manualConfirmedAt: null, manualConfirmedById: null, errorMessage: null,
+    },
+  })
+  log.info('delivery.manual_step_created', { vendorId, claimId, type, operationId: slot.id, manualStep })
+  return { ok: true, operationId: slot.id, manual: true }
+}
+
+// ── Confirmation d'une étape manuelle ────────────────────────────────────────
+
+export type ConfirmManualResult =
+  | { ok: true; operationId: string; type: DeliveryOperationType }
+  | { ok: false; error: string; code: 'not_allowed' | 'already' }
+
+/**
+ * Le marchand confirme avoir fait l'étape (« Remboursement effectué »,
+ * « Produit reçu ») : date et utilisateur enregistrés, opération terminée.
+ * Une seule fois : la mise à jour est conditionnée à l'absence de confirmation.
+ * Ne dépend pas de l'intégration (rien n'est demandé au transporteur).
+ */
+export async function confirmManualStep(input: {
+  vendorId:    string
+  userId:      string | null
+  claimId:     string
+  operationId: string
+}): Promise<ConfirmManualResult> {
+  const { vendorId, claimId, operationId } = input
+  const claim = await loadClaim(vendorId, claimId)
+  if (!claim) return { ok: false, code: 'not_allowed', error: 'Réclamation introuvable.' }
+
+  const op = await prisma.deliveryOperation.findUnique({
+    where:  { id: operationId },
+    select: { id: true, claimId: true, type: true, requestStatus: true, manualStep: true, manualConfirmedAt: true },
+  })
+  // Isolation : l'opération doit appartenir à CETTE réclamation, donc à ce marchand.
+  if (!op || op.claimId !== claim.id || !op.manualStep || op.requestStatus !== 'CREATED') {
+    return { ok: false, code: 'not_allowed', error: NOT_ALLOWED }
+  }
+  const already = { ok: false as const, code: 'already' as const, error: 'Cette étape est déjà confirmée.' }
+  if (op.manualConfirmedAt) return already
+
+  const now = new Date()
+  const { count } = await prisma.deliveryOperation.updateMany({
+    where: { id: op.id, requestStatus: 'CREATED', manualStep: op.manualStep, manualConfirmedAt: null },
+    data:  { manualConfirmedAt: now, manualConfirmedById: input.userId, logisticStatus: 'COMPLETED', completedAt: now },
+  })
+  if (count !== 1) return already
+
+  log.info('delivery.manual_step_confirmed', { vendorId, claimId, type: op.type, operationId: op.id, manualStep: op.manualStep })
+  return { ok: true, operationId: op.id, type: op.type }
 }

@@ -83,6 +83,7 @@ export function createFakeDb() {
         const now = new Date()
         const row: Row = {
           id: cuid('op'), logisticStatus: null, deliveryPrice: null, returnPrice: null, errorMessage: null,
+          manualStep: null, manualConfirmedAt: null, manualConfirmedById: null,
           completedAt: null, createdAt: now, updatedAt: now, ...data,
         }
         t.operations.push(row)

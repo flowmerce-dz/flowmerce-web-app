@@ -11,8 +11,10 @@
 // Chaque envoi laisse une ligne `LOGISTICS` dans le journal des notifications.
 // Au mieux : rien ici ne lève, et aucune donnée client n'est journalisée.
 
-import type { DeliveryOperationType } from '@prisma/client'
+import type { DeliveryOperationType, DeliveryProvider } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
+import { DELIVERY_PROVIDERS } from '@/lib/delivery/providers'
 import { log } from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
@@ -21,7 +23,7 @@ import { customerLogisticsMessage, vendorLogisticsFailedMessage } from '@/lib/te
 import { appUrl, telegramNotifyCustomerLogistics, telegramNotifyVendorLogistics } from '@/lib/telegram/notify'
 
 const OPERATION_SELECT = {
-  id: true, type: true, amount: true,
+  id: true, type: true, amount: true, provider: true, manualStep: true,
   parcels: { select: { role: true, trackingNumber: true } },
   claim: {
     select: {
@@ -35,6 +37,24 @@ async function loadOperation(operationId: string) {
   return prisma.deliveryOperation.findUnique({ where: { id: operationId }, select: OPERATION_SELECT })
 }
 type LoadedOperation = NonNullable<Awaited<ReturnType<typeof loadOperation>>>
+
+/** Contexte des textes : transporteur, point relais, étape faite par le marchand. */
+export interface LogisticsTextContext {
+  /** Nom du transporteur ; ZR Express par défaut. */
+  carrier?:  string
+  /** Colis créé en point relais : le client va le retirer. */
+  stopdesk?: boolean
+  /** Étape faite par le marchand lui-même (aucun colis). */
+  manual?:   boolean
+}
+
+function textContext(op: { provider: DeliveryProvider; manualStep: unknown }): Required<LogisticsTextContext> {
+  return {
+    carrier:  DELIVERY_PROVIDERS[op.provider].label,
+    stopdesk: !!DELIVERY_ADAPTERS[op.provider].stopdeskOnly,
+    manual:   op.manualStep != null,
+  }
+}
 
 /** N° de suivi utile au client : le colis qui part vers lui, sinon le colis retour. */
 function customerTracking(op: LoadedOperation): string | null {
@@ -50,15 +70,38 @@ export function customerLogisticsText(
   type:   DeliveryOperationType,
   event:  'created' | 'completed',
   amount: number,
+  ctx:    LogisticsTextContext = {},
 ): { subject: string; lines: string[] } {
-  const due = amount > 0 ? fmtDa(amount) : null
+  const due     = amount > 0 ? fmtDa(amount) : null
+  const carrier = escapeHtml(ctx.carrier ?? 'ZR Express')
+  if (event === 'created' && ctx.stopdesk && (type === 'EXCHANGE' || type === 'REPAIR_RESEND')) {
+    return type === 'EXCHANGE'
+      ? {
+          subject: 'Votre échange est en route',
+          lines:   [
+            `Votre nouveau produit va être envoyé par ${carrier} au point relais où vous aviez retiré votre commande.`,
+            '<strong>Apportez l’ancien produit lors du retrait : il sera repris au comptoir.</strong>',
+            ...(due ? [`Montant à régler au retrait : <strong>${due}</strong>.`] : []),
+          ],
+        }
+      : {
+          subject: 'Votre produit réparé est en route',
+          lines:   [
+            `Votre produit réparé a été remis à ${carrier} et sera disponible au point relais où vous aviez retiré votre commande.`,
+            ...(due ? [`Montant à régler au retrait : <strong>${due}</strong>.`] : []),
+          ],
+        }
+  }
+  if (event === 'completed' && ctx.manual && type === 'REFUND') {
+    return { subject: 'Votre remboursement est terminé', lines: ['La boutique a effectué votre remboursement.'] }
+  }
   if (event === 'created') {
     switch (type) {
       case 'EXCHANGE':
         return {
           subject: 'Votre échange est en route',
           lines:   [
-            'Un livreur ZR Express va vous apporter le nouveau produit.',
+            `Un livreur ${carrier} va vous apporter le nouveau produit.`,
             '<strong>Remettez l’ancien produit au livreur.</strong>',
             ...(due ? [`Montant à régler à la livraison : <strong>${due}</strong>.`] : []),
           ],
@@ -67,7 +110,7 @@ export function customerLogisticsText(
         return {
           subject: 'Votre remboursement est organisé',
           lines:   [
-            'Un livreur ZR Express va passer récupérer le produit.',
+            `Un livreur ${carrier} va passer récupérer le produit.`,
             due
               ? `<strong>Remettez-lui le produit : le livreur vous rendra ${due}.</strong>`
               : '<strong>Remettez-lui le produit.</strong>',
@@ -77,7 +120,7 @@ export function customerLogisticsText(
         return {
           subject: 'Récupération de votre produit pour réparation',
           lines:   [
-            'Un livreur ZR Express va passer récupérer le produit pour réparation.',
+            `Un livreur ${carrier} va passer récupérer le produit pour réparation.`,
             '<strong>Remettez-lui le produit.</strong>',
           ],
         }
@@ -85,7 +128,7 @@ export function customerLogisticsText(
         return {
           subject: 'Votre produit réparé est en route',
           lines:   [
-            'Votre produit réparé a été remis à ZR Express et va vous être livré.',
+            `Votre produit réparé a été remis à ${carrier} et va vous être livré.`,
             ...(due ? [`Montant à régler à la livraison : <strong>${due}</strong>.`] : []),
           ],
         }
@@ -106,9 +149,10 @@ function emailHtml(p: {
   lines:          string[]
   trackingNumber: string | null
   shop:           string
+  carrier:        string
 }): string {
   const tracking = p.trackingNumber
-    ? `<p style="margin:16px 0 0;font-size:14px;color:#0f172a;">N° de suivi ZR Express : <strong style="font-family:monospace;">${escapeHtml(p.trackingNumber)}</strong></p>`
+    ? `<p style="margin:16px 0 0;font-size:14px;color:#0f172a;">N° de suivi ${escapeHtml(p.carrier)} : <strong style="font-family:monospace;">${escapeHtml(p.trackingNumber)}</strong></p>`
     : ''
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeHtml(p.title)}</title></head>
@@ -128,7 +172,8 @@ function emailHtml(p: {
 }
 
 async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed'): Promise<void> {
-  const { subject, lines } = customerLogisticsText(op.type, event, op.amount)
+  const ctx = textContext(op)
+  const { subject, lines } = customerLogisticsText(op.type, event, op.amount, ctx)
   const fullSubject = `${subject} — Commande #${op.claim.orderId}`
   try {
     await sendEmail({
@@ -142,6 +187,7 @@ async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed'
         lines,
         trackingNumber: event === 'created' ? customerTracking(op) : null,
         shop:           op.claim.vendor.companyName,
+        carrier:        ctx.carrier,
       }),
     })
     await logNotification({ claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'CUSTOMER', ok: true })
@@ -167,6 +213,8 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
         event,
         trackingNumber: event === 'created' ? customerTracking(op) : null,
         amount:         op.amount,
+        stopdesk:       textContext(op).stopdesk,
+        manual:         textContext(op).manual,
       })),
     ])
   } catch (err) {
@@ -193,6 +241,7 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
     const tracking = op.parcels.find((p) => p.role === 'NEW')?.trackingNumber ?? null
     const url      = appUrl(`/dashboard/claims/${op.claim.id}`)
     const subject  = `Échec de livraison — Commande #${op.claim.orderId}`
+    const carrier  = DELIVERY_PROVIDERS[op.provider].label
 
     const email = async () => {
       const to = op.claim.vendor.user.email
@@ -207,11 +256,12 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
             customerName:   op.claim.vendor.companyName,
             orderId:        op.claim.orderId,
             lines:          [
-              'Le colis envoyé par ZR Express pour cette réclamation est passé en retour : il n’a pas été livré au client.',
+              `Le colis envoyé par ${escapeHtml(carrier)} pour cette réclamation est passé en retour : il n’a pas été livré au client.`,
               `<a href="${escapeHtml(url)}" style="color:#2563eb;">Ouvrir la réclamation</a>`,
             ],
             trackingNumber: tracking,
             shop:           'Flowmerce',
+            carrier,
           }),
         })
         await logNotification({ claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'VENDOR', ok: true })
@@ -223,7 +273,7 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
     await Promise.allSettled([
       email(),
       telegramNotifyVendorLogistics(op.claim.vendorId, op.claim.id, vendorLogisticsFailedMessage({
-        orderId: op.claim.orderId, type: op.type, trackingNumber: tracking, url,
+        orderId: op.claim.orderId, type: op.type, trackingNumber: tracking, url, carrier,
       })),
     ])
   } catch (err) {

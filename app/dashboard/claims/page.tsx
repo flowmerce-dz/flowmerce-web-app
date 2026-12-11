@@ -11,7 +11,7 @@ import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
 import { ShipmentBadges }                         from '@/components/claims/ShipmentBadges'
-import { LogisticsBadge }                         from '@/components/claims/ZrLogistics'
+import { LogisticsBadge }                         from '@/components/claims/ClaimLogistics'
 import { claimLogistics }                         from '@/lib/delivery/logistic-status'
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
@@ -123,7 +123,7 @@ export default async function ClaimsPage({
       take: PAGE_SIZE,
       include: {
         shipment:           { select: { verificationStatus: true, flags: true } },
-        deliveryOperations: { select: { type: true, requestStatus: true, logisticStatus: true } },
+        deliveryOperations: { select: { type: true, requestStatus: true, logisticStatus: true, manualStep: true } },
       },
     }),
     prisma.claim.findMany({ where: scopeWhere, select: { id: true, status: true, type: true, aiDecision: true, fraudScore: true, apiKeyId: true } }),

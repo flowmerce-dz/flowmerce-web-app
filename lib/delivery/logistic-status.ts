@@ -7,6 +7,9 @@
 //
 // Règles (une seule source) :
 //   · Échange terminé       : nouveau colis livré ET colis retour revenu chez le marchand.
+//                             Transporteur dont le colis retour peut rester inconnu
+//                             (`exchangeReturnOptional`) et aucun colis retour :
+//                             nouveau colis livré.
 //   · Remboursement terminé : colis retour revenu chez le marchand.
 //   · Réparation            : étape 1 (REPAIR_PICKUP) terminée quand le produit
 //                             est revenu chez le marchand ; réparation terminée
@@ -15,8 +18,11 @@
 //                             sur le nouveau colis (échange) ou sur le colis de
 //                             renvoi (réparation).
 //   · État inconnu          : compte comme « en cours », ne casse rien.
+//   · Étape manuelle        : « à faire » (CREATED) jusqu'à la confirmation du
+//                             marchand, puis terminée. Aucun colis.
 
 import type {
+  DeliveryManualStep,
   DeliveryOperationRequestStatus,
   DeliveryOperationType,
   DeliveryParcelRole,
@@ -59,10 +65,12 @@ export function computeLogisticStatus(
   const failed    = (p: (typeof withPhase)[number]) => p.isReturn || p.phase === 'FAILED'
 
   switch (type) {
-    case 'EXCHANGE':
+    case 'EXCHANGE': {
       if (outbound.some(failed)) return 'FAILED'
-      if (delivered(outbound) && backHome(inbound)) return 'COMPLETED'
+      const returnTracked = inbound.length > 0 || !DELIVERY_ADAPTERS[provider].exchangeReturnOptional
+      if (delivered(outbound) && (returnTracked ? backHome(inbound) : true)) return 'COMPLETED'
       break
+    }
     case 'REFUND':
     case 'REPAIR_PICKUP':
       if (backHome(inbound)) return 'COMPLETED'
@@ -74,6 +82,11 @@ export function computeLogisticStatus(
   }
 
   return withPhase.every((p) => p.phase === 'CREATED') ? 'CREATED' : 'IN_PROGRESS'
+}
+
+/** Statut d'une étape manuelle : à faire, ou terminée une fois confirmée par le marchand. */
+export function manualLogisticStatus(confirmedAt: Date | string | null): LogisticStatus {
+  return confirmedAt ? 'COMPLETED' : 'CREATED'
 }
 
 // ── Statut d'une réclamation ─────────────────────────────────────────────────
@@ -99,6 +112,14 @@ export interface OperationSummary {
   type:           DeliveryOperationType
   requestStatus:  DeliveryOperationRequestStatus
   logisticStatus: string | null
+  /** Étape faite par le marchand ; absente ou null : suivie chez le transporteur. */
+  manualStep?:    DeliveryManualStep | null
+}
+
+/** Étape manuelle pas encore confirmée : ce que le marchand doit faire. */
+export const MANUAL_STEP_TODO_LABELS: Record<DeliveryManualStep, string> = {
+  REFUND_PAID:      'Remboursement à effectuer',
+  PRODUCT_RECEIVED: 'Produit à recevoir',
 }
 
 const COMPLETED_LABEL: Record<DeliveryOperationType, string> = {
@@ -121,6 +142,9 @@ export function claimLogistics(operations: readonly OperationSummary[]): ClaimLo
   if (op.requestStatus === 'FAILED')  return { key: 'REQUEST_FAILED',  label: 'Création échouée',  tone: 'danger',  type }
 
   const status = isLogisticStatus(op.logisticStatus) ? op.logisticStatus : 'CREATED'
+  if (op.manualStep && status !== 'COMPLETED') {
+    return { key: 'CREATED', label: MANUAL_STEP_TODO_LABELS[op.manualStep], tone: 'warning', type }
+  }
   switch (status) {
     case 'CREATED':     return { key: 'CREATED',     label: 'Opération créée', tone: 'info', type }
     case 'IN_PROGRESS': return { key: 'IN_PROGRESS', label: 'En cours',        tone: 'info', type }

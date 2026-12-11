@@ -265,6 +265,27 @@ const LOGISTICS_COMPLETED_TEXT: Record<Exclude<LogisticsOperationType, 'REPAIR_P
   REPAIR_RESEND: { ar: '✅ تم تسليم منتجكم المُصلَح. انتهى الإصلاح.', en: '✅ Your repaired product has been delivered. The repair is complete.', fr: '✅ Votre produit réparé vous a été livré. La réparation est terminée.' },
 }
 
+// Colis créé en point relais (stop desk) : le client va le retirer, aucun livreur ne passe.
+const LOGISTICS_CREATED_STOPDESK_TEXT: Record<'EXCHANGE' | 'REPAIR_RESEND', (amount: string | null) => Label> = {
+  EXCHANGE: (amount) => ({
+    ar: `🔄 سيُرسَل منتجكم الجديد إلى نقطة الاستلام التي استلمتم فيها طلبيتكم. أحضروا المنتج القديم عند الاستلام.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `🔄 Your new product will be sent to the pickup point where you collected your order. Bring the old product when you pick it up.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
+    fr: `🔄 Votre nouveau produit va être envoyé au point relais où vous aviez retiré votre commande. Apportez l’ancien produit lors du retrait.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+  }),
+  REPAIR_RESEND: (amount) => ({
+    ar: `📦 سيُرسَل منتجكم المُصلَح إلى نقطة الاستلام التي استلمتم فيها طلبيتكم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `📦 Your repaired product will be sent to the pickup point where you collected your order.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
+    fr: `📦 Votre produit réparé va être envoyé au point relais où vous aviez retiré votre commande.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+  }),
+}
+
+// Remboursement fait par le marchand lui-même (étape manuelle).
+const LOGISTICS_REFUND_PAID_TEXT: Label = {
+  ar: '✅ قام المتجر بإرجاع المبلغ لكم.',
+  en: '✅ The shop has refunded you.',
+  fr: '✅ La boutique a effectué votre remboursement.',
+}
+
 const TRACKING_WORD: Label = { ar: 'رقم التتبع', en: 'Tracking number', fr: 'N° de suivi' }
 
 /** Client : opération créée chez le transporteur, ou terminée. */
@@ -276,6 +297,10 @@ export function customerLogisticsMessage(c: {
   event:          'created' | 'completed'
   trackingNumber: string | null
   amount:         number
+  /** Colis créé en point relais (le client va le retirer). */
+  stopdesk?:      boolean
+  /** Étape faite par le marchand lui-même (ex. remboursement en main propre). */
+  manual?:        boolean
 }): BuiltMessage {
   const order  = `<b>${esc(c.orderId)}</b>`
   const amount = c.amount > 0 ? fmtDa(c.amount) : null
@@ -284,10 +309,15 @@ export function customerLogisticsMessage(c: {
     en: `About your return request for order ${order}:`,
     fr: `Au sujet de votre demande de retour pour la commande ${order} :`,
   }
-  const body = (lang: Lang) =>
-    c.event === 'created'
-      ? LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
-      : c.type === 'REPAIR_PICKUP' ? null : LOGISTICS_COMPLETED_TEXT[c.type][lang]
+  const body = (lang: Lang) => {
+    if (c.event === 'created') {
+      return c.stopdesk && (c.type === 'EXCHANGE' || c.type === 'REPAIR_RESEND')
+        ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount)[lang]
+        : LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
+    }
+    if (c.type === 'REPAIR_PICKUP') return null
+    return c.manual && c.type === 'REFUND' ? LOGISTICS_REFUND_PAID_TEXT[lang] : LOGISTICS_COMPLETED_TEXT[c.type][lang]
+  }
   const tracking = c.trackingNumber ? `<code>${esc(c.trackingNumber)}</code>` : null
 
   const text = blocks((lang) => [
@@ -305,6 +335,8 @@ export function vendorLogisticsFailedMessage(c: {
   type:           LogisticsOperationType
   trackingNumber: string | null
   url:            string
+  /** Nom du transporteur ; ZR Express par défaut. */
+  carrier?:       string
 }): BuiltMessage {
   const what: Record<LogisticsOperationType, string> = {
     EXCHANGE:      'l’échange',
@@ -314,7 +346,7 @@ export function vendorLogisticsFailedMessage(c: {
   }
   const text = [
     `⚠️ <b>Échec de livraison</b>`,
-    `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''} est passé en retour chez ZR Express.`,
+    `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''} est passé en retour chez ${esc(c.carrier ?? 'ZR Express')}.`,
   ].join('\n')
   return { text, buttons: [{ text: 'Ouvrir la réclamation', url: c.url }] }
 }

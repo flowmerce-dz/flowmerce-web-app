@@ -3,9 +3,11 @@
 // Yalidine dans le contrat commun des transporteurs (lib/delivery/types.ts).
 // Tout ce qui est propre à Yalidine vit dans ce dossier. Serveur uniquement.
 //
-// Capacités : vérification d'un colis, échange, renvoi, suivi par
-// interrogation. Ni remboursement, ni récupération seule. Pas de webhook
-// déclarable par l'API (Yalidine ne les crée que depuis son portail).
+// Capacités : vérification d'un colis, échange et renvoi (point relais
+// uniquement), suivi par interrogation. Pas de webhook déclarable par l'API
+// (Yalidine ne les crée que depuis son portail).
+// Sans API Yalidine, donc étapes manuelles du marchand : le remboursement
+// (« Remboursement effectué ») et la réparation, étape 1 (« Produit reçu »).
 
 import { z } from 'zod'
 import { maskSecret, type DeliveryProviderAdapter } from '@/lib/delivery/types'
@@ -49,6 +51,13 @@ export const yalidineAdapter: DeliveryProviderAdapter<YalidineCredentials, Yalid
   credentialsSchema: YalidineCredentialsSchema,
   // Téléphone masqué sur le colis : celui de la réclamation est le seul connu.
   requiresCustomerPhone: true,
+
+  manualSteps: {
+    REFUND:        'REFUND_PAID',
+    REPAIR_PICKUP: 'PRODUCT_RECEIVED',
+  },
+  stopdeskOnly:           true,
+  exchangeReturnOptional: true,
 
   async verify(credentials) {
     const res = await verifyYalidineCredentials(auth(credentials))

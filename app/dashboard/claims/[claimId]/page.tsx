@@ -18,7 +18,7 @@ import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
-import { ZrLogistics }        from '@/components/claims/ZrLogistics'
+import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
@@ -285,7 +285,7 @@ export default async function ClaimDetailPage({
         {/* ═════ Colonne principale ═════ */}
         <div className="min-w-0 space-y-6 lg:col-span-2">
 
-          {logistics.visible && <ZrLogistics claimId={claim.id} view={logistics} />}
+          {logistics.visible && <ClaimLogistics claimId={claim.id} view={logistics} />}
 
           {/* ── Description ── */}
           <Card>

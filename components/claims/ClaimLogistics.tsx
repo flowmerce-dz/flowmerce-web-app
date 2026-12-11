@@ -1,28 +1,35 @@
 "use client";
 
-// components/claims/ZrLogistics.tsx — Flowmerce
+// components/claims/ClaimLogistics.tsx — Flowmerce
 //
-// Section « Logistique ZR » du détail d'une réclamation : boutons d'action,
-// fenêtre de confirmation (avant tout appel de création chez ZR), puis
-// opérations créées — n° de suivi, statut logistique, historique des états.
+// Section « Logistique » du détail d'une réclamation, quel que soit le
+// transporteur du colis d'origine : boutons d'action (seulement les opérations
+// que ce transporteur permet, d'après ses `capabilities`), fenêtre de
+// confirmation (avant tout appel de création), puis opérations créées — n° de
+// suivi, statut logistique, historique des états.
+//
+// Étapes manuelles (ce que le transporteur ne fait pas, ex. remboursement chez
+// Yalidine) : enregistrées « à faire », puis confirmées par le marchand avec
+// le bouton de l'étape (« Remboursement effectué », « Produit reçu »).
 //
 // Le serveur revérifie tout (lib/delivery/operations.ts) : cette interface ne
-// fait que proposer. Le bouton de confirmation est verrouillé pendant l'envoi,
-// et le serveur garantit de toute façon une seule création par type.
+// fait que proposer. Les boutons sont verrouillés pendant l'envoi, et le
+// serveur garantit de toute façon une seule création et une seule confirmation.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2, Search, Truck, X } from "lucide-react";
-import type { DeliveryOperationType } from "@prisma/client";
+import { AlertTriangle, CheckCircle2, Loader2, Search, Truck, X } from "lucide-react";
+import type { DeliveryManualStep, DeliveryOperationType } from "@prisma/client";
 import { BTN_GHOST, BTN_PRIMARY, Card, CardTitle, FIELD } from "@/components/dashboard/ui";
 import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
 import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics-view";
 import type { OperationDraft, OperationRecipient } from "@/lib/delivery/operations";
 import type { CatalogProduct } from "@/lib/delivery/types";
 import {
+  confirmManualStepAction,
   createLogisticsAction,
   prepareLogisticsAction,
-  searchZrCatalogAction,
+  searchCatalogAction,
 } from "@/app/dashboard/claims/[claimId]/logistics-actions";
 
 const ACTION_LABELS: Record<DeliveryOperationType, string> = {
@@ -32,6 +39,28 @@ const ACTION_LABELS: Record<DeliveryOperationType, string> = {
   REPAIR_RESEND: "Renvoyer au client",
 };
 
+/** Opération faite par le marchand (aucun colis créé chez le transporteur). */
+const MANUAL_ACTION_LABELS: Partial<Record<DeliveryOperationType, string>> = {
+  REFUND:        "Rembourser le client",
+  REPAIR_PICKUP: "Démarrer la réparation",
+};
+
+/** Bouton de confirmation d'une étape manuelle. */
+const MANUAL_CONFIRM_LABELS: Record<DeliveryManualStep, string> = {
+  REFUND_PAID:      "Remboursement effectué",
+  PRODUCT_RECEIVED: "Produit reçu",
+};
+
+const MANUAL_TODO: Record<DeliveryManualStep, string> = {
+  REFUND_PAID:      "À faire : remboursez le client vous-même, puis confirmez ici.",
+  PRODUCT_RECEIVED: "À faire : le client vous envoie le produit. Confirmez sa réception ici pour pouvoir le renvoyer réparé.",
+};
+
+const MANUAL_DONE: Record<DeliveryManualStep, string> = {
+  REFUND_PAID:      "Remboursement effectué",
+  PRODUCT_RECEIVED: "Produit reçu",
+};
+
 const AMOUNT_LABELS: Record<DeliveryOperationType, string> = {
   EXCHANGE:      "Montant encaissé auprès du client à la livraison",
   REFUND:        "Montant rendu au client par le livreur",
@@ -39,11 +68,13 @@ const AMOUNT_LABELS: Record<DeliveryOperationType, string> = {
   REPAIR_RESEND: "Montant encaissé auprès du client à la livraison",
 };
 
-const AMOUNT_HINTS: Record<DeliveryOperationType, string> = {
-  EXCHANGE:      "Ajoutez une éventuelle différence de prix.",
-  REFUND:        "Déduit de votre solde ZR. Si le client paie les frais, vous pouvez les retrancher.",
-  REPAIR_PICKUP: "Récupération seule : aucun montant.",
-  REPAIR_RESEND: "Par exemple, les frais de renvoi si le client les paie.",
+const amountHint = (type: DeliveryOperationType, provider: string): string => {
+  switch (type) {
+    case "EXCHANGE":      return "Ajoutez une éventuelle différence de prix.";
+    case "REFUND":        return `Déduit de votre solde ${provider}. Si le client paie les frais, vous pouvez les retrancher.`;
+    case "REPAIR_PICKUP": return "Récupération seule : aucun montant.";
+    case "REPAIR_RESEND": return "Par exemple, les frais de renvoi si le client les paie.";
+  }
 };
 
 const TONE: Record<ClaimLogistics["tone"], string> = {
@@ -74,14 +105,18 @@ export function LogisticsBadge({ status }: { status: ClaimLogistics }) {
   );
 }
 
-export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLogisticsView }) {
+const actionLabel = (type: DeliveryOperationType, manual: boolean) =>
+  (manual ? MANUAL_ACTION_LABELS[type] : undefined) ?? ACTION_LABELS[type];
+
+export function ClaimLogistics({ claimId, view }: { claimId: string; view: ClaimLogisticsView }) {
   const [dialog, setDialog] = useState<DeliveryOperationType | null>(null);
+  const provider = view.providerName ?? "le transporteur";
 
   return (
     <Card>
       <CardTitle>
         <Truck size={14} className="mr-2 inline-block -translate-y-px text-faint" aria-hidden />
-        Logistique ZR
+        Logistique{view.providerName ? ` ${view.providerName}` : ""}
         {view.status && <span className="ml-2 align-middle"><LogisticsBadge status={view.status} /></span>}
       </CardTitle>
 
@@ -89,7 +124,7 @@ export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLog
         <div className="mb-4 flex flex-wrap gap-2">
           {view.actions.map((type) => (
             <button key={type} type="button" className={BTN_PRIMARY} onClick={() => setDialog(type)}>
-              {ACTION_LABELS[type]}
+              {actionLabel(type, view.manualActions.includes(type))}
             </button>
           ))}
         </div>
@@ -97,11 +132,11 @@ export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLog
 
       {view.operations.length === 0 ? (
         <p className="text-[13px] text-body">
-          Aucune opération créée chez ZR Express pour cette réclamation.
+          Aucune opération pour cette réclamation.
         </p>
       ) : (
         <ul className="m-0 list-none space-y-4 p-0">
-          {view.operations.map((op) => <OperationItem key={op.id} op={op} />)}
+          {view.operations.map((op) => <OperationItem key={op.id} claimId={claimId} op={op} provider={provider} />)}
         </ul>
       )}
 
@@ -110,6 +145,8 @@ export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLog
           claimId={claimId}
           type={dialog}
           catalogSearch={view.catalogSearch}
+          provider={provider}
+          stopdesk={view.stopdeskOnly}
           onClose={() => setDialog(null)}
         />
       )}
@@ -117,12 +154,58 @@ export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLog
   );
 }
 
-function OperationItem({ op }: { op: OperationView }) {
+/** Bouton d'une étape manuelle, avec une confirmation en deux temps. */
+function ManualConfirm({ claimId, op }: { claimId: string; op: OperationView & { manualStep: DeliveryManualStep } }) {
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+
+  const confirm = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    setError(null);
+    const res = await confirmManualStepAction(claimId, op.id)
+      .catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
+    setSending(false);
+    inFlight.current = false;
+    if (!res.ok) setError(res.error);
+    else setAsking(false);
+    router.refresh();
+  };
+
+  return (
+    <div className="mt-3">
+      {asking ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] text-ink">Confirmer « {MANUAL_CONFIRM_LABELS[op.manualStep]} » ? Ce n’est pas annulable.</span>
+          <button type="button" className={BTN_PRIMARY} onClick={confirm} disabled={sending}>
+            {sending && <Loader2 size={14} className="animate-spin" aria-hidden />}
+            Oui, confirmer
+          </button>
+          <button type="button" className={BTN_GHOST} onClick={() => setAsking(false)} disabled={sending}>Annuler</button>
+        </div>
+      ) : (
+        <button type="button" className={BTN_PRIMARY} onClick={() => setAsking(true)}>
+          <CheckCircle2 size={14} aria-hidden />
+          {MANUAL_CONFIRM_LABELS[op.manualStep]}
+        </button>
+      )}
+      {error && <p role="alert" className="mt-2 text-[12px] text-error">{error}</p>}
+    </div>
+  );
+}
+
+function OperationItem({ claimId, op, provider }: { claimId: string; op: OperationView; provider: string }) {
+  const manual = op.manualStep;
   const status =
     op.requestStatus === "PENDING" ? { label: op.stalePending ? "Création non confirmée" : "Création en cours", cls: TONE.neutral }
     : op.requestStatus === "FAILED" ? { label: "Création échouée", cls: TONE.danger }
+    : manual ? (op.manualConfirmedAt ? { label: MANUAL_DONE[manual], cls: TONE.success } : { label: "À faire par vous", cls: TONE.warning })
     : LOGISTIC_LABEL[op.logisticStatus ?? "CREATED"];
-  const stepDone = op.type === "REPAIR_PICKUP" && op.logisticStatus === "COMPLETED";
+  const stepDone = !manual && op.type === "REPAIR_PICKUP" && op.logisticStatus === "COMPLETED";
 
   return (
     <li className="rounded-control border border-line px-4 py-3">
@@ -141,21 +224,35 @@ function OperationItem({ op }: { op: OperationView }) {
       )}
       {op.stalePending && (
         <p className="mt-2 text-[12px] text-warning">
-          La création n’a pas été confirmée. Vérifiez dans votre espace ZR avant de réessayer.
+          La création n’a pas été confirmée. Vérifiez dans votre espace {provider} avant de réessayer.
         </p>
       )}
+      {manual && op.requestStatus === "CREATED" && !op.manualConfirmedAt && (
+        <p className="mt-2 text-[12px] text-body">{MANUAL_TODO[manual]}</p>
+      )}
+      {manual && op.canConfirm && <ManualConfirm claimId={claimId} op={{ ...op, manualStep: manual }} />}
 
       <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
         <dt className="text-body">{op.type === "REFUND" ? "Rendu au client" : "Encaissé"}</dt>
         <dd className="m-0 tabular-nums text-ink">{fmtDa(op.amount)}</dd>
-        <dt className="text-body">Frais</dt>
-        <dd className="m-0 text-ink">
-          {op.feePayer === "VENDOR" ? "À votre charge" : "À la charge du client"}
-          {op.deliveryPrice != null && ` · livraison ${fmtDa(op.deliveryPrice)}`}
-          {op.returnPrice != null && ` · retour ${fmtDa(op.returnPrice)}`}
-        </dd>
+        {!manual && (
+          <>
+            <dt className="text-body">Frais</dt>
+            <dd className="m-0 text-ink">
+              {op.feePayer === "VENDOR" ? "À votre charge" : "À la charge du client"}
+              {op.deliveryPrice != null && ` · livraison ${fmtDa(op.deliveryPrice)}`}
+              {op.returnPrice != null && ` · retour ${fmtDa(op.returnPrice)}`}
+            </dd>
+          </>
+        )}
         <dt className="text-body">Créée le</dt>
         <dd className="m-0 text-ink">{fmtDateTime(op.createdAt)}</dd>
+        {op.manualConfirmedAt && (
+          <>
+            <dt className="text-body">Confirmée le</dt>
+            <dd className="m-0 text-ink">{fmtDateTime(op.manualConfirmedAt)}</dd>
+          </>
+        )}
       </dl>
 
       {op.parcels.length > 0 && (
@@ -169,7 +266,7 @@ function OperationItem({ op }: { op: OperationView }) {
                 </span>
                 <span className="font-semibold text-ink" title={p.rawStateName ?? undefined}>
                   {p.stateLabel || "En attente du premier état"}
-                  {p.unknownState && <span className="ml-1 font-normal text-faint">(état ZR)</span>}
+                  {p.unknownState && <span className="ml-1 font-normal text-faint">(état {provider})</span>}
                   {p.isReturn && p.role === "NEW" && <span className="ml-1 text-error">· en retour</span>}
                 </span>
               </div>
@@ -192,8 +289,8 @@ function OperationItem({ op }: { op: OperationView }) {
           ))}
         </ul>
       )}
-      {op.requestStatus === "CREATED" && op.parcels.length === 0 && (
-        <p className="mt-2 text-[12px] text-faint">ZR n’a pas renvoyé de n° de colis : suivi automatique impossible.</p>
+      {op.requestStatus === "CREATED" && !manual && op.parcels.length === 0 && (
+        <p className="mt-2 text-[12px] text-faint">{provider} n’a pas renvoyé de n° de colis : suivi automatique impossible.</p>
       )}
     </li>
   );
@@ -214,12 +311,18 @@ function ConfirmDialog({
   claimId,
   type,
   catalogSearch,
+  provider,
+  stopdesk,
   onClose,
 }: {
   claimId: string;
   type: DeliveryOperationType;
   /** Le transporteur propose un catalogue : recherche d'un autre produit. */
   catalogSearch: boolean;
+  /** Nom du transporteur, pour les textes. */
+  provider: string;
+  /** Les colis créés partent en point relais. */
+  stopdesk: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -240,7 +343,7 @@ function ConfirmDialog({
   const started = useRef(false);
   const inFlight = useRef(false);
 
-  // Chargement unique à l'ouverture (le colis est relu chez ZR).
+  // Chargement unique à l'ouverture (le colis est relu chez le transporteur).
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -268,7 +371,7 @@ function ConfirmDialog({
   const runSearch = async () => {
     setSearching(true);
     setSearchError(null);
-    const res = await searchZrCatalogAction(claimId, keyword).catch(() => null);
+    const res = await searchCatalogAction(claimId, keyword).catch(() => null);
     setSearching(false);
     if (!res) return setSearchError("Une erreur est survenue. Réessayez.");
     if (!res.ok) return setSearchError(res.error);
@@ -278,7 +381,8 @@ function ConfirmDialog({
   const amountValue = Number(amount.replace(",", "."));
   const quantityValue = Number(quantity);
   const productOk = type !== "EXCHANGE" || choice !== null;
-  const recipientOk = !recipient || Object.values(recipient).every((v) => v.trim() !== "");
+  const manual = draft?.manualStep ?? null;
+  const recipientOk = !recipient || Object.values(recipient).every((v) => typeof v === "string" && v.trim() !== "");
   const canSubmit =
     !!draft && !submitting && productOk && recipientOk && Number.isFinite(amountValue) && amountValue >= 0
     && (type !== "EXCHANGE" || (Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= 20));
@@ -295,7 +399,7 @@ function ConfirmDialog({
       productId:      choice?.kind === "original" ? choice.productId : null,
       catalogProduct: choice?.kind === "catalog" ? choice.product : null,
       quantity:       type === "EXCHANGE" ? quantityValue : undefined,
-      recipient,
+      recipient:      manual ? null : recipient,
     }).catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
     setSubmitting(false);
     inFlight.current = false;
@@ -312,13 +416,15 @@ function ConfirmDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="zr-op-title"
+        aria-labelledby="logistics-op-title"
         className="my-auto w-full max-w-lg rounded-xl border border-line bg-surface shadow-lg"
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <div>
-            <h3 id="zr-op-title" className="text-sm font-semibold text-ink">{ACTION_LABELS[type]}</h3>
-            <p className="mt-0.5 text-xs text-body">Rien n’est créé chez ZR avant votre confirmation.</p>
+            <h3 id="logistics-op-title" className="text-sm font-semibold text-ink">{actionLabel(type, !!manual)}</h3>
+            <p className="mt-0.5 text-xs text-body">
+              {manual ? `${provider} n’intervient pas : vous faites cette étape vous-même.` : `Rien n’est créé chez ${provider} avant votre confirmation.`}
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Fermer" disabled={submitting} className="text-faint transition-colors hover:text-body">
             <X className="h-4 w-4" />
@@ -329,13 +435,27 @@ function ConfirmDialog({
           {loading && (
             <p role="status" className="flex items-center gap-2 text-[13px] text-body">
               <Loader2 size={14} className="animate-spin" aria-hidden />
-              Lecture du colis chez ZR…
+              Lecture du colis chez {provider}…
             </p>
           )}
           {loadError && (
             <p role="alert" className="flex items-start gap-2 text-[13px] font-medium text-error">
               <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
               {loadError}
+            </p>
+          )}
+
+          {draft && manual && (
+            <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
+              L’étape sera enregistrée « à faire ». Une fois {manual === "REFUND_PAID" ? "le client remboursé" : "le produit reçu"},
+              confirmez-la avec le bouton « {MANUAL_CONFIRM_LABELS[manual]} ».
+            </p>
+          )}
+
+          {draft && !manual && stopdesk && (type === "EXCHANGE" || type === "REPAIR_RESEND") && (
+            <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
+              Colis en point relais : celui où le client avait retiré sa commande.
+              {type === "EXCHANGE" && " Le client y rapporte l’ancien produit au retrait."}
             </p>
           )}
 
@@ -356,7 +476,7 @@ function ConfirmDialog({
                         <label key={p.productId} className="flex items-center gap-2 text-[13px] text-ink">
                           <input
                             type="radio"
-                            name="zr-product"
+                            name="logistics-product"
                             checked={choice?.kind === "original" && choice.productId === p.productId}
                             onChange={() => setChoice({ kind: "original", productId: p.productId })}
                           />
@@ -378,8 +498,8 @@ function ConfirmDialog({
                               value={keyword}
                               onChange={(e) => setKeyword(e.target.value)}
                               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
-                              placeholder="Autre produit du catalogue ZR"
-                              aria-label="Rechercher un produit dans le catalogue ZR"
+                              placeholder={`Autre produit du catalogue ${provider}`}
+                              aria-label={`Rechercher un produit dans le catalogue ${provider}`}
                               className={FIELD}
                             />
                             <button type="button" className={BTN_GHOST} onClick={runSearch} disabled={searching || keyword.trim().length < 2}>
@@ -428,19 +548,21 @@ function ConfirmDialog({
                 </fieldset>
               )}
 
-              {recipient && (
+              {recipient && !manual && (
                 <fieldset>
                   <legend className="mb-1 block text-xs font-semibold text-ink">Destinataire</legend>
                   <p className="mb-2 text-[12px] text-body">
-                    Le transporteur ne communique pas les coordonnées du colis d’origine : vérifiez-les ou complétez-les.
+                    {recipient.address === undefined
+                      ? "Nom et téléphone repris de la réclamation : vérifiez-les. L’adresse est celle du point relais."
+                      : "Le transporteur ne communique pas les coordonnées du colis d’origine : vérifiez-les ou complétez-les."}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {RECIPIENT_FIELDS.map((f) => (
+                    {RECIPIENT_FIELDS.filter((f) => recipient[f.key] !== undefined).map((f) => (
                       <label key={f.key} className={`text-[12px] text-body ${f.key === "address" ? "sm:col-span-2" : ""}`}>
                         {f.label}
                         <input
                           type={f.key === "phone" ? "tel" : "text"}
-                          value={recipient[f.key]}
+                          value={recipient[f.key] ?? ""}
                           maxLength={f.max}
                           autoComplete="off"
                           onChange={(e) => setRecipient({ ...recipient, [f.key]: e.target.value })}
@@ -452,12 +574,13 @@ function ConfirmDialog({
                 </fieldset>
               )}
 
+              {!manual && (
               <fieldset>
                 <legend className="mb-2 block text-xs font-semibold text-ink">Frais de l’opération</legend>
                 <div className="flex flex-wrap gap-4 text-[13px] text-ink">
                   {(["VENDOR", "CUSTOMER"] as const).map((payer) => (
                     <label key={payer} className="flex items-center gap-2">
-                      <input type="radio" name="zr-payer" checked={feePayer === payer} onChange={() => changePayer(payer)} />
+                      <input type="radio" name="logistics-payer" checked={feePayer === payer} onChange={() => changePayer(payer)} />
                       {payer === "VENDOR" ? "À ma charge" : "À la charge du client"}
                     </label>
                   ))}
@@ -466,23 +589,28 @@ function ConfirmDialog({
                   Frais estimés : {draft.estimatedFees != null ? fmtDa(draft.estimatedFees) : "estimation indisponible"}
                 </p>
               </fieldset>
+              )}
 
               <div>
-                <label htmlFor="zr-amount" className="mb-1.5 block text-xs font-semibold text-ink">
-                  {AMOUNT_LABELS[type]}
+                <label htmlFor="logistics-amount" className="mb-1.5 block text-xs font-semibold text-ink">
+                  {manual === "REFUND_PAID" ? "Montant à rendre au client" : AMOUNT_LABELS[type]}
                 </label>
                 {draft.amountEditable ? (
                   <input
-                    id="zr-amount"
+                    id="logistics-amount"
                     inputMode="decimal"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     className={`${FIELD} tabular-nums`}
                   />
                 ) : (
-                  <p id="zr-amount" className="text-[13px] text-ink">0 DA</p>
+                  <p id="logistics-amount" className="text-[13px] text-ink">0 DA</p>
                 )}
-                <p className="mt-1 text-[12px] text-faint">{AMOUNT_HINTS[type]}</p>
+                <p className="mt-1 text-[12px] text-faint">
+                  {manual === "REFUND_PAID" ? "Montant que vous rendez vous-même au client, pour votre suivi."
+                    : manual === "PRODUCT_RECEIVED" ? "Le client vous envoie le produit : aucun montant."
+                    : amountHint(type, provider)}
+                </p>
               </div>
 
               {submitError && (
@@ -500,7 +628,7 @@ function ConfirmDialog({
           {draft && (
             <button type="button" className={BTN_PRIMARY} onClick={submit} disabled={!canSubmit}>
               {submitting && <Loader2 size={14} className="animate-spin" aria-hidden />}
-              {submitting ? "Création chez ZR…" : "Confirmer"}
+              {submitting ? (manual ? "Enregistrement…" : `Création chez ${provider}…`) : "Confirmer"}
             </button>
           )}
         </div>

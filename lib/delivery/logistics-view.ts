@@ -4,15 +4,16 @@
 // Serveur uniquement ; le résultat est sérialisable et ne contient ni secret,
 // ni donnée client (seulement des identifiants de suivi et des états).
 
-import type { DeliveryOperationType } from '@prisma/client'
+import type { DeliveryManualStep, DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from './adapters'
 import { availableActions, isDeliveryIntegrationActive, isRetryable } from './operations'
-import { isDeliveryProvider } from './providers'
+import { DELIVERY_PROVIDERS, isDeliveryProvider } from './providers'
 import {
   claimLogistics,
   computeLogisticStatus,
   isLogisticStatus,
+  manualLogisticStatus,
   OPERATION_TYPE_LABELS,
   parcelPhase,
   type ClaimLogistics,
@@ -55,6 +56,11 @@ export interface OperationView {
   completedAt:    string | null
   /** PENDING depuis trop longtemps : issue inconnue chez le transporteur. */
   stalePending:   boolean
+  /** Étape faite par le marchand ; null : suivie chez le transporteur. */
+  manualStep:        DeliveryManualStep | null
+  manualConfirmedAt: string | null
+  /** Le marchand connecté peut confirmer l'étape manuelle maintenant. */
+  canConfirm:        boolean
   parcels:        ParcelView[]
 }
 
@@ -65,6 +71,12 @@ export interface ClaimLogisticsView {
   actions:    DeliveryOperationType[]
   /** Le transporteur du colis a un catalogue consultable (échange vers un autre produit). */
   catalogSearch: boolean
+  /** Nom du transporteur du colis d'origine ; null s'il est inconnu. */
+  providerName: string | null
+  /** Parmi `actions`, celles faites par le marchand (aucun colis créé). */
+  manualActions: DeliveryOperationType[]
+  /** Les colis créés partent en point relais. */
+  stopdeskOnly: boolean
   status:     ClaimLogistics | null
   operations: OperationView[]
 }
@@ -92,6 +104,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         select: {
           id: true, type: true, provider: true, requestStatus: true, logisticStatus: true, amount: true,
           feePayer: true, deliveryPrice: true, returnPrice: true, errorMessage: true,
+          manualStep: true, manualConfirmedAt: true,
           createdAt: true, updatedAt: true, completedAt: true,
           parcels: {
             orderBy: { createdAt: 'asc' },
@@ -108,7 +121,10 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
       },
     },
   })
-  const empty: ClaimLogisticsView = { visible: false, canAct: false, actions: [], catalogSearch: false, status: null, operations: [] }
+  const empty: ClaimLogisticsView = {
+    visible: false, canAct: false, actions: [], catalogSearch: false, providerName: null, manualActions: [],
+    stopdeskOnly: false, status: null, operations: [],
+  }
   if (!claim) return empty
 
   const now      = new Date()
@@ -120,9 +136,10 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
   const operations: OperationView[] = [...claim.deliveryOperations]
     .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
     .map((op) => {
-      const logistic = op.requestStatus === 'CREATED'
-        ? (isLogisticStatus(op.logisticStatus) ? op.logisticStatus : computeLogisticStatus(op.provider, op.type, op.parcels))
-        : null
+      const logistic = op.requestStatus !== 'CREATED' ? null
+        : op.manualStep ? manualLogisticStatus(op.manualConfirmedAt)
+        : isLogisticStatus(op.logisticStatus) ? op.logisticStatus
+        : computeLogisticStatus(op.provider, op.type, op.parcels)
       return {
         id:             op.id,
         type:           op.type,
@@ -137,6 +154,9 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         createdAt:      op.createdAt.toISOString(),
         completedAt:    op.completedAt?.toISOString() ?? null,
         stalePending:   op.requestStatus === 'PENDING' && isRetryable(op, now),
+        manualStep:        op.manualStep,
+        manualConfirmedAt: op.manualConfirmedAt?.toISOString() ?? null,
+        canConfirm:        canAct && op.requestStatus === 'CREATED' && !!op.manualStep && !op.manualConfirmedAt,
         parcels:        op.parcels.map((p) => {
           const phase = parcelPhase(op.provider, p.rawStateName)
           return {
@@ -164,12 +184,16 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
       }
     })
 
-  const status = claimLogistics(claim.deliveryOperations)
+  const status  = claimLogistics(claim.deliveryOperations)
+  const adapter = provider ? DELIVERY_ADAPTERS[provider] : null
   return {
     visible: actions.length > 0 || operations.length > 0,
     canAct,
     actions,
-    catalogSearch: provider !== null && !!DELIVERY_ADAPTERS[provider].searchCatalog,
+    catalogSearch: !!adapter?.searchCatalog,
+    providerName:  provider ? DELIVERY_PROVIDERS[provider].label : null,
+    manualActions: actions.filter((t) => !!adapter?.manualSteps?.[t]),
+    stopdeskOnly:  !!adapter?.stopdeskOnly,
     status,
     operations,
   }

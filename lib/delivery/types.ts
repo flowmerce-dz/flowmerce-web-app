@@ -9,7 +9,7 @@
 // importable côté client.
 
 import type { z } from 'zod'
-import type { DeliveryFeePayer, DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
+import type { DeliveryFeePayer, DeliveryManualStep, DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
 import type { DeliveryErrorCode } from './errors'
 
 /** Ligne affichée au marchand une fois connecté. Jamais un secret en clair. */
@@ -42,6 +42,16 @@ export interface DeliveryCapabilities {
   /** Statut d'un colis lisible à la demande (`fetchParcelStatus`). */
   polling:        boolean
 }
+
+/**
+ * Étapes faites par le marchand lui-même, faute d'API chez le transporteur
+ * (ex. remboursement en main propre, produit envoyé par le client). Une telle
+ * opération n'appelle jamais le transporteur : elle est enregistrée « à faire »,
+ * puis le marchand la confirme (`DeliveryOperation.manualConfirmedAt`).
+ * Une opération est proposée si le transporteur la prend en charge
+ * (`capabilities`) OU si elle figure ici.
+ */
+export type DeliveryManualSteps = Readonly<Partial<Record<DeliveryOperationType, DeliveryManualStep>>>
 
 /** Capacité requise par chaque type d'opération. */
 export const OPERATION_CAPABILITY: Readonly<Record<DeliveryOperationType, keyof DeliveryCapabilities>> = {
@@ -169,6 +179,11 @@ export interface OperationPreview {
    * téléphone et adresse du colis d'origine). Absent : non demandé.
    */
   recipientRequired?:   boolean
+  /**
+   * Avec `recipientRequired` : l'adresse est aussi à saisir. false : le
+   * transporteur la déduit lui-même (point relais). Absent : à saisir.
+   */
+  recipientAddress?:    boolean
 }
 
 /**
@@ -179,7 +194,8 @@ export interface OperationRecipient {
   firstName: string
   lastName:  string
   phone:     string
-  address:   string
+  /** Absente quand le transporteur ne la demande pas (`recipientAddress: false`). */
+  address?:  string
 }
 
 /** Choix du marchand, déjà validés (montant, quantité, payeur). */
@@ -263,6 +279,20 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
    * marchands connectés à ce transporteur (ex. il masque celui du colis).
    */
   requiresCustomerPhone?: boolean
+
+  /** Opérations faites par le marchand, sans appel au transporteur. */
+  manualSteps?: DeliveryManualSteps
+  /**
+   * Les colis créés par Flowmerce partent en point relais (stop desk) : le
+   * client va les retirer, aucun livreur ne passe chez lui.
+   */
+  stopdeskOnly?: boolean
+  /**
+   * Échange : le colis retour peut rester inconnu (le transporteur ne le
+   * renvoie pas toujours). Sans colis retour, l'échange est suivi sur le
+   * seul nouveau colis : terminé quand il est livré.
+   */
+  exchangeReturnOptional?: boolean
 
   /** Textes affichés au marchand, propres au transporteur. */
   messages: {

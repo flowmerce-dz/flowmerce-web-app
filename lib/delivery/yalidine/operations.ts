@@ -3,32 +3,43 @@
 // Opérations logistiques chez Yalidine, pour lib/delivery/operations.ts.
 // Serveur uniquement.
 //
-//   Exchange → EXCHANGE        POST /parcels, has_exchange = true, le livreur
-//                              reprend `product_to_collect` à la livraison
-//   Repair   → REPAIR_RESEND   POST /parcels, renvoi du produit réparé
-//   Remboursement et récupération seule : non pris en charge (capabilities).
+//   Exchange → EXCHANGE        POST /parcels en point relais, has_exchange = true :
+//                              le client retire le nouveau produit au centre et
+//                              y laisse `product_to_collect` (l'ancien produit)
+//   Repair   → REPAIR_RESEND   POST /parcels en point relais, has_exchange = false
+//   Remboursement et réparation étape 1 : étapes manuelles du marchand
+//   (adapter.manualSteps), jamais d'appel ici.
 //
-// Destinataire : nom, prénom, téléphone et adresse sont MASQUÉS par Yalidine
-// sur le colis d'origine ; jamais repris. Le marchand les saisit dans la
-// fenêtre de confirmation (`OperationInput.recipient`). Wilaya, commune,
-// point relais, produit, valeur déclarée et dimensions viennent du colis
-// d'origine. Création par noms : un identifiant seul est traduit via
-// /wilayas ou /communes.
+// Point relais (stop desk) UNIQUEMENT : centre, wilaya et commune viennent du
+// colis d'origine, qui doit donc avoir été livré en point relais.
+//
+// Destinataire : nom, prénom et téléphone viennent de la réclamation Flowmerce
+// (préremplis, vérifiables par le marchand dans la fenêtre de confirmation).
+// Ceux du colis d'origine sont MASQUÉS par Yalidine : jamais repris. L'adresse,
+// exigée par Yalidine même en point relais, est celle du centre.
 //
 // `order_id` du nouveau colis : celui d'origine suivi de -ECH ou -REN. Une
 // nouvelle tentative réutilise le même : si un premier envoi a abouti malgré
 // une erreur, Yalidine refuse le doublon au lieu de créer un second colis.
+//
+// Colis retour d'un échange : Yalidine crée un colis annexe (`is_exchange`) que
+// sa réponse de création ne renvoie pas. Il est cherché au mieux (filtre non
+// documenté) ; introuvable, l'opération est suivie sur le colis principal
+// (adapter.exchangeReturnOptional).
 
 import type { DeliveryOperationType } from '@prisma/client'
 import { OperationInputError } from '@/lib/delivery/errors'
 import type {
   CreatedOperation,
+  CreatedParcel,
   OperationInput,
   OperationPreview,
   OperationTarget,
 } from '@/lib/delivery/types'
 import {
   createParcel,
+  findExchangeParcels,
+  getCenter,
   getParcel,
   listCommunes,
   listWilayas,
@@ -58,19 +69,38 @@ export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create'): st
   }
 }
 
-/** Fenêtre de confirmation : relit le colis. Destinataire à saisir. N'écrit rien. */
+const STOPDESK_ONLY =
+  'Chez Yalidine, Flowmerce ne crée ce colis qu’en point relais (stop desk), et le colis d’origine a été livré à domicile. Créez-le depuis votre espace Yalidine.'
+
+/** Centre du colis d'origine ; lève si le colis n'a pas été livré en point relais. */
+function stopdeskOf(parcel: YalidineParcel): number {
+  if (parcel.is_stopdesk !== true) throw new OperationInputError(STOPDESK_ONLY)
+  if (parcel.stopdesk_id === null) throw new OperationInputError('Point relais du colis d’origine inconnu chez Yalidine.')
+  return parcel.stopdesk_id
+}
+
+const automatic = (type: DeliveryOperationType): type is 'EXCHANGE' | 'REPAIR_RESEND' =>
+  type === 'EXCHANGE' || type === 'REPAIR_RESEND'
+
+/**
+ * Fenêtre de confirmation : relit le colis. Nom et téléphone à vérifier ;
+ * l'adresse n'est pas demandée (celle du point relais). N'écrit rien.
+ */
 export async function previewYalidineOperation(
   auth:    YalidineAuth,
-  _type:   DeliveryOperationType,
+  type:    DeliveryOperationType,
   target:  OperationTarget,
 ): Promise<OperationPreview> {
+  if (!automatic(type)) throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
   const parcel   = await getParcel(auth, target.externalParcelId)
+  stopdeskOf(parcel)
   const products = parcel.product_list ? [{ productId: parcel.tracking, name: parcel.product_list, sku: null }] : []
   return {
     products,
     preselectedProductId: products[0]?.productId ?? null,
     estimatedFees:        null,
     recipientRequired:    true,
+    recipientAddress:     false,
   }
 }
 
@@ -108,24 +138,35 @@ async function placeNames(auth: YalidineAuth, parcel: YalidineParcel) {
   return { from, wilaya, commune }
 }
 
+/**
+ * Adresse exigée par Yalidine à la création, même en point relais : celle du
+ * centre (GET /centers/:id). À confirmer en test réel : champ `address` de la
+ * réponse, et acceptation par Yalidine d'une adresse de centre pour un stop desk.
+ */
+async function centerAddress(auth: YalidineAuth, centerId: number): Promise<string> {
+  const center  = await getCenter(auth, centerId)
+  const address = center.address ?? center.name
+  if (!address) throw new OperationInputError('Adresse du point relais introuvable chez Yalidine.')
+  return address.slice(0, 255)
+}
+
 /** Relit le colis d'origine et construit le colis à créer, sans rien créer. */
 export async function buildYalidineOperation(
   auth:  YalidineAuth,
   type:  DeliveryOperationType,
   input: OperationInput,
 ): Promise<YalidineParcelInput> {
-  if (type !== 'EXCHANGE' && type !== 'REPAIR_RESEND') {
-    throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
-  }
+  if (!automatic(type)) throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
 
   const r = input.recipient
-  if (!r || !r.firstName || !r.lastName || !r.phone || !r.address) {
-    throw new OperationInputError('Renseignez le prénom, le nom, le téléphone et l’adresse du destinataire.')
+  if (!r || !r.firstName || !r.lastName || !r.phone) {
+    throw new OperationInputError('Renseignez le prénom, le nom et le téléphone du destinataire.')
   }
   const phone = normalizeAlgerianPhone(r.phone)
   if (!phone) throw new OperationInputError('Téléphone du destinataire invalide.')
 
-  const parcel = await getParcel(auth, input.externalParcelId)
+  const parcel     = await getParcel(auth, input.externalParcelId)
+  const stopdeskId = stopdeskOf(parcel)
   if (!parcel.product_list) throw new OperationInputError('Produit du colis d’origine inconnu chez Yalidine.')
   const { length, width, height, weight } = parcel
   if (!positive(length) || !positive(width) || !positive(height) || !positive(weight)) {
@@ -135,11 +176,8 @@ export async function buildYalidineOperation(
   if (declared === null || !Number.isFinite(declared) || declared < 0) {
     throw new OperationInputError('Valeur déclarée du produit inconnue.')
   }
-  const stopdesk = parcel.is_stopdesk === true
-  if (stopdesk && parcel.stopdesk_id === null) {
-    throw new OperationInputError('Point relais du colis d’origine inconnu chez Yalidine.')
-  }
-  const places = await placeNames(auth, parcel)
+  const places  = await placeNames(auth, parcel)
+  const address = await centerAddress(auth, stopdeskId)
 
   const baseOrderId = parcel.order_id ?? `FLW-${input.claimId.slice(-10).toUpperCase()}`
   return {
@@ -148,7 +186,7 @@ export async function buildYalidineOperation(
     firstname:        r.firstName,
     familyname:       r.lastName,
     contact_phone:    phone,
-    address:          r.address,
+    address,
     to_wilaya_name:   places.wilaya,
     to_commune_name:  places.commune,
     product_list:     parcel.product_list,
@@ -157,22 +195,41 @@ export async function buildYalidineOperation(
     declared_value:   declared,
     length, width, height, weight,
     freeshipping:     input.feePayer === 'VENDOR',
-    is_stopdesk:      stopdesk,
-    ...(stopdesk ? { stopdesk_id: parcel.stopdesk_id! } : {}),
+    is_stopdesk:      true,
+    stopdesk_id:      stopdeskId,
     has_exchange:     type === 'EXCHANGE',
     ...(type === 'EXCHANGE' ? { product_to_collect: parcel.product_list } : {}),
   }
 }
 
 /**
- * Création chez Yalidine. Un seul colis, rôle NEW (l'échange se fait à la
- * livraison : aucun colis retour distinct n'est renvoyé). Lève un `YalidineError`.
+ * Colis annexe de retour d'un échange, au mieux : exactement un colis
+ * `is_exchange` sous cet order_id, autre que le colis principal. Ne lève
+ * jamais : introuvable, ambigu ou Yalidine en erreur → null.
+ */
+async function findReturnParcel(auth: YalidineAuth, orderId: string, mainTracking: string): Promise<CreatedParcel | null> {
+  try {
+    const { items } = await findExchangeParcels(auth, orderId)
+    const annex = items.filter((p) =>
+      p.tracking !== mainTracking && (p.is_exchange === true || p.parcel_sub_type?.toLowerCase() === 'exchange'))
+    if (annex.length !== 1) return null
+    return { role: 'RETURN', externalParcelId: annex[0].tracking, trackingNumber: annex[0].tracking }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Création chez Yalidine : le colis principal (rôle NEW), puis pour un échange
+ * son colis annexe de retour s'il est retrouvé (rôle RETURN). Lève un
+ * `YalidineError` si la création elle-même échoue.
  */
 export async function createYalidineOperation(auth: YalidineAuth, request: YalidineParcelInput): Promise<CreatedOperation> {
   const { tracking } = await createParcel(auth, request)
-  return {
-    parcels:       [{ role: 'NEW', externalParcelId: tracking, trackingNumber: tracking }],
-    deliveryPrice: null,
-    returnPrice:   null,
+  const parcels: CreatedParcel[] = [{ role: 'NEW', externalParcelId: tracking, trackingNumber: tracking }]
+  if (request.has_exchange) {
+    const annex = await findReturnParcel(auth, request.order_id, tracking)
+    if (annex) parcels.push(annex)
   }
+  return { parcels, deliveryPrice: null, returnPrice: null }
 }

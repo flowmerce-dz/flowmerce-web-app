@@ -1,6 +1,7 @@
 "use server";
 
-// Actions de la section « Logistique ZR » (détail d'une réclamation).
+// Actions de la section « Logistique » (détail d'une réclamation), pour le
+// transporteur du colis d'origine.
 //
 // Le marchand est toujours lu en base à partir de la session ; la réclamation
 // est revérifiée côté serveur (appartenance, décision, colis, intégration)
@@ -15,13 +16,14 @@ import { log } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import {
+  confirmManualStep,
   createOperation,
   prepareOperation,
   searchCatalog,
   type CatalogResult,
   type PrepareResult,
 } from "@/lib/delivery/operations";
-import { notifyOperationCreated } from "@/lib/services/logistics-notification";
+import { notifyOperationCompleted, notifyOperationCreated } from "@/lib/services/logistics-notification";
 
 const GENERIC_ERROR = "Une erreur est survenue. Réessayez.";
 
@@ -55,7 +57,7 @@ const CreateSchema = z.object({
       firstName: z.string().max(100),
       lastName:  z.string().max(100),
       phone:     z.string().max(20),
-      address:   z.string().max(255),
+      address:   z.string().max(255).optional(),
     })
     .nullish(),
 });
@@ -90,7 +92,7 @@ export async function prepareLogisticsAction(claimId: string, type: string): Pro
   }
 }
 
-export async function searchZrCatalogAction(claimId: string, keyword: string): Promise<CatalogResult> {
+export async function searchCatalogAction(claimId: string, keyword: string): Promise<CatalogResult> {
   const id = ClaimIdSchema.safeParse(claimId);
   if (!id.success || typeof keyword !== "string") return { ok: false, error: GENERIC_ERROR };
   try {
@@ -127,12 +129,38 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };
 
+    // Étape manuelle « à faire » : rien n'est encore arrivé côté client.
     const operationId = res.operationId;
-    after(() => notifyOperationCreated(operationId));
+    if (!res.manual) after(() => notifyOperationCreated(operationId));
     return { ok: true };
   } catch (err) {
     rethrowRedirect(err);
     log.error("delivery.create_action_error", { err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}
+
+const OperationIdSchema = z.string().min(1).max(64);
+
+/** Le marchand confirme une étape manuelle (« Remboursement effectué », « Produit reçu »). */
+export async function confirmManualStepAction(claimId: string, operationId: string): Promise<LogisticsActionResult> {
+  const id = ClaimIdSchema.safeParse(claimId);
+  const op = OperationIdSchema.safeParse(operationId);
+  if (!id.success || !op.success) return { ok: false, error: GENERIC_ERROR };
+  try {
+    const me = await currentVendor();
+    if (!me) return { ok: false, error: GENERIC_ERROR };
+
+    const res = await confirmManualStep({ vendorId: me.vendorId, userId: me.userId, claimId: id.data, operationId: op.data });
+    revalidatePath(`/dashboard/claims/${id.data}`);
+    if (!res.ok) return { ok: false, error: res.error };
+
+    const { operationId: confirmedId, type } = res;
+    after(() => notifyOperationCompleted(confirmedId, type));
+    return { ok: true };
+  } catch (err) {
+    rethrowRedirect(err);
+    log.error("delivery.confirm_manual_action_error", { err: err instanceof Error ? err.name : "unknown" });
     return { ok: false, error: GENERIC_ERROR };
   }
 }

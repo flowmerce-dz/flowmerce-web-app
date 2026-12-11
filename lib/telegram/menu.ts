@@ -206,7 +206,7 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
           decisionEvents: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, newStatus: true } },
           deliveryOperations: {
             select: {
-              type: true, requestStatus: true, logisticStatus: true,
+              type: true, requestStatus: true, logisticStatus: true, manualStep: true,
               parcels: { select: { role: true, trackingNumber: true } },
             },
           },
