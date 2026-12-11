@@ -1,17 +1,30 @@
 // lib/delivery/zr-express/adapter.ts — Flowmerce
 //
-// ZR Express dans le contrat commun des transporteurs. Serveur uniquement.
+// ZR Express dans le contrat commun des transporteurs (lib/delivery/types.ts).
+// Premier implémenteur : tout ce qui est propre à ZR vit dans ce dossier.
+// Serveur uniquement.
 
 import { z } from 'zod'
 import { maskSecret, type DeliveryProviderAdapter } from '@/lib/delivery/types'
-import { zrWebhookUrl } from '@/lib/delivery/config'
 import {
   createWebhookEndpoint,
   deleteWebhookEndpoint,
   getWebhookSecret,
+  searchProducts,
   verifyCredentials,
   ZR_WEBHOOK_EVENT_TYPES,
+  type ZrAuth,
 } from './client'
+import { zrWebhookUrl } from './config'
+import {
+  buildZrOperation,
+  createZrOperation,
+  previewZrOperation,
+  zrErrorMessage,
+  type ZrOperationRequest,
+} from './operations'
+import { fetchZrParcelStatus, findZrOriginalShipment } from './shipments'
+import { zrStatePhase } from './states'
 
 export const ZrExpressCredentialsSchema = z.object({
   secretKey: z.string().trim().min(1, 'Renseignez la Secret Key.').max(1024, 'Secret Key trop longue.'),
@@ -28,7 +41,19 @@ const MESSAGES = {
   unexpected:      'Réponse inattendue de ZR Express. Réessayez.',
 } as const
 
-export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials> = {
+const auth = ({ secretKey, tenantId }: ZrExpressCredentials): Required<ZrAuth> => ({ secretKey, tenantId })
+
+export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials, ZrOperationRequest> = {
+  capabilities: {
+    verifyShipment: true,
+    exchange:       true,
+    refund:         true,
+    repairPickup:   true,
+    resend:         true,
+    autoWebhook:    true,
+    polling:        true,
+  },
+
   credentialsSchema: ZrExpressCredentialsSchema,
 
   async verify({ secretKey, tenantId }) {
@@ -44,28 +69,44 @@ export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials> = {
     ]
   },
 
-  tracking: {
+  messages: {
+    credentialsUnreadable: 'Les identifiants ZR enregistrés ne peuvent plus être lus. Reconnectez ZR Express.',
+  },
+  errorMessage: zrErrorMessage,
+
+  findOriginalShipment: (credentials, orderId, options) => findZrOriginalShipment(auth(credentials), orderId, options),
+
+  previewOperation: (credentials, type, target) => previewZrOperation(auth(credentials), type, target),
+  buildOperation:   (credentials, type, input) => buildZrOperation(auth(credentials), type, input),
+  createOperation:  (credentials, _type, request) => createZrOperation(auth(credentials), request),
+  searchCatalog:    (credentials, keyword) => searchProducts(auth(credentials), keyword),
+
+  parcelPhase:       zrStatePhase,
+  fetchParcelStatus: (credentials, externalParcelId) => fetchZrParcelStatus(auth(credentials), externalParcelId),
+
+  webhook: {
+    mode:       'auto',
     webhookUrl: zrWebhookUrl,
 
-    async register({ secretKey, tenantId }, { url, integrationId }) {
-      const auth = { secretKey, tenantId }
-      const endpointId = await createWebhookEndpoint(auth, {
+    async register(credentials, { url, integrationId }) {
+      const a = auth(credentials)
+      const endpointId = await createWebhookEndpoint(a, {
         url,
         description: 'Flowmerce — suivi des opérations de réclamation',
         eventTypes:  ZR_WEBHOOK_EVENT_TYPES,
         headers:     { 'X-Flowmerce-Integration': integrationId },
       })
       try {
-        return { endpointId, secret: await getWebhookSecret(auth, endpointId) }
+        return { endpointId, secret: await getWebhookSecret(a, endpointId) }
       } catch (err) {
         // Un endpoint sans secret connu enverrait des événements invérifiables.
-        await deleteWebhookEndpoint(auth, endpointId).catch(() => {})
+        await deleteWebhookEndpoint(a, endpointId).catch(() => {})
         throw err
       }
     },
 
-    async unregister({ secretKey, tenantId }, endpointId) {
-      await deleteWebhookEndpoint({ secretKey, tenantId }, endpointId)
+    async unregister(credentials, endpointId) {
+      await deleteWebhookEndpoint(auth(credentials), endpointId)
     },
   },
 }

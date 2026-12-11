@@ -18,36 +18,29 @@
 // quelle : seul un code court (`ZrErrorCode`) et le statut HTTP sortent d'ici.
 
 import { z } from 'zod'
+import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
+import type { CatalogProduct } from '@/lib/delivery/types'
 
 const BASE_URL    = 'https://api.zrexpress.app'
 const API_VERSION = 1
 const TIMEOUT_MS  = 10_000
 
-export type ZrErrorCode =
-  /** 401 / 403 : clé invalide, expirée ou révoquée. */
-  | 'unauthorized'
-  /** 429 : limite de 300 requêtes / 60 s atteinte. */
-  | 'rate_limited'
-  /** Erreur réseau ou 5xx. */
-  | 'unreachable'
-  /** Délai dépassé (celui de la requête ou celui de l'appelant). */
-  | 'timeout'
-  /** Autre statut, ou réponse qui n'a pas la forme attendue. */
-  | 'unexpected'
+/** Codes d'erreur ZR : ceux, communs, de lib/delivery/errors. */
+export type ZrErrorCode = DeliveryErrorCode
 
-export class ZrExpressError extends Error {
+export class ZrExpressError extends DeliveryProviderError {
   constructor(
-    readonly code: ZrErrorCode,
-    readonly status?: number,
+    code: ZrErrorCode,
+    status?: number,
     /**
      * Motif d'un refus (400, 409, 422) tel que ZR le décrit : titre, détail,
      * champs en erreur. Lu seulement si l'appelant le demande
      * (`readErrorDetail`), nettoyé de la clé et tronqué. Affichable au
      * marchand, jamais journalisé (il peut citer une valeur envoyée).
      */
-    readonly detail?: string,
+    detail?: string,
   ) {
-    super(`ZR Express : ${code}${status ? ` (HTTP ${status})` : ''}`)
+    super(code, `ZR Express : ${code}${status ? ` (HTTP ${status})` : ''}`, status, detail)
     this.name = 'ZrExpressError'
   }
 }
@@ -550,16 +543,8 @@ export async function createParcel(auth: Required<ZrAuth>, body: unknown): Promi
 
 // ── Catalogue ────────────────────────────────────────────────────────────────
 
-export interface ZrCatalogProduct {
-  productId: string
-  name:      string | null
-  sku:       string | null
-  price:     number | null
-  length:    number | null
-  width:     number | null
-  height:    number | null
-  weight:    number | null
-}
+/** Produit du catalogue ZR : la forme commune de lib/delivery/types. */
+export type ZrCatalogProduct = CatalogProduct
 
 /**
  * Items de POST /products/search, lus défensivement (forme non vérifiée) :

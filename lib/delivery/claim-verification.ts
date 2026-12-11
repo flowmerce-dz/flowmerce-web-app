@@ -3,39 +3,34 @@
 // Vérification d'une réclamation auprès du transporteur, au moment de sa
 // soumission (lib/services/return-submission.ts). Serveur uniquement.
 //
-// Ne s'applique qu'aux marchands qui ont une intégration ZR Express active ;
+// Ne s'applique qu'aux marchands qui ont une intégration active chez un
+// transporteur capable de vérifier un colis (`capabilities.verifyShipment`) ;
 // pour les autres, `verifyClaimShipment` répond `skipped` et la soumission se
-// déroule exactement comme avant.
+// déroule exactement comme avant. Le premier transporteur connecté, dans
+// l'ordre du catalogue (lib/delivery/providers), est interrogé.
 //
-//   1. Colis : POST /parcels/search sur `externalId = orderId`. Seuls les envois
-//      normaux comptent (type « standard », hors retour). Zéro ou plusieurs :
-//      PARCEL_NOT_FOUND, la réclamation est créée.
-//   2. Détail : GET /parcels/{id}, pour les produits commandés.
-//   3. Colis retourné → refus ; colis pas encore livré → refus. Rien n'est créé.
-//   4. Téléphone et produit comparés : écarts signalés, jamais bloquants.
-//   5. ZR injoignable, lent, saturé ou clé refusée : UNVERIFIED, la réclamation
-//      est créée. Sur une clé refusée, l'intégration passe « à reconnecter ».
+//   1. Colis d'origine de la commande (`findOriginalShipment`). Introuvable ou
+//      plusieurs : PARCEL_NOT_FOUND, la réclamation est créée.
+//   2. Colis retourné → refus ; colis pas encore livré → refus. Rien n'est créé.
+//   3. Téléphone et produit comparés, si le transporteur les fournit : écarts
+//      signalés, jamais bloquants.
+//   4. Transporteur injoignable, lent, saturé ou clé refusée : UNVERIFIED, la
+//      réclamation est créée. Sur une clé refusée, l'intégration passe « à
+//      reconnecter ».
 //
-// Données personnelles : les téléphones et noms renvoyés par ZR ne servent qu'à
-// la comparaison. Ils ne sont ni conservés, ni journalisés.
+// Données personnelles : les téléphones et noms renvoyés par le transporteur ne
+// servent qu'à la comparaison. Ils ne sont ni conservés, ni journalisés.
 
 import type { ClaimShipmentFlag, ClaimVerificationStatus, DeliveryProvider } from '@prisma/client'
 import { log } from '@/lib/logger'
-import { getActiveDeliveryCredentials } from './credentials'
+import { DELIVERY_ADAPTERS } from './adapters'
+import { getActiveDeliveryCredentials, type ActiveCredentialsResult } from './credentials'
 import { markDeliveryIntegrationUnverified } from './integrations'
-import {
-  findParcelByExternalId,
-  getParcel,
-  ZrExpressError,
-  type ZrOrderedProduct,
-  type ZrParcel,
-  type ZrParcelSummary,
-} from './zr-express/client'
+import { DELIVERY_PROVIDER_KEYS } from './providers'
+import type { OriginalShipmentLookup, ShipmentProduct } from './types'
 
 /** Budget total de la vérification (recherche + détail du colis). */
 export const VERIFICATION_TIMEOUT_MS = 10_000
-
-const PROVIDER: DeliveryProvider = 'ZR_EXPRESS'
 
 export const SHIPMENT_BLOCK_MESSAGES = {
   PARCEL_NOT_DELIVERED: "Votre colis n'a pas encore été livré.",
@@ -128,10 +123,10 @@ export function normalizeProductName(name: string | null | undefined): string {
  *   2. sinon, le produit unique du colis ;
  *   3. sinon, aucun.
  */
-export function matchProduct(
-  products: readonly ZrOrderedProduct[],
+export function matchProduct<P extends ShipmentProduct>(
+  products: readonly P[],
   wanted:   { sku: string | null; name: string | null },
-): ZrOrderedProduct | null {
+): P | null {
   const sku = wanted.sku?.trim()
   if (sku) return products.find((p) => p.productSku?.trim() === sku) ?? null
 
@@ -147,34 +142,9 @@ export function matchProduct(
 
 // ── Vérification ─────────────────────────────────────────────────────────────
 
-// ZR renvoie ses dates sans fuseau horaire et avec 7 décimales, par exemple
-// « 2026-12-06T11:38:28.9695845 ». `new Date()` lirait une telle chaîne dans
-// le fuseau du serveur, et toutes les implémentations n'acceptent pas plus de
-// 3 décimales. D'où un format explicite : fraction ramenée à la milliseconde
-// (tronquée, pas arrondie), puis lecture en UTC. Un fuseau explicite (Z ou
-// ±hh:mm), s'il apparaît un jour, est respecté.
-const ZR_DATE_RE =
-  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}:?\d{2})?$/
-
-/** Date ZR → Date. Vide ou illisible : null (traitée comme absente). */
-export function parseZrDate(raw: string | null | undefined): Date | null {
-  const m = raw?.trim().match(ZR_DATE_RE)
-  if (!m) return null
-  const [, y, mo, d, h = '00', mi = '00', sec = '00', frac = '', tz] = m
-  const ms   = frac.slice(0, 3).padEnd(3, '0')
-  const zone = !tz || tz === 'Z' ? 'Z' : tz.length === 5 ? `${tz.slice(0, 3)}:${tz.slice(3)}` : tz
-  const date = new Date(`${y}-${mo}-${d}T${h}:${mi}:${sec}.${ms}${zone}`)
-  if (Number.isNaN(date.getTime())) return null
-
-  // `Date` reporte silencieusement un 30 février au 2 mars : en UTC, les
-  // composantes relues doivent être celles qui ont été écrites.
-  if (zone === 'Z' && date.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${sec}`) return null
-  return date
-}
-
-function emptyRecord(orderId: string): Omit<ClaimShipmentRecord, 'verificationStatus'> {
+function emptyRecord(provider: DeliveryProvider, orderId: string): Omit<ClaimShipmentRecord, 'verificationStatus'> {
   return {
-    provider:           PROVIDER,
+    provider,
     externalParcelId:   null,
     trackingNumber:     null,
     externalOrderId:    orderId,
@@ -187,19 +157,31 @@ function emptyRecord(orderId: string): Omit<ClaimShipmentRecord, 'verificationSt
 }
 
 /**
- * Vérifie la réclamation auprès de ZR Express. Ne lève pas : toute erreur du
- * transporteur ou de lecture des identifiants donne UNVERIFIED. Seule une
- * erreur de base de données sur la lecture de l'intégration est propagée.
+ * Vérifie la réclamation auprès du transporteur du marchand. Ne lève pas :
+ * toute erreur du transporteur ou de lecture des identifiants donne
+ * UNVERIFIED. Seule une erreur de base de données sur la lecture de
+ * l'intégration est propagée.
  */
 export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Promise<ShipmentVerification> {
-  const creds = await getActiveDeliveryCredentials(input.vendorId, PROVIDER)
-  if (!creds.ok && creds.reason === 'not_connected') return { outcome: 'skipped' }
+  for (const provider of DELIVERY_PROVIDER_KEYS) {
+    if (!DELIVERY_ADAPTERS[provider].capabilities.verifyShipment) continue
+    const creds = await getActiveDeliveryCredentials(input.vendorId, provider)
+    if (!creds.ok && creds.reason === 'not_connected') continue
+    return verifyWith(provider, creds, input)
+  }
+  return { outcome: 'skipped' }
+}
 
-  const base = emptyRecord(input.orderId)
+async function verifyWith(
+  provider: DeliveryProvider,
+  creds:    ActiveCredentialsResult,
+  input:    VerifyClaimShipmentInput,
+): Promise<ShipmentVerification> {
+  const base = emptyRecord(provider, input.orderId)
   const done = (shipment: ClaimShipmentRecord, reason?: string): ShipmentVerification => {
     log.info('delivery.claim_verification', {
       vendorId: input.vendorId,
-      provider: PROVIDER,
+      provider,
       status:   shipment.verificationStatus,
       flags:    shipment.flags,
       ...(reason ? { reason } : {}),
@@ -211,70 +193,74 @@ export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Prom
     return done({ ...base, verificationStatus: 'UNVERIFIED' }, 'credentials_unreadable')
   }
 
-  const auth   = { secretKey: creds.credentials.secretKey, tenantId: creds.credentials.tenantId }
   const signal = AbortSignal.timeout(VERIFICATION_TIMEOUT_MS)
-  let summary: ZrParcelSummary | null = null
-
+  let lookup: OriginalShipmentLookup
   try {
-    const found = await findParcelByExternalId(auth, input.orderId, { signal })
-    if (found.status !== 'found') {
-      return done({ ...base, verificationStatus: 'PARCEL_NOT_FOUND', verifiedAt: new Date() }, found.status)
-    }
-    summary = found.parcel
+    lookup = await DELIVERY_ADAPTERS[provider].findOriginalShipment(creds.credentials, input.orderId, { signal })
+  } catch {
+    // Le contrat dit « ne lève jamais » : filet de sécurité.
+    lookup = { status: 'error', code: 'internal', parcel: null }
+  }
 
-    const parcel: ZrParcel = await getParcel(auth, summary.id, { signal })
+  switch (lookup.status) {
+    case 'not_found':
+    case 'multiple':
+      return done({ ...base, verificationStatus: 'PARCEL_NOT_FOUND', verifiedAt: new Date() }, lookup.status)
 
-    if (parseZrDate(parcel.returnedAt) || parseZrDate(parcel.markedAsReturnAt)) {
-      return block(input.vendorId, 'PARCEL_RETURNED')
-    }
-    const deliveredAt = parseZrDate(parcel.deliveredAt)
-    if (!deliveredAt) return block(input.vendorId, 'PARCEL_NOT_DELIVERED')
-
-    const flags: ClaimShipmentFlag[] = []
-
-    const phones = parcel.customer?.phone
-    const phoneOk = phoneMatches(input.customerPhone, [phones?.number1, phones?.number2, phones?.number3])
-    if (phoneOk === false) flags.push('PHONE_MISMATCH')
-
-    const product = matchProduct(parcel.orderedProducts, { sku: input.productSku, name: input.productName })
-    if (!product) flags.push('PRODUCT_NOT_MATCHED')
-
-    return done({
-      ...base,
-      externalParcelId:   parcel.id,
-      trackingNumber:     parcel.trackingNumber ?? summary.trackingNumber,
-      matchedProductSku:  product?.productSku?.trim() || null,
-      matchedProductName: product?.productName?.trim() || null,
-      deliveredAt,
-      verificationStatus: 'VERIFIED',
-      flags,
-      verifiedAt:         new Date(),
-    })
-  } catch (err) {
-    const code = err instanceof ZrExpressError ? err.code : 'internal'
-    if (code === 'unauthorized') {
-      await markDeliveryIntegrationUnverified(input.vendorId, PROVIDER).catch((e) =>
-        log.error('delivery.mark_unverified_error', {
-          vendorId: input.vendorId,
-          err:      e instanceof Error ? e.name : 'unknown',
-        }),
+    case 'error': {
+      if (lookup.code === 'unauthorized') {
+        await markDeliveryIntegrationUnverified(input.vendorId, provider).catch((e) =>
+          log.error('delivery.mark_unverified_error', {
+            vendorId: input.vendorId,
+            err:      e instanceof Error ? e.name : 'unknown',
+          }),
+        )
+      }
+      // Colis déjà identifié avant l'erreur : son identifiant est gardé, ses
+      // dates non (rien n'a pu être contrôlé).
+      return done(
+        {
+          ...base,
+          externalParcelId:   lookup.parcel?.externalParcelId ?? null,
+          trackingNumber:     lookup.parcel?.trackingNumber ?? null,
+          verificationStatus: 'UNVERIFIED',
+        },
+        lookup.code,
       )
     }
-    // Colis déjà identifié avant l'erreur : son identifiant est gardé, ses
-    // dates non (rien n'a pu être contrôlé).
-    return done(
-      {
+
+    case 'found': {
+      const parcel = lookup.shipment
+      if (parcel.returned)   return block(input.vendorId, provider, 'PARCEL_RETURNED')
+      if (!parcel.delivered) return block(input.vendorId, provider, 'PARCEL_NOT_DELIVERED')
+
+      const flags: ClaimShipmentFlag[] = []
+
+      if (parcel.customerPhones !== null) {
+        if (phoneMatches(input.customerPhone, parcel.customerPhones) === false) flags.push('PHONE_MISMATCH')
+      }
+
+      const product = parcel.products === null
+        ? null
+        : matchProduct(parcel.products, { sku: input.productSku, name: input.productName })
+      if (parcel.products !== null && !product) flags.push('PRODUCT_NOT_MATCHED')
+
+      return done({
         ...base,
-        externalParcelId:   summary?.id ?? null,
-        trackingNumber:     summary?.trackingNumber ?? null,
-        verificationStatus: 'UNVERIFIED',
-      },
-      code,
-    )
+        externalParcelId:   parcel.externalParcelId,
+        trackingNumber:     parcel.trackingNumber,
+        matchedProductSku:  product?.productSku?.trim() || null,
+        matchedProductName: product?.productName?.trim() || null,
+        deliveredAt:        parcel.deliveredAt,
+        verificationStatus: 'VERIFIED',
+        flags,
+        verifiedAt:         new Date(),
+      })
+    }
   }
 }
 
-function block(vendorId: string, code: ShipmentBlockCode): ShipmentVerification {
-  log.info('delivery.claim_verification', { vendorId, provider: PROVIDER, blocked: code })
+function block(vendorId: string, provider: DeliveryProvider, code: ShipmentBlockCode): ShipmentVerification {
+  log.info('delivery.claim_verification', { vendorId, provider, blocked: code })
   return { outcome: 'blocked', code, message: SHIPMENT_BLOCK_MESSAGES[code] }
 }

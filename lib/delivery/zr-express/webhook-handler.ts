@@ -29,11 +29,11 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
-import { parseZrDate } from '@/lib/delivery/claim-verification'
 import { computeLogisticStatus, type LogisticStatus } from '@/lib/delivery/logistic-status'
 import { verifySvixSignature } from '@/lib/delivery/svix'
 import { readWebhookSecret } from '@/lib/delivery/tracking-webhooks'
 import { ZR_WEBHOOK_EVENT_TYPES } from './client'
+import { parseZrDate } from './dates'
 import type { DeliveryOperationType } from '@prisma/client'
 
 export const INTEGRATION_HEADER = 'x-flowmerce-integration'

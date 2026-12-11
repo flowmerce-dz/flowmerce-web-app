@@ -1,0 +1,168 @@
+// lib/delivery/zr-express/operations.ts — Flowmerce
+//
+// Opérations logistiques chez ZR Express, pour lib/delivery/operations.ts
+// (qui porte l'éligibilité, l'idempotence et l'enregistrement). Serveur
+// uniquement.
+//
+//   Exchange → EXCHANGE        POST /parcels/exchange
+//   Refund   → REFUND          POST /parcels/refund  (isReturned, montant rendu)
+//   Repair   → REPAIR_PICKUP   POST /parcels/refund  (isReturned, montant 0)
+//              REPAIR_RESEND   POST /parcels, une fois le produit revenu chez
+//                              le marchand (étape 1 terminée)
+//
+// Sens de `amount` :
+//   EXCHANGE, REPAIR_RESEND : encaissé par le livreur auprès du client ;
+//   REFUND                  : rendu au client, déduit du solde ZR du marchand ;
+//   REPAIR_PICKUP           : toujours 0.
+//
+// Données client : le client, l'adresse et les téléphones du colis d'origine
+// ne font que transiter vers ZR. Rien n'est journalisé hormis des codes.
+
+import type { DeliveryOperationType } from '@prisma/client'
+import { log } from '@/lib/logger'
+import type {
+  CreatedOperation,
+  CreatedParcel,
+  OperationInput,
+  OperationPreview,
+  OperationTarget,
+} from '@/lib/delivery/types'
+import {
+  createExchange,
+  createParcel,
+  createRefund,
+  getDeliveryRate,
+  getParcelForOperation,
+  ZrExpressError,
+  type ZrAuth,
+  type ZrOperationParcel,
+  type ZrOperationResult,
+} from './client'
+import { defaultParcelWeightKg } from './config'
+import {
+  buildExchangeBody,
+  buildRefundBody,
+  buildResendBody,
+  findClaimedProduct,
+  operationDescription,
+  OperationBodyError,
+  resolveOperationProduct,
+} from './operation-bodies'
+
+/** Demande de création préparée : endpoint choisi par le type, corps prêt. */
+export interface ZrOperationRequest {
+  type: DeliveryOperationType
+  body: unknown
+}
+
+/** Message affichable pour une erreur ZR (jamais la clé, jamais de donnée client journalisée). */
+export function zrErrorMessage(err: unknown, phase: 'read' | 'create'): string {
+  if (err instanceof OperationBodyError) return err.message
+  if (!(err instanceof ZrExpressError)) return 'Une erreur est survenue. Réessayez.'
+  switch (err.code) {
+    case 'unauthorized': return 'Clé API ZR refusée. Reconnectez ZR Express dans Intégration livraison.'
+    case 'rate_limited': return 'Trop de requêtes vers ZR Express. Réessayez dans une minute.'
+    case 'unreachable':  return 'ZR Express est injoignable. Réessayez.'
+    case 'timeout':
+      return phase === 'create'
+        ? 'ZR Express n’a pas répondu à temps. L’opération a peut-être été créée : vérifiez dans votre espace ZR avant de réessayer.'
+        : 'ZR Express n’a pas répondu à temps. Réessayez.'
+    case 'unexpected':
+      if (err.status === 400 || err.status === 409 || err.status === 422) {
+        return `ZR a refusé la demande (HTTP ${err.status})${err.detail ? ` : ${err.detail}` : '.'}`
+      }
+      return 'Réponse inattendue de ZR Express. Réessayez.'
+  }
+}
+
+async function estimateRate(auth: Required<ZrAuth>, parcel: ZrOperationParcel): Promise<number | null> {
+  const targets = [parcel.deliveryAddress?.cityTerritoryId, parcel.deliveryAddress?.districtTerritoryId]
+    .filter((t): t is string => !!t)
+  for (const territory of targets) {
+    try {
+      const rate = await getDeliveryRate(auth, territory, parcel.deliveryType)
+      if (rate !== null) return rate
+    } catch (err) {
+      log.info('delivery.rate_unavailable', { provider: 'ZR_EXPRESS', err: err instanceof ZrExpressError ? err.code : 'internal' })
+      return null
+    }
+  }
+  return null
+}
+
+/**
+ * Fenêtre de confirmation : recharge le colis chez ZR. N'écrit rien.
+ *
+ * `canBeReturned` n'est PAS un critère de blocage : non documenté, il vaut
+ * false sur des colis livrés (cas normal d'une réclamation). C'est ZR qui
+ * accepte ou refuse l'opération ; son refus (4xx) est affiché tel quel.
+ */
+export async function previewZrOperation(
+  auth:   Required<ZrAuth>,
+  type:   DeliveryOperationType,
+  target: OperationTarget,
+): Promise<OperationPreview> {
+  const parcel   = await getParcelForOperation(auth, target.externalParcelId)
+  const claimed  = findClaimedProduct(parcel, target.matchedProductSku)
+  const products = parcel.orderedProducts
+    .filter((p): p is typeof p & { productId: string } => !!p.productId)
+    .map((p) => ({ productId: p.productId, name: p.productName, sku: p.productSku }))
+
+  return {
+    products,
+    preselectedProductId: claimed?.productId ?? null,
+    // Échange : le prix du retour est connu sur le colis ; sinon, tarif estimé.
+    estimatedFees: type === 'EXCHANGE' ? parcel.returnPrice : await estimateRate(auth, parcel),
+  }
+}
+
+/** Relit le colis d'origine et construit le corps, sans rien créer. */
+export async function buildZrOperation(
+  auth:  Required<ZrAuth>,
+  type:  DeliveryOperationType,
+  input: OperationInput,
+): Promise<ZrOperationRequest> {
+  // Colis d'origine, rechargé : données fraîches et contrôle du retour.
+  const parcel      = await getParcelForOperation(auth, input.externalParcelId)
+  const description = operationDescription(input.claimId)
+  const weightKg    = parcel.weight ?? defaultParcelWeightKg()
+  const { amount }  = input
+
+  if (type === 'EXCHANGE' || type === 'REPAIR_RESEND') {
+    const claimed  = findClaimedProduct(parcel, input.matchedProductSku)
+    const original = type === 'EXCHANGE' && input.productId
+      ? parcel.orderedProducts.find((p) => p.productId === input.productId) ?? null
+      : claimed
+    const product = resolveOperationProduct({
+      original,
+      catalog:        type === 'EXCHANGE' ? input.catalogProduct : null,
+      quantity:       input.quantity,
+      flowmercePrice: input.flowmercePrice,
+    })
+    return {
+      type,
+      body: type === 'EXCHANGE'
+        ? buildExchangeBody(parcel, { product, amount, description, weightKg })
+        : buildResendBody(parcel, { product, amount, description, weightKg }),
+    }
+  }
+  return { type, body: buildRefundBody(parcel, { amount, description }) }
+}
+
+/** Création chez ZR. Lève un `ZrExpressError`. */
+export async function createZrOperation(auth: Required<ZrAuth>, request: ZrOperationRequest): Promise<CreatedOperation> {
+  const result: ZrOperationResult = request.type === 'EXCHANGE'
+    ? await createExchange(auth, request.body)
+    : request.type === 'REPAIR_RESEND'
+      ? await createParcel(auth, request.body)
+      : await createRefund(auth, request.body)
+
+  const parcels: CreatedParcel[] = []
+  if (result.newParcel) {
+    parcels.push({ role: 'NEW', externalParcelId: result.newParcel.parcelId, trackingNumber: result.newParcel.trackingNumber })
+  }
+  if (result.returnParcel) {
+    parcels.push({ role: 'RETURN', externalParcelId: result.returnParcel.parcelId, trackingNumber: result.returnParcel.trackingNumber })
+  }
+  return { parcels, deliveryPrice: result.deliveryPrice, returnPrice: result.returnPrice }
+}

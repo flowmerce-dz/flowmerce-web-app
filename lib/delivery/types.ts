@@ -1,8 +1,16 @@
 // lib/delivery/types.ts — Flowmerce
 //
 // Contrat qu'implémente chaque transporteur côté serveur (lib/delivery/adapters.ts).
+// Le code métier (vérification d'une réclamation, opérations logistiques,
+// statut des colis, webhooks) ne passe que par ce contrat : aucun import d'un
+// client de transporteur hors de lib/delivery/<transporteur>/.
+//
+// Ce fichier ne contient que des types et des constantes pures : il reste
+// importable côté client.
 
 import type { z } from 'zod'
+import type { DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
+import type { DeliveryErrorCode } from './errors'
 
 /** Ligne affichée au marchand une fois connecté. Jamais un secret en clair. */
 export interface DeliveryDisplayField {
@@ -15,32 +23,248 @@ export type DeliveryVerifyResult =
   /** `reason` : code court pour les journaux ; `message` : texte affiché au marchand. */
   | { ok: false; reason: string; message: string }
 
-export interface DeliveryProviderAdapter<C> {
+// ── Capacités ────────────────────────────────────────────────────────────────
+
+/** Ce que Flowmerce sait faire avec ce transporteur. */
+export interface DeliveryCapabilities {
+  /** Vérification d'une réclamation : recherche du colis d'origine (`findOriginalShipment`). */
+  verifyShipment: boolean
+  /** Échange : nouveau colis vers le client, colis retour vers le marchand. */
+  exchange:       boolean
+  /** Remboursement : colis retour vers le marchand, montant rendu au client. */
+  refund:         boolean
+  /** Réparation, étape 1 : récupération du produit chez le client. */
+  repairPickup:   boolean
+  /** Réparation, étape 2 : renvoi du produit réparé. */
+  resend:         boolean
+  /** Endpoint de webhook déclaré par Flowmerce via l'API (`webhook.mode === 'auto'`). */
+  autoWebhook:    boolean
+  /** Statut d'un colis lisible à la demande (`fetchParcelStatus`). */
+  polling:        boolean
+}
+
+/** Capacité requise par chaque type d'opération. */
+export const OPERATION_CAPABILITY: Readonly<Record<DeliveryOperationType, keyof DeliveryCapabilities>> = {
+  EXCHANGE:      'exchange',
+  REFUND:        'refund',
+  REPAIR_PICKUP: 'repairPickup',
+  REPAIR_RESEND: 'resend',
+}
+
+// ── Étapes d'un colis ────────────────────────────────────────────────────────
+
+/** Étape d'un colis, indépendante du transporteur. */
+export type ParcelPhase =
+  | 'CREATED'
+  | 'IN_TRANSIT'
+  | 'DELIVERED'
+  | 'PICKED_UP'
+  | 'AWAITING_AT_OFFICE'
+  | 'BACK_TO_VENDOR'
+  | 'UNKNOWN'
+
+export const PARCEL_PHASE_LABELS: Record<ParcelPhase, string> = {
+  CREATED:            'Opération créée',
+  IN_TRANSIT:         'En cours',
+  DELIVERED:          'Livré au client',
+  PICKED_UP:          'Récupéré chez le client',
+  AWAITING_AT_OFFICE: 'En attente au bureau',
+  BACK_TO_VENDOR:     'Revenu chez le marchand',
+  UNKNOWN:            'État inconnu',
+}
+
+/** Statut d'un colis lu à la demande (suivi par interrogation). */
+export interface ParcelStatus {
+  /** Nom brut de l'état chez le transporteur ; null s'il n'en donne pas. */
+  rawStatus: string | null
+  /** Colis passé en retour ; null si le transporteur ne le dit pas. */
+  isReturn:  boolean | null
+  /** Date du dernier changement d'état ; null si inconnue. */
+  updatedAt: Date | null
+}
+
+// ── Colis d'origine d'une réclamation ────────────────────────────────────────
+
+/** Produit du colis d'origine, tel que le transporteur le décrit. */
+export interface ShipmentProduct {
+  productSku:  string | null
+  productName: string | null
+}
+
+/** Colis d'origine, normalisé. Les téléphones ne servent qu'à la comparaison. */
+export interface OriginalShipment {
+  externalParcelId: string
+  trackingNumber:   string | null
+  /** Colis revenu ou marqué en retour : il n'a jamais été remis au client. */
+  returned:         boolean
+  delivered:        boolean
+  /** Date de livraison ; null si inconnue ou pas encore livré. */
+  deliveredAt:      Date | null
+  /** Produits commandés ; null si le transporteur ne les fournit pas (pas de rapprochement). */
+  products:         ShipmentProduct[] | null
+  /** Téléphones du destinataire ; null si le transporteur ne les fournit pas (pas de comparaison). */
+  customerPhones:   ReadonlyArray<string | null> | null
+}
+
+export type OriginalShipmentLookup =
+  | { status: 'found'; shipment: OriginalShipment }
+  | { status: 'not_found' }
+  /** Plusieurs envois pour ce n° de commande : impossible de choisir. */
+  | { status: 'multiple'; count: number }
+  /**
+   * Transporteur en erreur. `parcel` : colis déjà identifié avant l'erreur
+   * (identifiants seulement, rien n'a pu être contrôlé).
+   */
+  | {
+      status: 'error'
+      code:   DeliveryErrorCode | 'internal'
+      parcel: { externalParcelId: string; trackingNumber: string | null } | null
+    }
+
+// ── Opérations logistiques ───────────────────────────────────────────────────
+
+/** Produit proposé au marchand dans la fenêtre de confirmation (nom et SKU seulement). */
+export interface DraftProduct {
+  productId: string
+  name:      string | null
+  sku:       string | null
+}
+
+/** Produit du catalogue du marchand chez le transporteur (échange vers un autre produit). */
+export interface CatalogProduct {
+  productId: string
+  name:      string | null
+  sku:       string | null
+  price:     number | null
+  length:    number | null
+  width:     number | null
+  height:    number | null
+  weight:    number | null
+}
+
+/** Colis d'origine visé par une opération. */
+export interface OperationTarget {
+  /** Identifiant du colis chez le transporteur (`ClaimShipment.externalParcelId`). */
+  externalParcelId:  string
+  /** SKU du produit réclamé, rapproché à la vérification. */
+  matchedProductSku: string | null
+}
+
+/** Données de la fenêtre de confirmation, lues chez le transporteur. */
+export interface OperationPreview {
+  products:             DraftProduct[]
+  preselectedProductId: string | null
+  /** Échange : prix du retour ; autres opérations : frais estimés. null : inconnus. */
+  estimatedFees:        number | null
+}
+
+/** Choix du marchand, déjà validés (montant, quantité, payeur). */
+export interface OperationInput extends OperationTarget {
+  claimId:        string
+  amount:         number
+  quantity:       number
+  /** Produit du colis d'origine (échange) ; null : le produit réclamé. */
+  productId:      string | null
+  /** Autre produit, choisi dans le catalogue (échange seulement). */
+  catalogProduct: CatalogProduct | null
+  /** Prix du produit enregistré dans Flowmerce, à défaut d'un prix chez le transporteur. */
+  flowmercePrice: number | null
+}
+
+/** Colis créé par une opération. */
+export interface CreatedParcel {
+  role:             DeliveryParcelRole
+  externalParcelId: string
+  trackingNumber:   string | null
+}
+
+export interface CreatedOperation {
+  /** Vide si le transporteur n'a renvoyé aucun identifiant de colis (suivi impossible). */
+  parcels:       CreatedParcel[]
+  deliveryPrice: number | null
+  returnPrice:   number | null
+}
+
+// ── Webhooks ─────────────────────────────────────────────────────────────────
+
+export type DeliveryWebhookAdapter<C> =
+  | {
+      /** Flowmerce déclare et supprime lui-même l'endpoint via l'API du transporteur. */
+      mode: 'auto'
+      /**
+       * URL publique du webhook de cette intégration (l'identifiant y figure) ;
+       * null si le serveur n'est pas configuré pour.
+       */
+      webhookUrl(integrationId: string): string | null
+      /**
+       * Déclare l'endpoint chez le transporteur et renvoie son secret de
+       * signature. `integrationId` voyage aussi dans un en-tête de chaque
+       * événement, vérifié par cohérence avec l'URL.
+       * Lève l'erreur du transporteur ; ne laisse pas d'endpoint sans secret.
+       */
+      register(credentials: C, input: { url: string; integrationId: string }): Promise<{ endpointId: string; secret: string }>
+      /** Supprime l'endpoint. Lève l'erreur du transporteur. */
+      unregister(credentials: C, endpointId: string): Promise<void>
+    }
+  | {
+      /** Le marchand colle lui-même l'URL dans l'espace du transporteur. */
+      mode: 'manual'
+      webhookUrl(integrationId: string): string | null
+    }
+
+// ── Contrat ──────────────────────────────────────────────────────────────────
+
+/**
+ * Un transporteur. `C` : forme de ses identifiants ; `R` : demande de création
+ * préparée par `buildOperation`, opaque pour le code métier.
+ *
+ * Erreurs : les méthodes qui « lèvent » lèvent une `DeliveryProviderError`
+ * (transporteur) ou une `OperationInputError` (demande impossible à construire).
+ */
+export interface DeliveryProviderAdapter<C, R = unknown> {
+  capabilities: DeliveryCapabilities
+
   /** Validation du formulaire. Les messages d'erreur ne citent jamais la valeur saisie. */
   credentialsSchema: z.ZodType<C>
   /** Vérification auprès du transporteur. Ne lève jamais. */
   verify(credentials: C): Promise<DeliveryVerifyResult>
   /** Champs affichés une fois connecté ; les secrets y sont masqués. */
   display(credentials: C): DeliveryDisplayField[]
-  /** Suivi automatique des colis par webhooks, si le transporteur le permet. */
-  tracking?: DeliveryTrackingAdapter<C>
-}
 
-export interface DeliveryTrackingAdapter<C> {
+  /** Textes affichés au marchand, propres au transporteur. */
+  messages: {
+    /** Identifiants enregistrés indéchiffrables. */
+    credentialsUnreadable: string
+  }
+  /** Message affichable pour une erreur levée par cet adaptateur. Jamais de secret. */
+  errorMessage(err: unknown, phase: 'read' | 'create'): string
+
+  /** Colis d'origine d'une commande (vérification d'une réclamation). Ne lève jamais. */
+  findOriginalShipment(
+    credentials: C,
+    orderId:     string,
+    options?:    { signal?: AbortSignal },
+  ): Promise<OriginalShipmentLookup>
+
+  /** Données de la fenêtre de confirmation. Relit le colis d'origine ; ne crée rien. Lève. */
+  previewOperation(credentials: C, type: DeliveryOperationType, target: OperationTarget): Promise<OperationPreview>
   /**
-   * URL publique du webhook de cette intégration (l'identifiant y figure) ;
-   * null si le serveur n'est pas configuré pour.
+   * Relit le colis d'origine et construit la demande de création, SANS rien
+   * créer : appelée avant la prise du verrou anti double soumission. Lève.
    */
-  webhookUrl(integrationId: string): string | null
-  /**
-   * Déclare l'endpoint chez le transporteur et renvoie son secret de
-   * signature. `integrationId` voyage aussi dans un en-tête de chaque
-   * événement, vérifié par cohérence avec l'URL.
-   * Lève l'erreur du transporteur ; ne laisse pas d'endpoint sans secret.
-   */
-  register(credentials: C, input: { url: string; integrationId: string }): Promise<{ endpointId: string; secret: string }>
-  /** Supprime l'endpoint. Lève l'erreur du transporteur. */
-  unregister(credentials: C, endpointId: string): Promise<void>
+  buildOperation(credentials: C, type: DeliveryOperationType, input: OperationInput): Promise<R>
+  /** Crée l'opération chez le transporteur. Lève. */
+  createOperation(credentials: C, type: DeliveryOperationType, request: R): Promise<CreatedOperation>
+  /** Recherche dans le catalogue du marchand (échange vers un autre produit). Lève. */
+  searchCatalog?(credentials: C, keyword: string): Promise<CatalogProduct[]>
+
+  /** Étape d'un colis d'après le nom brut de son état. `null` : aucun événement reçu. */
+  parcelPhase(rawStatus: string | null): ParcelPhase
+  /** Statut actuel d'un colis, pour le suivi par interrogation (`capabilities.polling`). Lève. */
+  fetchParcelStatus?(credentials: C, externalParcelId: string): Promise<ParcelStatus>
+
+  /** Suivi des colis par webhooks, si le transporteur le permet. */
+  webhook?: DeliveryWebhookAdapter<C>
 }
 
 /** Masque un secret : seuls ses 4 derniers caractères restent visibles. */

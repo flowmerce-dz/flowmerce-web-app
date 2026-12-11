@@ -18,7 +18,7 @@ import { BTN_GHOST, BTN_PRIMARY, Card, CardTitle, FIELD } from "@/components/das
 import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
 import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics-view";
 import type { OperationDraft } from "@/lib/delivery/operations";
-import type { ZrCatalogProduct } from "@/lib/delivery/zr-express/client";
+import type { CatalogProduct } from "@/lib/delivery/types";
 import {
   createLogisticsAction,
   prepareLogisticsAction,
@@ -109,6 +109,7 @@ export function ZrLogistics({ claimId, view }: { claimId: string; view: ClaimLog
         <ConfirmDialog
           claimId={claimId}
           type={dialog}
+          catalogSearch={view.catalogSearch}
           onClose={() => setDialog(null)}
         />
       )}
@@ -200,15 +201,18 @@ function OperationItem({ op }: { op: OperationView }) {
 
 type ProductChoice =
   | { kind: "original"; productId: string }
-  | { kind: "catalog"; product: ZrCatalogProduct };
+  | { kind: "catalog"; product: CatalogProduct };
 
 function ConfirmDialog({
   claimId,
   type,
+  catalogSearch,
   onClose,
 }: {
   claimId: string;
   type: DeliveryOperationType;
+  /** Le transporteur propose un catalogue : recherche d'un autre produit. */
+  catalogSearch: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -220,7 +224,7 @@ function ConfirmDialog({
   const [quantity, setQuantity] = useState("1");
   const [choice, setChoice] = useState<ProductChoice | null>(null);
   const [keyword, setKeyword] = useState("");
-  const [results, setResults] = useState<ZrCatalogProduct[] | null>(null);
+  const [results, setResults] = useState<CatalogProduct[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -355,42 +359,46 @@ function ConfirmDialog({
                           Catalogue : {choice.product.name ?? choice.product.productId}
                         </p>
                       )}
-                      <div className="mt-2 flex gap-2">
-                        <input
-                          type="search"
-                          value={keyword}
-                          onChange={(e) => setKeyword(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
-                          placeholder="Autre produit du catalogue ZR"
-                          aria-label="Rechercher un produit dans le catalogue ZR"
-                          className={FIELD}
-                        />
-                        <button type="button" className={BTN_GHOST} onClick={runSearch} disabled={searching || keyword.trim().length < 2}>
-                          {searching ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Search size={14} aria-hidden />}
-                          Chercher
-                        </button>
-                      </div>
-                      {searchError && <p role="alert" className="text-[12px] text-error">{searchError}</p>}
-                      {results && (
-                        results.length === 0 ? (
-                          <p className="text-[12px] text-faint">Aucun produit trouvé.</p>
-                        ) : (
-                          <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto p-0">
-                            {results.map((r) => (
-                              <li key={r.productId}>
-                                <button
-                                  type="button"
-                                  onClick={() => setChoice({ kind: "catalog", product: r })}
-                                  className="w-full rounded-control px-2 py-1 text-left text-[12px] text-ink hover:bg-page"
-                                >
-                                  {r.name ?? r.productId}
-                                  {r.sku && <span className="ml-2 font-mono text-faint">{r.sku}</span>}
-                                  {r.price != null && <span className="ml-2 tabular-nums text-faint">{fmtDa(r.price)}</span>}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )
+                      {catalogSearch && (
+                        <>
+                          <div className="mt-2 flex gap-2">
+                            <input
+                              type="search"
+                              value={keyword}
+                              onChange={(e) => setKeyword(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
+                              placeholder="Autre produit du catalogue ZR"
+                              aria-label="Rechercher un produit dans le catalogue ZR"
+                              className={FIELD}
+                            />
+                            <button type="button" className={BTN_GHOST} onClick={runSearch} disabled={searching || keyword.trim().length < 2}>
+                              {searching ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Search size={14} aria-hidden />}
+                              Chercher
+                            </button>
+                          </div>
+                          {searchError && <p role="alert" className="text-[12px] text-error">{searchError}</p>}
+                          {results && (
+                            results.length === 0 ? (
+                              <p className="text-[12px] text-faint">Aucun produit trouvé.</p>
+                            ) : (
+                              <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto p-0">
+                                {results.map((r) => (
+                                  <li key={r.productId}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setChoice({ kind: "catalog", product: r })}
+                                      className="w-full rounded-control px-2 py-1 text-left text-[12px] text-ink hover:bg-page"
+                                    >
+                                      {r.name ?? r.productId}
+                                      {r.sku && <span className="ml-2 font-mono text-faint">{r.sku}</span>}
+                                      {r.price != null && <span className="ml-2 tabular-nums text-faint">{fmtDa(r.price)}</span>}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )
+                          )}
+                        </>
                       )}
                       <label className="mt-2 flex items-center gap-2 text-[12px] text-body">
                         Quantité

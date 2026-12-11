@@ -18,7 +18,7 @@ import { log } from '@/lib/logger'
 import { assertEncryptionKey, decrypt, encrypt, EncryptionKeyError } from '@/lib/crypto/encryption'
 import { DELIVERY_ADAPTERS } from './adapters'
 import type { DeliveryDisplayField } from './types'
-import { registerTrackingWebhook, unregisterWebhookQuietly } from './tracking-webhooks'
+import { autoWebhookOf, registerTrackingWebhook, unregisterWebhookQuietly } from './tracking-webhooks'
 
 export const encryptionContext = (vendorId: string, provider: DeliveryProvider) =>
   `delivery:${vendorId}:${provider}`
@@ -52,7 +52,7 @@ export interface DeliveryIntegrationView {
 function trackingState(row: {
   id: string; provider: DeliveryProvider; webhookStatus: string; webhookUrl: string | null
 }): DeliveryIntegrationView['tracking'] {
-  const tracking = DELIVERY_ADAPTERS[row.provider].tracking
+  const tracking = autoWebhookOf(row.provider)
   if (!tracking) return 'unsupported'
   if (row.webhookStatus !== 'ACTIVE') return 'unavailable'
   return row.webhookUrl !== null && row.webhookUrl === tracking.webhookUrl(row.id) ? 'active' : 'outdated'
@@ -142,7 +142,7 @@ export async function connectDeliveryIntegration(
   // Modification de la clé : l'endpoint déclaré avec l'ancienne est supprimé
   // avant d'être oublié. Ancienne clé d'abord ; si elle est révoquée, la
   // nouvelle peut encore le supprimer quand le compte (tenant) est le même.
-  if (adapter.tracking) {
+  if (autoWebhookOf(provider)) {
     const previous = await prisma.deliveryIntegration.findUnique({
       where:  { vendorId_provider: { vendorId, provider } },
       select: { credentials: true, webhookEndpointId: true },
@@ -186,7 +186,7 @@ export async function connectDeliveryIntegration(
 
   log.info('delivery.connected', { provider, vendorId })
 
-  if (adapter.tracking) {
+  if (autoWebhookOf(provider)) {
     // Jamais bloquant : la connexion est acquise, le suivi peut être relancé.
     await registerTrackingWebhook(vendorId, provider).catch((err) =>
       log.error('delivery.webhook_register_error', { provider, vendorId, err: err instanceof Error ? err.name : 'unknown' }),
@@ -205,7 +205,7 @@ export async function connectDeliveryIntegration(
  */
 export async function deleteDeliveryIntegration(vendorId: string, provider: DeliveryProvider): Promise<void> {
   const adapter = DELIVERY_ADAPTERS[provider]
-  if (adapter.tracking) {
+  if (autoWebhookOf(provider)) {
     const row = await prisma.deliveryIntegration.findUnique({
       where:  { vendorId_provider: { vendorId, provider } },
       select: { credentials: true, webhookEndpointId: true },

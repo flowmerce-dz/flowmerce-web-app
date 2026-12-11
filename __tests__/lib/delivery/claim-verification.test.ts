@@ -14,12 +14,12 @@ vi.mock('@/lib/logger', () => ({ log: mockLog }))
 import {
   matchProduct,
   normalizeProductName,
-  parseZrDate,
   phoneKey,
   phoneMatches,
   verifyClaimShipment,
   VERIFICATION_TIMEOUT_MS,
 } from '@/lib/delivery/claim-verification'
+import { parseZrDate } from '@/lib/delivery/zr-express/dates'
 
 const ORDER = 'ALM-2026-000250'
 let zr: ReturnType<typeof createFakeZr>

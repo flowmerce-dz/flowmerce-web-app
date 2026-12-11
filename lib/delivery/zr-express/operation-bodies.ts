@@ -12,10 +12,11 @@
 // externalId, et originalParcelId (sauf POST /parcels). `stateId` et
 // `hubStockId` ne sont jamais envoyés.
 
+import { OperationInputError } from '@/lib/delivery/errors'
 import type { ZrCatalogProduct, ZrOperationParcel, ZrOperationProduct } from './client'
 
 /** Construction impossible : message affichable au marchand. */
-export class OperationBodyError extends Error {
+export class OperationBodyError extends OperationInputError {
   constructor(message: string) {
     super(message)
     this.name = 'OperationBodyError'

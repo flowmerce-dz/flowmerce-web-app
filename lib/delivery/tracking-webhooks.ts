@@ -1,7 +1,8 @@
 // lib/delivery/tracking-webhooks.ts — Flowmerce
 //
 // Suivi automatique des colis : déclaration et suppression de l'endpoint de
-// webhook chez le transporteur. Serveur uniquement.
+// webhook chez le transporteur (adaptateurs en `webhook.mode === 'auto'`).
+// Serveur uniquement.
 //
 //   · à la connexion, juste après la vérification de la clé : déclaration ;
 //   · échec : l'intégration reste connectée, `webhookStatus = UNAVAILABLE`,
@@ -22,7 +23,8 @@ import { log } from '@/lib/logger'
 import { decrypt, encrypt } from '@/lib/crypto/encryption'
 import { DELIVERY_ADAPTERS } from './adapters'
 import { encryptionContext, markDeliveryIntegrationUnverified } from './integrations'
-import { ZrExpressError } from './zr-express/client'
+import { DeliveryProviderError } from './errors'
+import type { DeliveryWebhookAdapter } from './types'
 
 export const webhookSecretContext = (vendorId: string, provider: DeliveryProvider) =>
   `delivery-webhook:${vendorId}:${provider}`
@@ -39,7 +41,15 @@ const MESSAGES = {
 } as const
 
 function errorCode(err: unknown): string {
-  return err instanceof ZrExpressError ? err.code : err instanceof Error ? err.name : 'unknown'
+  return err instanceof DeliveryProviderError ? err.code : err instanceof Error ? err.name : 'unknown'
+}
+
+type AutoWebhook = Extract<DeliveryWebhookAdapter<unknown>, { mode: 'auto' }>
+
+/** Webhook déclarable par Flowmerce via l'API du transporteur ; null sinon. */
+export function autoWebhookOf(provider: DeliveryProvider): AutoWebhook | null {
+  const webhook = DELIVERY_ADAPTERS[provider].webhook
+  return webhook?.mode === 'auto' ? webhook : null
 }
 
 /**
@@ -52,7 +62,7 @@ export async function unregisterWebhookQuietly(
   credentials: unknown,
   endpointId:  string,
 ): Promise<boolean> {
-  const tracking = DELIVERY_ADAPTERS[provider].tracking
+  const tracking = autoWebhookOf(provider)
   if (!tracking) return true
   try {
     await tracking.unregister(credentials, endpointId)
@@ -72,7 +82,7 @@ export async function unregisterWebhookQuietly(
  */
 export async function registerTrackingWebhook(vendorId: string, provider: DeliveryProvider): Promise<TrackingResult> {
   const adapter  = DELIVERY_ADAPTERS[provider]
-  const tracking = adapter.tracking
+  const tracking = autoWebhookOf(provider)
   if (!tracking) return { ok: false, message: MESSAGES.unsupported }
 
   const row = await prisma.deliveryIntegration.findUnique({

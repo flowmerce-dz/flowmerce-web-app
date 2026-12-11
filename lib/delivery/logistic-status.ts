@@ -1,8 +1,9 @@
 // lib/delivery/logistic-status.ts — Flowmerce
 //
 // Statut logistique d'une opération, calculé à partir de ses colis, puis
-// statut logistique d'une réclamation (badge, suivi client). Fonctions pures,
-// importables côté client comme côté serveur.
+// statut logistique d'une réclamation (badge, suivi client). Fonctions pures ;
+// l'étape d'un colis vient de l'adaptateur de son transporteur, donc serveur
+// uniquement (côté client, n'importer que les types).
 //
 // Règles (une seule source) :
 //   · Échange terminé       : nouveau colis livré ET colis retour revenu chez le marchand.
@@ -12,7 +13,7 @@
 //                             quand le colis de renvoi (REPAIR_RESEND) est livré.
 //   · Échec                 : `isReturn: true` sur le nouveau colis (échange) ou
 //                             sur le colis de renvoi (réparation).
-//   · État ZR inconnu       : compte comme « en cours », ne casse rien.
+//   · État inconnu          : compte comme « en cours », ne casse rien.
 
 import type {
   DeliveryOperationRequestStatus,
@@ -20,7 +21,8 @@ import type {
   DeliveryParcelRole,
   DeliveryProvider,
 } from '@prisma/client'
-import { zrStatePhase, type ParcelPhase } from './zr-express/states'
+import { DELIVERY_ADAPTERS } from './adapters'
+import type { ParcelPhase } from './types'
 
 export type LogisticStatus = 'CREATED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED'
 
@@ -36,11 +38,9 @@ export interface ParcelState {
   isReturn:     boolean
 }
 
-/** Étape d'un colis selon son transporteur (table centralisée par transporteur). */
+/** Étape d'un colis selon son transporteur (table propre à chaque adaptateur). */
 export function parcelPhase(provider: DeliveryProvider, rawStateName: string | null): ParcelPhase {
-  switch (provider) {
-    case 'ZR_EXPRESS': return zrStatePhase(rawStateName)
-  }
+  return DELIVERY_ADAPTERS[provider].parcelPhase(rawStateName)
 }
 
 /** Statut logistique d'une opération créée chez le transporteur. */

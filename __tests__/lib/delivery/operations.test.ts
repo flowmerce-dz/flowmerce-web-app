@@ -21,9 +21,9 @@ import {
   prepareOperation,
   searchCatalog,
   PENDING_STALE_MS,
-  zrErrorMessage,
 } from '@/lib/delivery/operations'
 import { ZrExpressError } from '@/lib/delivery/zr-express/client'
+import { zrErrorMessage } from '@/lib/delivery/zr-express/operations'
 
 let zr: ReturnType<typeof createFakeZr>
 const VENDOR = 'vendorA'

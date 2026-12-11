@@ -5,17 +5,11 @@
 // colis passe en étape « UNKNOWN », son nom brut est conservé et affiché tel
 // quel, et le statut logistique le traite comme « en cours ».
 //
-// Importable côté client comme côté serveur (aucune dépendance).
+// Importable côté client comme côté serveur (aucune dépendance serveur).
 
-/** Étape d'un colis, indépendante du transporteur. */
-export type ParcelPhase =
-  | 'CREATED'
-  | 'IN_TRANSIT'
-  | 'DELIVERED'
-  | 'PICKED_UP'
-  | 'AWAITING_AT_OFFICE'
-  | 'BACK_TO_VENDOR'
-  | 'UNKNOWN'
+import { PARCEL_PHASE_LABELS, type ParcelPhase } from '@/lib/delivery/types'
+
+export type { ParcelPhase }
 
 const ZR_STATE_PHASES: Record<string, Exclude<ParcelPhase, 'UNKNOWN'>> = {
   // Opération créée
@@ -56,16 +50,6 @@ export function zrStatePhase(rawStateName: string | null | undefined): ParcelPha
   const key = rawStateName?.trim().toLowerCase()
   if (!key) return 'CREATED'
   return Object.prototype.hasOwnProperty.call(ZR_STATE_PHASES, key) ? ZR_STATE_PHASES[key] : 'UNKNOWN'
-}
-
-export const PARCEL_PHASE_LABELS: Record<ParcelPhase, string> = {
-  CREATED:            'Opération créée',
-  IN_TRANSIT:         'En cours',
-  DELIVERED:          'Livré au client',
-  PICKED_UP:          'Récupéré chez le client',
-  AWAITING_AT_OFFICE: 'En attente au bureau',
-  BACK_TO_VENDOR:     'Revenu chez le marchand',
-  UNKNOWN:            'État inconnu',
 }
 
 /** Libellé affiché d'un état : l'étape connue, sinon le nom brut tel quel. */

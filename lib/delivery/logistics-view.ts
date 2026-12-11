@@ -1,12 +1,14 @@
 // lib/delivery/logistics-view.ts — Flowmerce
 //
-// Données de la section « Logistique ZR » du détail d'une réclamation.
+// Données de la section « Logistique » du détail d'une réclamation.
 // Serveur uniquement ; le résultat est sérialisable et ne contient ni secret,
 // ni donnée client (seulement des identifiants de suivi et des états).
 
 import type { DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { availableActions, isRetryable, isZrIntegrationActive } from './operations'
+import { DELIVERY_ADAPTERS } from './adapters'
+import { availableActions, isDeliveryIntegrationActive, isRetryable } from './operations'
+import { isDeliveryProvider } from './providers'
 import {
   claimLogistics,
   computeLogisticStatus,
@@ -16,7 +18,7 @@ import {
   type ClaimLogistics,
   type LogisticStatus,
 } from './logistic-status'
-import { PARCEL_PHASE_LABELS } from './zr-express/states'
+import { PARCEL_PHASE_LABELS } from './types'
 
 export interface ParcelEventView {
   label:      string
@@ -51,7 +53,7 @@ export interface OperationView {
   errorMessage:   string | null
   createdAt:      string
   completedAt:    string | null
-  /** PENDING depuis trop longtemps : issue inconnue chez ZR. */
+  /** PENDING depuis trop longtemps : issue inconnue chez le transporteur. */
   stalePending:   boolean
   parcels:        ParcelView[]
 }
@@ -61,6 +63,8 @@ export interface ClaimLogisticsView {
   visible:    boolean
   canAct:     boolean
   actions:    DeliveryOperationType[]
+  /** Le transporteur du colis a un catalogue consultable (échange vers un autre produit). */
+  catalogSearch: boolean
   status:     ClaimLogistics | null
   operations: OperationView[]
 }
@@ -104,12 +108,13 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
       },
     },
   })
-  const empty: ClaimLogisticsView = { visible: false, canAct: false, actions: [], status: null, operations: [] }
+  const empty: ClaimLogisticsView = { visible: false, canAct: false, actions: [], catalogSearch: false, status: null, operations: [] }
   if (!claim) return empty
 
   const now      = new Date()
   const canAct   = vendorId !== null && claim.vendorId === vendorId
-  const active   = canAct ? await isZrIntegrationActive(vendorId) : false
+  const provider = isDeliveryProvider(claim.shipment?.provider) ? claim.shipment.provider : null
+  const active   = canAct && provider ? await isDeliveryIntegrationActive(vendorId, provider) : false
   const actions  = canAct ? availableActions(claim, active, now) : []
 
   const operations: OperationView[] = [...claim.deliveryOperations]
@@ -164,6 +169,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
     visible: actions.length > 0 || operations.length > 0,
     canAct,
     actions,
+    catalogSearch: provider !== null && !!DELIVERY_ADAPTERS[provider].searchCatalog,
     status,
     operations,
   }

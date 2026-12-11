@@ -8,7 +8,9 @@
 //   1. une valeur dans l'enum `DeliveryProvider` (prisma/schema.prisma) + migration ;
 //   2. son entrée ici (TypeScript l'exige via `satisfies`) ;
 //   3. son client et son adaptateur dans lib/delivery/<transporteur>/, déclaré
-//      dans lib/delivery/adapters.ts ;
+//      dans lib/delivery/adapters.ts. L'adaptateur implémente le contrat de
+//      lib/delivery/types.ts et déclare ses `capabilities` : une opération
+//      non prise en charge n'est jamais proposée au marchand ;
 //   4. son formulaire dans components/delivery/forms.tsx.
 
 import type { DeliveryProvider } from '@prisma/client'
