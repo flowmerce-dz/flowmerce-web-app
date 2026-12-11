@@ -10,7 +10,7 @@ import { DeliveryProviderCard } from "@/components/delivery/DeliveryProviderCard
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
-import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS } from "@/lib/delivery/providers";
+import { AVAILABLE_DELIVERY_PROVIDER_KEYS, DELIVERY_PROVIDERS } from "@/lib/delivery/providers";
 import { listDeliveryIntegrations } from "@/lib/delivery/integrations";
 import { connectDeliveryAction, disconnectDeliveryAction, enableTrackingAction } from "./actions";
 
@@ -33,7 +33,7 @@ export default async function DeliveryIntegrationPage() {
       />
 
       <ul className="m-0 list-none space-y-4 p-0">
-        {DELIVERY_PROVIDER_KEYS.map((provider) => (
+        {AVAILABLE_DELIVERY_PROVIDER_KEYS.map((provider) => (
           <li key={provider}>
             <DeliveryProviderCard
               provider={provider}

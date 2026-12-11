@@ -6,6 +6,7 @@
 
 import type { DeliveryProvider } from '@prisma/client'
 import type { DeliveryProviderAdapter } from './types'
+import { yalidineAdapter } from './yalidine/adapter'
 import { zrExpressAdapter } from './zr-express/adapter'
 
 // `unknown` : chaque adaptateur valide lui-même la forme de ses identifiants
@@ -13,4 +14,5 @@ import { zrExpressAdapter } from './zr-express/adapter'
 // `buildOperation` produit la demande que reçoit sa `createOperation`.
 export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapter<unknown> } = {
   ZR_EXPRESS: zrExpressAdapter as DeliveryProviderAdapter<unknown>,
+  YALIDINE:   yalidineAdapter as DeliveryProviderAdapter<unknown>,
 }

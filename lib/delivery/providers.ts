@@ -18,16 +18,31 @@ import type { DeliveryProvider } from '@prisma/client'
 export interface DeliveryProviderInfo {
   label:       string
   description: string
+  /** false : intégration pas encore prête, transporteur masqué et connexion refusée. */
+  available:   boolean
 }
 
 export const DELIVERY_PROVIDERS = {
   ZR_EXPRESS: {
     label:       'ZR Express',
     description: 'Société de livraison en Algérie. Connexion par jeton API (secretKey + tenantId).',
+    available:   true,
+  },
+  YALIDINE: {
+    label:       'Yalidine',
+    description: 'Société de livraison en Algérie.',
+    available:   false,
   },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]
+
+/** Transporteurs proposés au marchand (page Intégration livraison, connexion). */
+export const AVAILABLE_DELIVERY_PROVIDER_KEYS = DELIVERY_PROVIDER_KEYS.filter((p) => DELIVERY_PROVIDERS[p].available)
+
+export function isAvailableDeliveryProvider(value: unknown): value is DeliveryProvider {
+  return isDeliveryProvider(value) && DELIVERY_PROVIDERS[value].available
+}
 
 export function isDeliveryProvider(value: unknown): value is DeliveryProvider {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DELIVERY_PROVIDERS, value)

@@ -63,6 +63,12 @@ function ZrExpressFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+/** Transporteur pas encore disponible (masqué de la page) : aucun champ. */
+function UnavailableFields() {
+  return <p className="text-[13px] text-body">Bientôt disponible.</p>;
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
+  YALIDINE:   UnavailableFields,
 };

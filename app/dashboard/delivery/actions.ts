@@ -12,7 +12,7 @@ import { getSessionServer } from "@/lib/getSession";
 import { log } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
-import { isDeliveryProvider } from "@/lib/delivery/providers";
+import { isAvailableDeliveryProvider, isDeliveryProvider } from "@/lib/delivery/providers";
 import { connectDeliveryIntegration, deleteDeliveryIntegration } from "@/lib/delivery/integrations";
 import { registerTrackingWebhook } from "@/lib/delivery/tracking-webhooks";
 import type { DeliveryActionResult } from "@/components/delivery/DeliveryProviderCard";
@@ -44,7 +44,8 @@ export async function connectDeliveryAction(
   provider: string,
   formData: FormData,
 ): Promise<DeliveryActionResult> {
-  if (!isDeliveryProvider(provider)) return { ok: false, error: GENERIC_ERROR };
+  // Transporteur pas encore prêt (catalogue `available: false`) : connexion refusée.
+  if (!isAvailableDeliveryProvider(provider)) return { ok: false, error: GENERIC_ERROR };
   try {
     const vendorId = await currentVendorId();
     if (!vendorId) return { ok: false, error: GENERIC_ERROR };

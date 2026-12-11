@@ -544,6 +544,7 @@ model ClaimNotificationLog {
 
 enum DeliveryProvider {
   ZR_EXPRESS
+  YALIDINE
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.
@@ -652,6 +653,16 @@ enum DeliveryOperationType {
 }
 
 /// Issue de la demande de création chez le transporteur.
+/// Étape que le transporteur ne réalise pas et que le marchand confirme lui-même
+/// depuis la réclamation (ex. Yalidine, qui ne rembourse pas le client et ne
+/// signale pas la réception chez le marchand).
+enum DeliveryManualStep {
+  /// Remboursement : « Remboursement effectué » (montant rendu au client par le marchand).
+  REFUND_PAID
+  /// Réparation, étape 1 : « Produit reçu » chez le marchand.
+  PRODUCT_RECEIVED
+}
+
 enum DeliveryOperationRequestStatus {
   /// Enregistrée, appel au transporteur en cours (verrou anti double clic).
   PENDING
@@ -674,26 +685,33 @@ enum DeliveryParcelRole {
 }
 
 model DeliveryOperation {
-  id             String                         @id @default(cuid())
-  claimId        String
-  provider       DeliveryProvider
-  type           DeliveryOperationType
-  requestStatus  DeliveryOperationRequestStatus @default(PENDING)
+  id                  String                         @id @default(cuid())
+  claimId             String
+  provider            DeliveryProvider
+  type                DeliveryOperationType
+  requestStatus       DeliveryOperationRequestStatus @default(PENDING)
   /// Statut logistique calculé à partir des colis (lib/delivery/logistic-status.ts) ;
   /// nul tant que l'opération n'est pas créée chez le transporteur.
-  logisticStatus String?
+  logisticStatus      String?
   /// Montant en DA : encaissé auprès du client (échange, renvoi) ou rendu au
   /// client (remboursement). Voir le sens exact par type dans operations.ts.
-  amount         Float
-  feePayer       DeliveryFeePayer
-  deliveryPrice  Float?
-  returnPrice    Float?
+  amount              Float
+  feePayer            DeliveryFeePayer
+  deliveryPrice       Float?
+  returnPrice         Float?
   /// Message affiché au marchand en cas d'échec. Jamais de donnée client.
-  errorMessage   String?
-  createdById    String?
-  completedAt    DateTime?
-  createdAt      DateTime                       @default(now())
-  updatedAt      DateTime                       @updatedAt
+  errorMessage        String?
+  createdById         String?
+  /// Étape à confirmer par le marchand ; null : aucune (tout est suivi par le
+  /// transporteur, cas de ZR Express). À faire tant que `manualConfirmedAt` est nul.
+  manualStep          DeliveryManualStep?
+  /// Confirmation de l'étape manuelle par le marchand.
+  manualConfirmedAt   DateTime?
+  /// Utilisateur qui a confirmé (même convention que `createdById` : sans clé étrangère).
+  manualConfirmedById String?
+  completedAt         DateTime?
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
 
   claim   Claim            @relation(fields: [claimId], references: [id], onDelete: Cascade)
   parcels DeliveryParcel[]
