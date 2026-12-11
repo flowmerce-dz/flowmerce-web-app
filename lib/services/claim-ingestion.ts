@@ -4,7 +4,9 @@
 // (lib/services/return-submission → POST /api/v1/returns).
 // Garantit que :
 //   - La structure `prediction` JSONB est identique (14 champs canoniques).
-//   - La déduplication se fait sur (vendorId, orderId).
+//   - La déduplication se fait sur (vendorId, orderId, orderLineKey) : une
+//     réclamation par commande, ou une par produit quand le colis du
+//     transporteur et le SKU sont connus (voir `orderLineKeyFor`).
 //   - L'auto-approve / auto-reject AI_AUTO s'applique dès qu'une décision IA
 //     est disponible.
 //
@@ -26,6 +28,17 @@ import { telegramNotifyVendorNewClaim } from '@/lib/telegram/notify'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { log } from '@/lib/logger'
 import type { AIDecision } from '@/lib/constants'
+import type { ClaimShipmentRecord } from '@/lib/delivery/claim-verification'
+
+/**
+ * Clé d'unicité de la réclamation dans sa commande (`Claim.orderLineKey`).
+ * Vide sauf si le colis du transporteur ET le SKU du produit réclamé sont
+ * connus : la commande accepte alors une réclamation par produit du colis.
+ */
+export function orderLineKeyFor(shipment: ClaimShipmentRecord | null | undefined): string {
+  if (!shipment?.externalParcelId || !shipment.matchedProductSku) return ''
+  return `zr:${shipment.externalParcelId}:${shipment.matchedProductSku}`
+}
 
 // ─────────────────────────────────────────────────────────────
 // Structure canonique de `prediction` (14 champs de base, ordre fixe).
@@ -146,6 +159,11 @@ export interface IngestClaimInput {
   // boutique reçoit un 422 et informe son client elle-même — un mail de notre
   // part ferait doublon avec le sien.
   policyViolation?: { code: string; message: string; notify: boolean } | null
+
+  // Colis du transporteur, quand le marchand a une intégration livraison
+  // active (lib/delivery/claim-verification). Créé avec la réclamation, dans la
+  // même transaction. Absent : comportement d'origine.
+  shipment?: ClaimShipmentRecord | null
 }
 
 export type IngestClaimResult =
@@ -164,7 +182,13 @@ export type IngestClaimResult =
       }
       customerPastReturns: number
     }
-  | { ok: false; code: 'DUPLICATE_CLAIM'; existingClaimId?: string }
+  | {
+      ok: false
+      code: 'DUPLICATE_CLAIM'
+      /** `product` : ce produit du colis est déjà réclamé ; `order` : la commande l'est. */
+      scope: 'order' | 'product'
+      existingClaimId?: string
+    }
 
 // ─────────────────────────────────────────────────────────────
 // Service principal
@@ -174,6 +198,9 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   const customerPhoneNorm = input.customerPhone?.trim() || null
   const customerIdNorm    = input.customerId?.trim() || null
   const policyViolation   = input.policyViolation ?? null
+  const shipment          = input.shipment ?? null
+  const orderLineKey      = orderLineKeyFor(shipment)
+  const duplicateScope    = orderLineKey ? 'product' : 'order'
 
   // 1. Fraud score
   const { record: fraudRecord } = await findOrCreateFraudRecord(
@@ -214,12 +241,14 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
       }
     : null
 
-  // 3. Création atomique : dédup (vendorId, orderId) + incrément fraud record
+  // 3. Création atomique : dédup (vendorId, orderId, orderLineKey) + incrément
+  //    fraud record. La lecture préalable donne l'identifiant du doublon ; la
+  //    garantie face aux soumissions simultanées est l'index unique (P2002).
   let claim
   try {
     claim = await prisma.$transaction(async (tx) => {
       const dup = await tx.claim.findFirst({
-        where:  { vendorId: input.vendor.id, orderId: input.orderId },
+        where:  { vendorId: input.vendor.id, orderId: input.orderId, orderLineKey },
         select: { id: true },
       })
       if (dup) {
@@ -237,6 +266,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           vendorId:      input.vendor.id,
           apiKeyId:      input.apiKeyId ?? null,
           orderId:       input.orderId,
+          orderLineKey,
           customerId:    customerIdNorm,
           customerName:  input.customerName.trim(),
           customerEmail: customerEmailNorm,
@@ -280,6 +310,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           mlInput:       enrichedMlPayload
             ? (enrichedMlPayload as Prisma.InputJsonValue)
             : Prisma.JsonNull,
+          ...(shipment && { shipment: { create: shipment } }),
         },
       })
 
@@ -293,7 +324,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   } catch (err: unknown) {
     const e = err as { code?: string; existingClaimId?: string }
     if (e?.code === 'DUPLICATE_CLAIM' || e?.code === 'P2002') {
-      return { ok: false, code: 'DUPLICATE_CLAIM', existingClaimId: e.existingClaimId }
+      return { ok: false, code: 'DUPLICATE_CLAIM', scope: duplicateScope, existingClaimId: e.existingClaimId }
     }
     throw err
   }
@@ -400,6 +431,8 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           status:        claim.status,
           type:          claim.type,
           orderDate:     input.orderDate ?? null,
+          deliveredAt:   shipment?.deliveredAt ?? null,
+          shipment,
           prediction:    claim.prediction,
           customerName:  claim.customerName,
           customerEmail: claim.customerEmail,

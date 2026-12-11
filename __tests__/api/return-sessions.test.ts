@@ -202,3 +202,23 @@ describe('POST /api/return-sessions — journal', () => {
     expect(log.info).toHaveBeenCalledWith('return_session_created', { sessionId: 'rs_1', vendorId: 'v_1', orderId: 'CMD-1' })
   })
 })
+
+describe('POST /api/return-sessions — product_sku (optionnel)', () => {
+  it('stocke le SKU transmis', async () => {
+    const res = await callPost({ ...REQUIRED, product_sku: '  NK-AM-42 ' })
+    expect(res.status).toBe(201)
+    expect(createdSession().productSku).toBe('NK-AM-42')
+  })
+
+  it('absent : intégration existante inchangée, SKU nul', async () => {
+    const res = await callPost(REQUIRED)
+    expect(res.status).toBe(201)
+    expect(createdSession().productSku).toBeNull()
+  })
+
+  it('rejette un SKU trop long ou contenant du HTML', async () => {
+    expect((await callPost({ ...REQUIRED, product_sku: 'x'.repeat(201) })).status).toBe(400)
+    expect((await callPost({ ...REQUIRED, product_sku: '<b>x</b>' })).status).toBe(400)
+    expect(mockSessionCreate).not.toHaveBeenCalled()
+  })
+})

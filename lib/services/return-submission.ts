@@ -23,8 +23,9 @@
 //
 // Ce module n'importe volontairement PAS `@/lib/prisma` : toute lecture en
 // base (clé API, session de retour) appartient à la résolution du contexte.
-// Seule écriture déléguée après coup : le jeton du lien Telegram de l'écran
-// de confirmation (lib/telegram/links.ts).
+// Accès délégués : l'intégration livraison du marchand et la vérification du
+// colis (lib/delivery/claim-verification.ts), puis, après coup, le jeton du
+// lien Telegram de l'écran de confirmation (lib/telegram/links.ts).
 
 import { NextResponse, type NextRequest } from 'next/server'
 import { checkRateLimit }            from '@/lib/rate-limit'
@@ -39,6 +40,7 @@ import { ingestClaim }               from '@/lib/services/claim-ingestion'
 import { computeAgeFromBirthDate, parseOrderDate, daysSinceOrder } from '@/lib/utils'
 import { log }                       from '@/lib/logger'
 import { createClaimLinkUrl }        from '@/lib/telegram/links'
+import { verifyClaimShipment, type ClaimShipmentRecord } from '@/lib/delivery/claim-verification'
 import type { ReturnPolicy, Vendor } from '@prisma/client'
 
 const HTML_RE  = /<[^>]*>/
@@ -69,6 +71,8 @@ export interface SubmissionPrefill {
   shippingMethod?:  string | null
   shippingCost?:    number | null
   productName?:     string | null
+  /** SKU du produit réclamé : sert à le retrouver dans le colis du transporteur. */
+  productSku?:      string | null
   productPrice?:    number | null
   productQuantity?: number | null
   orderTotal?:      number | null
@@ -259,6 +263,9 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   const customerEmail = str('customer_email').toLowerCase()
   const customerPhone = str('customer_phone') || str('customer_telephone') || null
   const productName   = str('product_name')
+  // SKU : de la session sur la page hébergée, jamais saisi par le client final
+  // (il orienterait le rapprochement avec le colis) ; de la boutique via l'API.
+  const productSku    = (ctx.prefill.productSku?.trim() || (isMerchant ? str('product_sku') : '')) || null
   const reason        = str('reason')
   const description   = str('description')
   const productCategory = str('product_category') || null
@@ -299,10 +306,12 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   if (!EMAIL_RE.test(customerEmail) || customerEmail.length > 254) {
     return NextResponse.json({ error: 'Email invalide' }, { status: 400 })
   }
-  if (orderId.length > 200 || customerName.length > 200 || productName.length > 500) {
+  if (orderId.length > 200 || customerName.length > 200 || productName.length > 500 ||
+      (productSku && productSku.length > 200)) {
     return NextResponse.json({ error: 'Champ trop long' }, { status: 400 })
   }
-  if (HTML_RE.test(shopName) || (orderAddress && HTML_RE.test(orderAddress))) {
+  if (HTML_RE.test(shopName) || (orderAddress && HTML_RE.test(orderAddress)) ||
+      (productSku && HTML_RE.test(productSku))) {
     return NextResponse.json({ error: 'Contenu HTML non autorisé' }, { status: 400 })
   }
 
@@ -351,9 +360,35 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     }
   }
 
+  // ── 7 bis. Colis chez le transporteur ────────────────────────────────────
+  // Seulement si le marchand a une intégration livraison active ; sinon
+  // `skipped` et rien ne change. Après le rate limiting : une rafale de
+  // soumissions ne doit pas se traduire en appels au transporteur. Un colis
+  // pas encore livré, ou retourné, arrête la soumission : rien n'est créé et
+  // le lien de retour reste utilisable.
+  const verification = await verifyClaimShipment({
+    vendorId:   ctx.vendorId,
+    orderId,
+    customerPhone,
+    productSku,
+    productName,
+  })
+  if (verification.outcome === 'blocked') {
+    return NextResponse.json(
+      { error: verification.message, code: verification.code },
+      { status: 422 },
+    )
+  }
+  const shipment: ClaimShipmentRecord | null =
+    verification.outcome === 'recorded' ? verification.shipment : null
+
   // ── 8. Politique de retour ───────────────────────────────────────────────
+  // Délai compté depuis la livraison quand le transporteur l'a donnée, sinon
+  // depuis la date de commande déclarée. Le payload ML garde la date de
+  // commande : c'est la feature sur laquelle le modèle a été entraîné.
+  const policyDays = shipment?.deliveredAt ? daysSinceOrder(shipment.deliveredAt) : daysToReturn
   const policyCheck = checkReturnPolicy(ctx.returnPolicy, {
-    daysToReturn,
+    daysToReturn:    policyDays,
     productCategory: productCategory ?? undefined,
     claimType:       desiredResolution,
   })
@@ -431,12 +466,19 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     },
     mlPayload,
     policyViolation,
+    shipment,
   })
 
   if (!result.ok) {
     // Doublon sur une violation définitive : la réclamation refusée existe
     // déjà, l'appelant doit quand même recevoir sa raison métier.
     if (isMerchant && policyFailure) return policy422(policyFailure)
+    if (result.scope === 'product') {
+      return NextResponse.json(
+        { error: 'Une réclamation existe déjà pour ce produit.', code: 'DUPLICATE_PRODUCT_CLAIM' },
+        { status: 409 },
+      )
+    }
     return NextResponse.json(
       { error: 'Une demande de retour existe déjà pour cette commande.' },
       { status: 409 },
@@ -461,6 +503,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     source:              ctx.source,
     policyRejected:      result.claim.policyRejected,
     dataConsent:         consentGiven,
+    ...(shipment ? { shipmentStatus: shipment.verificationStatus, shipmentFlags: shipment.flags } : {}),
     ip,
   })
 

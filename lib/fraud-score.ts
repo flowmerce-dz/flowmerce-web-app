@@ -169,7 +169,10 @@ export interface ReportRefusalInput {
   customerEmail?: string
   customerPhone?: string
   orderId:        string
+  /** Plus ancienne réclamation de la commande. */
   claimId?:       string
+  /** Toutes les réclamations de la commande, dans un ordre stable. */
+  claimIds?:      string[]
   reason?:        string
 }
 
@@ -196,12 +199,21 @@ export async function reportRefusal(
         customerPhone: phone,
         orderId:       input.orderId,
         claimId:       input.claimId ?? null,
+        claimIds:      input.claimIds ?? [],
         reason:        input.reason ?? null,
       },
     })
   } catch (err) {
     if ((err as { code?: string })?.code === 'P2002') {
       alreadyReported = true
+      // Rejeu : le refus s'étend aux réclamations ouvertes depuis le premier
+      // signalement. Le compteur de refus, lui, n'est pas réincrémenté.
+      if (input.claimIds?.length) {
+        await prisma.refusalReport.update({
+          where: { vendorId_orderId: { vendorId: input.vendorId, orderId: input.orderId } },
+          data:  { claimId: input.claimId ?? null, claimIds: input.claimIds },
+        })
+      }
     } else {
       throw err
     }

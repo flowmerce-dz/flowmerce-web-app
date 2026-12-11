@@ -36,6 +36,7 @@ import { prisma } from '@/lib/prisma'
 import { notifyCustomer } from '@/lib/services/notification'
 import { checkReturnPolicy } from '@/lib/services/return-policy'
 import { log } from '@/lib/logger'
+import { shipmentBlocksAutoApproval, type ShipmentReviewState } from '@/lib/delivery/shipment-review'
 import { TYPE_TO_RESOLUTION, VENDOR_DECISIONS, type AIDecision } from '@/lib/constants'
 import type { MLPredictionOutput } from '@/lib/services/ml'
 import { recordDecisionEvent } from '@/lib/services/claim-history'
@@ -71,6 +72,10 @@ export interface DecidableClaim {
   status:        'PENDING' | 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
   type:          'EXCHANGE' | 'REFUND' | 'REPAIR' | null
   orderDate:     Date | null
+  /** Date de livraison relevée chez le transporteur : prime sur `orderDate` pour le délai. */
+  deliveredAt?:  Date | null
+  /** Colis vérifié chez le transporteur : avec réserve, aucune approbation automatique. */
+  shipment?:     ShipmentReviewState | null
   prediction:    Prisma.JsonValue | null
   customerName:  string
   customerEmail: string
@@ -257,8 +262,10 @@ export async function applyMLDecision(
 
   // Drapeau « remboursement éligible » — informatif pour le vendeur. Il ne
   // modifie ni le statut, ni aiDecision, ni claim.type.
-  const daysToReturn = claim.orderDate
-    ? Math.max(0, Math.floor((Date.now() - claim.orderDate.getTime()) / 86_400_000))
+  // Délai compté depuis la livraison quand le transporteur l'a donnée.
+  const delayFrom    = claim.deliveredAt ?? claim.orderDate
+  const daysToReturn = delayFrom
+    ? Math.max(0, Math.floor((Date.now() - delayFrom.getTime()) / 86_400_000))
     : 0
   const productCategory =
     typeof existingPrediction.productCategory === 'string'
@@ -317,6 +324,8 @@ export async function applyMLDecision(
   //                                    sauf confiance < AUTO_REJECT_MIN_CONFIDENCE ou
   //                                    motif dans NEVER_AUTO_REJECT_REASONS → PENDING
   //    - Exchange/Repair + AI_AUTO   → approbation, sauf demande de remboursement
+  //                                    ou colis vérifié avec réserve (statut autre
+  //                                    que VERIFIED, ou signalement)
   //    - sinon                       → reste PENDING, le vendeur tranche
   if (!recommendation.ok) {
     log.warn('claim_decision.no_allowed_resolution', {
@@ -362,10 +371,21 @@ export async function applyMLDecision(
     decision === 'Reject' && !lowConfidenceReject && !protectedReasonReject
   // `decision !== 'Reject'` : un refus bloqué par un garde-fou ne doit pas
   // devenir une approbation automatique en mode AI_AUTO.
+  const shipmentNeedsReview = shipmentBlocksAutoApproval(claim.shipment)
   const autoApprove =
     decision !== 'Reject' &&
     returnPolicy?.validationMode === 'AI_AUTO' &&
-    claim.type !== 'REFUND'
+    claim.type !== 'REFUND' &&
+    !shipmentNeedsReview
+
+  if (decision !== 'Reject' && returnPolicy?.validationMode === 'AI_AUTO' && shipmentNeedsReview) {
+    log.info('claim_decision.auto_approve_blocked', {
+      claimId:  claim.id,
+      vendorId: claim.vendorId,
+      reason:   'shipment_review',
+      origin:   opts.origin,
+    })
+  }
 
   if (!autoReject && !autoApprove) {
     log.info('claim_decision.pending', {

@@ -1,0 +1,166 @@
+// Base en mémoire pour les tests des opérations logistiques : remplace
+// `prisma` sur les seuls modèles utilisés, avec les contraintes d'unicité qui
+// comptent ici (opération par (réclamation, type), colis par identifiant,
+// webhook par svix-id) et des transactions annulées sur erreur.
+//
+// Les `select` / `include` sont ignorés : chaque lecture renvoie la ligne
+// complète, enrichie des relations lues par le code.
+
+type Row = Record<string, unknown> & { id: string }
+
+const uniqueError = () => Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+
+let seq = 0
+const cuid = (p: string) => `${p}${String(++seq).padStart(12, '0')}`
+
+function matches(row: Row, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([k, v]) => {
+    if (v instanceof Date) return row[k] instanceof Date && (row[k] as Date).getTime() === v.getTime()
+    if (v && typeof v === 'object' && 'not' in (v as object)) return row[k] !== (v as { not: unknown }).not
+    return row[k] === v
+  })
+}
+
+export function createFakeDb() {
+  const t = {
+    claims:       [] as Row[],
+    integrations: [] as Row[],
+    operations:   [] as Row[],
+    parcels:      [] as Row[],
+    parcelEvents: [] as Row[],
+    webhookEvents: [] as Row[],
+  }
+
+  const withOperations = (claim: Row) => ({
+    ...claim,
+    deliveryOperations: t.operations.filter((o) => o.claimId === claim.id).map((o) => ({
+      ...o,
+      parcels: t.parcels.filter((p) => p.operationId === o.id),
+    })),
+  })
+
+  const opWithParcels = (o: Row | undefined) =>
+    o ? { ...o, parcels: t.parcels.filter((p) => p.operationId === o.id) } : null
+
+  const prisma = {
+    claim: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const c = t.claims.find((x) => x.id === where.id)
+        return c ? withOperations(c) : null
+      },
+    },
+    deliveryIntegration: {
+      findUnique: async ({ where }: { where: { id?: string; vendorId_provider?: { vendorId: string; provider: string } } }) => {
+        const r = where.id
+          ? t.integrations.find((x) => x.id === where.id)
+          : t.integrations.find((x) => x.vendorId === where.vendorId_provider!.vendorId && x.provider === where.vendorId_provider!.provider)
+        return r ? { ...r } : null
+      },
+      findMany: async ({ where }: { where: Record<string, unknown> }) =>
+        t.integrations.filter((r) => matches(r, where)).map((r) => ({ ...r })),
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rows = t.integrations.filter((r) => matches(r, where))
+        rows.forEach((r) => Object.assign(r, data, { updatedAt: new Date() }))
+        return { count: rows.length }
+      },
+      upsert: async ({ where, create, update }: { where: { vendorId_provider: { vendorId: string; provider: string } }; create: Record<string, unknown>; update: Record<string, unknown> }) => {
+        const k = where.vendorId_provider
+        const r = t.integrations.find((x) => x.vendorId === k.vendorId && x.provider === k.provider)
+        if (r) { Object.assign(r, update); return r }
+        const row: Row = { webhookEndpointId: null, webhookSecret: null, webhookUrl: null, webhookStatus: 'UNAVAILABLE', ...create, id: cuid('int') }
+        t.integrations.push(row)
+        return row
+      },
+      deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
+        const before = t.integrations.length
+        t.integrations = t.integrations.filter((r) => !matches(r, where))
+        return { count: before - t.integrations.length }
+      },
+    },
+    deliveryOperation: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (t.operations.some((o) => o.claimId === data.claimId && o.type === data.type)) throw uniqueError()
+        const now = new Date()
+        const row: Row = {
+          id: cuid('op'), logisticStatus: null, deliveryPrice: null, returnPrice: null, errorMessage: null,
+          completedAt: null, createdAt: now, updatedAt: now, ...data,
+        }
+        t.operations.push(row)
+        return { ...row }
+      },
+      findUnique: async ({ where }: { where: { id?: string; claimId_type?: { claimId: string; type: string } } }) => {
+        const o = where.id
+          ? t.operations.find((x) => x.id === where.id)
+          : t.operations.find((x) => x.claimId === where.claimId_type!.claimId && x.type === where.claimId_type!.type)
+        return opWithParcels(o)
+      },
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rows = t.operations.filter((r) => matches(r, where))
+        rows.forEach((r) => Object.assign(r, data, { updatedAt: new Date(Date.now() + 1) }))
+        return { count: rows.length }
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const r = t.operations.find((x) => x.id === where.id)
+        if (!r) throw new Error('not found')
+        Object.assign(r, data, { updatedAt: new Date(Date.now() + 1) })
+        return { ...r }
+      },
+    },
+    deliveryParcel: {
+      createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
+        for (const d of data) {
+          if (t.parcels.some((p) => p.externalParcelId === d.externalParcelId)) throw uniqueError()
+          t.parcels.push({ id: cuid('pc'), rawStateName: null, isReturn: false, lastEventAt: null, createdAt: new Date(), ...d })
+        }
+        return { count: data.length }
+      },
+      findUnique: async ({ where }: { where: { id?: string; externalParcelId?: string } }) => {
+        const p = where.id
+          ? t.parcels.find((x) => x.id === where.id)
+          : t.parcels.find((x) => x.externalParcelId === where.externalParcelId)
+        if (!p) return null
+        const op = t.operations.find((o) => o.id === p.operationId)!
+        const claim = t.claims.find((c) => c.id === op.claimId)!
+        return { ...p, operation: { ...op, claim: { vendorId: claim.vendorId } } }
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const r = t.parcels.find((x) => x.id === where.id)!
+        Object.assign(r, data)
+        return { ...r }
+      },
+    },
+    deliveryParcelEvent: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: cuid('ev'), createdAt: new Date(), ...data }
+        t.parcelEvents.push(row)
+        return row
+      },
+    },
+    webhookEvent: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (t.webhookEvents.some((w) => w.svixId === data.svixId)) throw uniqueError()
+        const row = { id: cuid('wh'), receivedAt: new Date(), ...data }
+        t.webhookEvents.push(row)
+        return row
+      },
+    },
+    $queryRaw: async () => [],
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+      const snapshot = structuredClone(t)
+      try {
+        return await fn(prisma)
+      } catch (err) {
+        Object.assign(t, snapshot)
+        throw err
+      }
+    },
+  }
+
+  /** Nombre total de lignes métier (hors intégrations et réclamations). */
+  const businessWrites = () =>
+    t.operations.length + t.parcels.length + t.parcelEvents.length + t.webhookEvents.length
+
+  return { prisma, t, businessWrites }
+}
+
+export type FakeDb = ReturnType<typeof createFakeDb>

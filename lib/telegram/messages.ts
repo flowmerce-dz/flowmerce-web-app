@@ -229,6 +229,96 @@ export function customerDecisionMessage(c: {
   return { text, buttons: [MENU_BUTTON] }
 }
 
+// ── Opérations logistiques (transporteur) ───────────────────────────────────
+
+/** Type d'opération logistique (miroir de l'enum Prisma DeliveryOperationType). */
+export type LogisticsOperationType = 'EXCHANGE' | 'REFUND' | 'REPAIR_PICKUP' | 'REPAIR_RESEND'
+
+const fmtDa = (amount: number) => `${amount.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} DA`
+
+const LOGISTICS_CREATED_TEXT: Record<LogisticsOperationType, (amount: string | null) => Label> = {
+  EXCHANGE: (amount) => ({
+    ar: `🔄 سيقوم عون التوصيل بتسليمكم المنتج الجديد. يرجى تسليمه المنتج القديم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `🔄 A courier will deliver your new product. Please hand the old product to the courier.${amount ? ` Amount to pay on delivery: <b>${amount}</b>.` : ''}`,
+    fr: `🔄 Un livreur va vous apporter le nouveau produit. Remettez l’ancien produit au livreur.${amount ? ` Montant à régler à la livraison : <b>${amount}</b>.` : ''}`,
+  }),
+  REFUND: (amount) => ({
+    ar: `💸 سيمر عون التوصيل لاسترجاع المنتج. سلّموه المنتج${amount ? ` وسيعيد لكم <b>${amount}</b>` : ''}.`,
+    en: `💸 A courier will come to collect the product. Hand it over${amount ? ` and the courier will give you back <b>${amount}</b>` : ''}.`,
+    fr: `💸 Un livreur va passer récupérer le produit. Remettez-le-lui${amount ? ` : le livreur vous rendra <b>${amount}</b>` : ''}.`,
+  }),
+  REPAIR_PICKUP: () => ({
+    ar: '🛠 سيمر عون التوصيل لاسترجاع المنتج من أجل إصلاحه. يرجى تسليمه المنتج.',
+    en: '🛠 A courier will come to collect the product for repair. Please hand it over.',
+    fr: '🛠 Un livreur va passer récupérer le produit pour réparation. Remettez-le-lui.',
+  }),
+  REPAIR_RESEND: (amount) => ({
+    ar: `📦 منتجكم المُصلَح في الطريق إليكم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `📦 Your repaired product is on its way.${amount ? ` Amount to pay on delivery: <b>${amount}</b>.` : ''}`,
+    fr: `📦 Votre produit réparé est en route.${amount ? ` Montant à régler à la livraison : <b>${amount}</b>.` : ''}`,
+  }),
+}
+
+const LOGISTICS_COMPLETED_TEXT: Record<Exclude<LogisticsOperationType, 'REPAIR_PICKUP'>, Label> = {
+  EXCHANGE:      { ar: '✅ تم إنهاء الاستبدال.', en: '✅ Your exchange is complete.', fr: '✅ Votre échange est terminé.' },
+  REFUND:        { ar: '✅ تم إنهاء الاسترجاع المالي.', en: '✅ Your refund is complete.', fr: '✅ Votre remboursement est terminé.' },
+  REPAIR_RESEND: { ar: '✅ تم تسليم منتجكم المُصلَح. انتهى الإصلاح.', en: '✅ Your repaired product has been delivered. The repair is complete.', fr: '✅ Votre produit réparé vous a été livré. La réparation est terminée.' },
+}
+
+const TRACKING_WORD: Label = { ar: 'رقم التتبع', en: 'Tracking number', fr: 'N° de suivi' }
+
+/** Client : opération créée chez le transporteur, ou terminée. */
+export function customerLogisticsMessage(c: {
+  shop:           string | null
+  orderId:        string
+  customerName:   string
+  type:           LogisticsOperationType
+  event:          'created' | 'completed'
+  trackingNumber: string | null
+  amount:         number
+}): BuiltMessage {
+  const order  = `<b>${esc(c.orderId)}</b>`
+  const amount = c.amount > 0 ? fmtDa(c.amount) : null
+  const intro: Label = {
+    ar: `بخصوص طلب الإرجاع للطلبية ${order}:`,
+    en: `About your return request for order ${order}:`,
+    fr: `Au sujet de votre demande de retour pour la commande ${order} :`,
+  }
+  const body = (lang: Lang) =>
+    c.event === 'created'
+      ? LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
+      : c.type === 'REPAIR_PICKUP' ? null : LOGISTICS_COMPLETED_TEXT[c.type][lang]
+  const tracking = c.trackingNumber ? `<code>${esc(c.trackingNumber)}</code>` : null
+
+  const text = blocks((lang) => [
+    greeting(lang, c.customerName),
+    intro[lang],
+    body(lang),
+    tracking ? `${TRACKING_WORD[lang]}${sep(lang)}${tracking}` : null,
+  ]) + `\n\n${signature(c.shop)}`
+  return { text, buttons: [MENU_BUTTON] }
+}
+
+/** Marchand : échec de livraison d'une opération (colis passé en retour). */
+export function vendorLogisticsFailedMessage(c: {
+  orderId:        string
+  type:           LogisticsOperationType
+  trackingNumber: string | null
+  url:            string
+}): BuiltMessage {
+  const what: Record<LogisticsOperationType, string> = {
+    EXCHANGE:      'l’échange',
+    REFUND:        'le remboursement',
+    REPAIR_PICKUP: 'la récupération pour réparation',
+    REPAIR_RESEND: 'le renvoi après réparation',
+  }
+  const text = [
+    `⚠️ <b>Échec de livraison</b>`,
+    `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''} est passé en retour chez ZR Express.`,
+  ].join('\n')
+  return { text, buttons: [{ text: 'Ouvrir la réclamation', url: c.url }] }
+}
+
 // ── Client : statut de la demande (sans décision) ────────────────────────────
 
 /**

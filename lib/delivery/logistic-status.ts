@@ -1,0 +1,138 @@
+// lib/delivery/logistic-status.ts — Flowmerce
+//
+// Statut logistique d'une opération, calculé à partir de ses colis, puis
+// statut logistique d'une réclamation (badge, suivi client). Fonctions pures,
+// importables côté client comme côté serveur.
+//
+// Règles (une seule source) :
+//   · Échange terminé       : nouveau colis livré ET colis retour revenu chez le marchand.
+//   · Remboursement terminé : colis retour revenu chez le marchand.
+//   · Réparation            : étape 1 (REPAIR_PICKUP) terminée quand le produit
+//                             est revenu chez le marchand ; réparation terminée
+//                             quand le colis de renvoi (REPAIR_RESEND) est livré.
+//   · Échec                 : `isReturn: true` sur le nouveau colis (échange) ou
+//                             sur le colis de renvoi (réparation).
+//   · État ZR inconnu       : compte comme « en cours », ne casse rien.
+
+import type {
+  DeliveryOperationRequestStatus,
+  DeliveryOperationType,
+  DeliveryParcelRole,
+  DeliveryProvider,
+} from '@prisma/client'
+import { zrStatePhase, type ParcelPhase } from './zr-express/states'
+
+export type LogisticStatus = 'CREATED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED'
+
+export const LOGISTIC_STATUSES: readonly LogisticStatus[] = ['CREATED', 'IN_PROGRESS', 'COMPLETED', 'FAILED']
+
+export function isLogisticStatus(v: unknown): v is LogisticStatus {
+  return typeof v === 'string' && (LOGISTIC_STATUSES as readonly string[]).includes(v)
+}
+
+export interface ParcelState {
+  role:         DeliveryParcelRole
+  rawStateName: string | null
+  isReturn:     boolean
+}
+
+/** Étape d'un colis selon son transporteur (table centralisée par transporteur). */
+export function parcelPhase(provider: DeliveryProvider, rawStateName: string | null): ParcelPhase {
+  switch (provider) {
+    case 'ZR_EXPRESS': return zrStatePhase(rawStateName)
+  }
+}
+
+/** Statut logistique d'une opération créée chez le transporteur. */
+export function computeLogisticStatus(
+  provider: DeliveryProvider,
+  type:     DeliveryOperationType,
+  parcels:  readonly ParcelState[],
+): LogisticStatus {
+  const withPhase = parcels.map((p) => ({ ...p, phase: parcelPhase(provider, p.rawStateName) }))
+  const outbound  = withPhase.filter((p) => p.role === 'NEW')
+  const inbound   = withPhase.filter((p) => p.role === 'RETURN')
+
+  const delivered = (list: typeof withPhase) => list.length > 0 && list.every((p) => p.phase === 'DELIVERED')
+  const backHome  = (list: typeof withPhase) => list.length > 0 && list.every((p) => p.phase === 'BACK_TO_VENDOR')
+
+  switch (type) {
+    case 'EXCHANGE':
+      if (outbound.some((p) => p.isReturn)) return 'FAILED'
+      if (delivered(outbound) && backHome(inbound)) return 'COMPLETED'
+      break
+    case 'REFUND':
+    case 'REPAIR_PICKUP':
+      if (backHome(inbound)) return 'COMPLETED'
+      break
+    case 'REPAIR_RESEND':
+      if (outbound.some((p) => p.isReturn)) return 'FAILED'
+      if (delivered(outbound)) return 'COMPLETED'
+      break
+  }
+
+  return withPhase.every((p) => p.phase === 'CREATED') ? 'CREATED' : 'IN_PROGRESS'
+}
+
+// ── Statut d'une réclamation ─────────────────────────────────────────────────
+
+export type ClaimLogisticsKey =
+  | 'REQUEST_PENDING'
+  | 'REQUEST_FAILED'
+  | 'CREATED'
+  | 'IN_PROGRESS'
+  | 'REPAIR_RETURNED'
+  | 'COMPLETED'
+  | 'FAILED'
+
+export interface ClaimLogistics {
+  key:   ClaimLogisticsKey
+  label: string
+  tone:  'neutral' | 'info' | 'warning' | 'success' | 'danger'
+  /** Opération retenue pour ce statut. */
+  type:  DeliveryOperationType
+}
+
+export interface OperationSummary {
+  type:           DeliveryOperationType
+  requestStatus:  DeliveryOperationRequestStatus
+  logisticStatus: string | null
+}
+
+const COMPLETED_LABEL: Record<DeliveryOperationType, string> = {
+  EXCHANGE:      'Échange terminé',
+  REFUND:        'Remboursement terminé',
+  REPAIR_PICKUP: 'Produit récupéré',
+  REPAIR_RESEND: 'Réparation terminée',
+}
+
+// Ordre de priorité : la dernière étape engagée porte le statut de la réclamation.
+const PRIORITY: DeliveryOperationType[] = ['REPAIR_RESEND', 'REPAIR_PICKUP', 'EXCHANGE', 'REFUND']
+
+/** Statut logistique d'une réclamation, ou null si aucune opération. */
+export function claimLogistics(operations: readonly OperationSummary[]): ClaimLogistics | null {
+  const op = PRIORITY.map((t) => operations.find((o) => o.type === t)).find(Boolean)
+  if (!op) return null
+  const type = op.type
+
+  if (op.requestStatus === 'PENDING') return { key: 'REQUEST_PENDING', label: 'Création en cours', tone: 'neutral', type }
+  if (op.requestStatus === 'FAILED')  return { key: 'REQUEST_FAILED',  label: 'Création échouée',  tone: 'danger',  type }
+
+  const status = isLogisticStatus(op.logisticStatus) ? op.logisticStatus : 'CREATED'
+  switch (status) {
+    case 'CREATED':     return { key: 'CREATED',     label: 'Opération créée', tone: 'info', type }
+    case 'IN_PROGRESS': return { key: 'IN_PROGRESS', label: 'En cours',        tone: 'info', type }
+    case 'FAILED':      return { key: 'FAILED',      label: 'Échec de livraison', tone: 'danger', type }
+    case 'COMPLETED':
+      return type === 'REPAIR_PICKUP'
+        ? { key: 'REPAIR_RETURNED', label: 'Produit récupéré, à renvoyer', tone: 'warning', type }
+        : { key: 'COMPLETED', label: COMPLETED_LABEL[type], tone: 'success', type }
+  }
+}
+
+export const OPERATION_TYPE_LABELS: Record<DeliveryOperationType, string> = {
+  EXCHANGE:      'Échange',
+  REFUND:        'Remboursement',
+  REPAIR_PICKUP: 'Réparation : récupération',
+  REPAIR_RESEND: 'Réparation : renvoi',
+}

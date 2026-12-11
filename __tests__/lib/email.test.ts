@@ -12,7 +12,7 @@ const { mockLog, createTransport, sendMail } = vi.hoisted(() => {
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
 vi.mock('nodemailer', () => ({ default: { createTransport } }))
 
-const message = { to: 'contact@flowmerce-dz.com', subject: 'Sujet', html: '<p>x</p>' }
+const message = { to: 'contact@flowmerce-dz.com', subject: 'Sujet', html: '<p>x</p>', audience: 'team' as const }
 
 beforeEach(() => {
   vi.resetModules()

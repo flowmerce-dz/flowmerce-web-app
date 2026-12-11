@@ -1,0 +1,127 @@
+"use server";
+
+// Actions de la section « Logistique ZR » (détail d'une réclamation).
+//
+// Le marchand est toujours lu en base à partir de la session ; la réclamation
+// est revérifiée côté serveur (appartenance, décision, colis, intégration)
+// par lib/delivery/operations.ts. Réservé au marchand : l'admin consulte.
+// Aucune réponse ne contient de secret ni de donnée client.
+
+import { after } from "next/server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getSessionServer } from "@/lib/getSession";
+import { log } from "@/lib/logger";
+import { prisma } from "@/lib/prisma";
+import { checkVendorAccess } from "@/lib/vendorGuard";
+import {
+  createOperation,
+  prepareOperation,
+  searchCatalog,
+  type CatalogResult,
+  type PrepareResult,
+} from "@/lib/delivery/operations";
+import { notifyOperationCreated } from "@/lib/services/logistics-notification";
+
+const GENERIC_ERROR = "Une erreur est survenue. Réessayez.";
+
+const TypeSchema = z.enum(["EXCHANGE", "REFUND", "REPAIR_PICKUP", "REPAIR_RESEND"]);
+const ClaimIdSchema = z.string().min(1).max(64);
+
+const nullableNumber = z.number().finite().nonnegative().nullable();
+
+const CreateSchema = z.object({
+  type:      TypeSchema,
+  amount:    z.number().finite(),
+  feePayer:  z.enum(["VENDOR", "CUSTOMER"]),
+  productId: z.string().min(1).max(128).nullish(),
+  quantity:  z.number().int().optional(),
+  catalogProduct: z
+    .object({
+      productId: z.string().min(1).max(128),
+      name:      z.string().max(300).nullable(),
+      sku:       z.string().max(128).nullable(),
+      price:     nullableNumber,
+      length:    nullableNumber,
+      width:     nullableNumber,
+      height:    nullableNumber,
+      weight:    nullableNumber,
+    })
+    .nullish(),
+});
+
+export type CreateLogisticsInput = z.input<typeof CreateSchema>;
+export type LogisticsActionResult = { ok: true } | { ok: false; error: string };
+
+async function currentVendor(): Promise<{ vendorId: string; userId: string } | null> {
+  await checkVendorAccess();
+  const session = await getSessionServer();
+  if (!session?.user?.id || session.user.role === "ADMIN") return null;
+  const vendor = await prisma.vendor.findUnique({ where: { userId: session.user.id }, select: { id: true } });
+  return vendor ? { vendorId: vendor.id, userId: session.user.id } : null;
+}
+
+function rethrowRedirect(err: unknown) {
+  if (err instanceof Error && "digest" in err) throw err;
+}
+
+export async function prepareLogisticsAction(claimId: string, type: string): Promise<PrepareResult> {
+  const id = ClaimIdSchema.safeParse(claimId);
+  const t  = TypeSchema.safeParse(type);
+  if (!id.success || !t.success) return { ok: false, error: GENERIC_ERROR };
+  try {
+    const me = await currentVendor();
+    if (!me) return { ok: false, error: GENERIC_ERROR };
+    return await prepareOperation(me.vendorId, id.data, t.data);
+  } catch (err) {
+    rethrowRedirect(err);
+    log.error("delivery.prepare_action_error", { err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}
+
+export async function searchZrCatalogAction(claimId: string, keyword: string): Promise<CatalogResult> {
+  const id = ClaimIdSchema.safeParse(claimId);
+  if (!id.success || typeof keyword !== "string") return { ok: false, error: GENERIC_ERROR };
+  try {
+    const me = await currentVendor();
+    if (!me) return { ok: false, error: GENERIC_ERROR };
+    return await searchCatalog(me.vendorId, id.data, keyword);
+  } catch (err) {
+    rethrowRedirect(err);
+    log.error("delivery.catalog_action_error", { err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}
+
+export async function createLogisticsAction(claimId: string, input: CreateLogisticsInput): Promise<LogisticsActionResult> {
+  const id     = ClaimIdSchema.safeParse(claimId);
+  const parsed = CreateSchema.safeParse(input);
+  if (!id.success || !parsed.success) return { ok: false, error: "Formulaire invalide." };
+  try {
+    const me = await currentVendor();
+    if (!me) return { ok: false, error: GENERIC_ERROR };
+
+    const res = await createOperation({
+      vendorId:       me.vendorId,
+      userId:         me.userId,
+      claimId:        id.data,
+      type:           parsed.data.type,
+      amount:         parsed.data.amount,
+      feePayer:       parsed.data.feePayer,
+      productId:      parsed.data.productId ?? null,
+      quantity:       parsed.data.quantity,
+      catalogProduct: parsed.data.catalogProduct ?? null,
+    });
+    revalidatePath(`/dashboard/claims/${id.data}`);
+    if (!res.ok) return { ok: false, error: res.error };
+
+    const operationId = res.operationId;
+    after(() => notifyOperationCreated(operationId));
+    return { ok: true };
+  } catch (err) {
+    rethrowRedirect(err);
+    log.error("delivery.create_action_error", { err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}

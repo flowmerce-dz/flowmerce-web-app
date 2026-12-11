@@ -14,7 +14,8 @@
 //      est toujours imputable.
 //   2. orderId obligatoire. Si une trace (Claim ou ReturnSession) existe chez
 //      ce vendeur pour cette commande, le signalement est « vérifié » et
-//      l'email/téléphone fourni doit correspondre à celui de la transaction.
+//      l'email/téléphone fourni doit correspondre à celui de chaque trace. Le
+//      refus est rattaché à toutes les réclamations de la commande (claimIds).
 //   3. Sans trace, le signalement est accepté mais compté : quota de
 //      MAX_UNVERIFIED commandes distinctes par vendeur et par fenêtre — un
 //      vendeur ne peut pas déverser des centaines de faux refus.
@@ -87,38 +88,48 @@ export async function POST(req: NextRequest) {
   // 4. Recherche d'une trace de la commande chez ce vendeur.
   //    Sa présence ne conditionne plus l'acceptation : elle qualifie le
   //    signalement (vérifié) et permet de contrôler l'identifiant client.
-  const [claim, returnSession] = await Promise.all([
-    prisma.claim.findFirst({
-      where:  { vendorId, orderId },
-      select: { id: true, customerEmail: true, customerPhone: true },
+  //    Une commande peut porter plusieurs réclamations (une par produit du
+  //    colis transporteur) : TOUTES sont lues, dans un ordre stable, et le
+  //    refus s'applique à chacune.
+  const [claims, returnSession] = await Promise.all([
+    prisma.claim.findMany({
+      where:   { vendorId, orderId },
+      select:  { id: true, customerEmail: true, customerPhone: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }),
     prisma.returnSession.findFirst({
       where: {
         orderId,
         vendor: { vendorId },  // ReturnSession.vendor → ApiKey → vendorId
       },
-      select: { id: true, customerEmail: true, customerPhone: true },
+      select:  { id: true, customerEmail: true, customerPhone: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }),
   ])
 
+  const claim    = claims[0] ?? null
   const verified = Boolean(claim || returnSession)
 
-  // 5. Trace présente : l'identifiant fourni doit correspondre à celui de la
-  //    transaction (anti-fishing par email arbitraire).
+  // 5. Trace présente : l'identifiant fourni doit correspondre à celui de
+  //    CHAQUE trace de la commande qui en porte un — toutes ses réclamations et
+  //    sa session de retour (anti-fishing par email arbitraire).
+  const traces = [...claims, ...(returnSession ? [returnSession] : [])]
+  const emailMismatch = !!customerEmail && traces.some(
+    (t) => !!t.customerEmail && t.customerEmail.toLowerCase() !== customerEmail,
+  )
+  const phoneMismatch = !!customerPhone && traces.some(
+    (t) => !!t.customerPhone && t.customerPhone !== customerPhone,
+  )
   const knownEmail = claim?.customerEmail ?? returnSession?.customerEmail ?? null
   const knownPhone = claim?.customerPhone ?? returnSession?.customerPhone ?? null
 
-  if (
-    customerEmail &&
-    knownEmail &&
-    customerEmail !== knownEmail.toLowerCase()
-  ) {
+  if (emailMismatch) {
     return NextResponse.json(
       { error: "customer_email ne correspond pas à la commande référencée" },
       { status: 422 },
     )
   }
-  if (customerPhone && knownPhone && customerPhone !== knownPhone) {
+  if (phoneMismatch) {
     return NextResponse.json(
       { error: "customer_phone ne correspond pas à la commande référencée" },
       { status: 422 },
@@ -159,8 +170,9 @@ export async function POST(req: NextRequest) {
     customerEmail: customerEmail ?? knownEmail ?? undefined,
     customerPhone: customerPhone ?? knownPhone ?? undefined,
     orderId,
-    claimId: claim?.id,
-    reason:  refusalReason,
+    claimId:  claim?.id,
+    claimIds: claims.map((c) => c.id),
+    reason:   refusalReason,
   })
 
   return NextResponse.json(

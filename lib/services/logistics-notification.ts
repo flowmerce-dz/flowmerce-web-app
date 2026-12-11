@@ -1,0 +1,232 @@
+// lib/services/logistics-notification.ts — Flowmerce
+//
+// Notifications des opérations logistiques (lib/delivery/operations.ts,
+// webhooks du transporteur) :
+//   · client  : opération créée (n° de suivi, marche à suivre) ;
+//   · client  : opération terminée (échange, remboursement, réparation) ;
+//   · marchand : échec de livraison (colis passé en retour).
+//
+// Canaux existants : e-mail (lib/email.ts, `audience` explicite, donc soumis à
+// l'interrupteur des envois au client) et Telegram (bots client et marchand).
+// Chaque envoi laisse une ligne `LOGISTICS` dans le journal des notifications.
+// Au mieux : rien ici ne lève, et aucune donnée client n'est journalisée.
+
+import type { DeliveryOperationType } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { log } from '@/lib/logger'
+import { escapeHtml, sendEmail } from '@/lib/email'
+import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
+import { logNotification } from '@/lib/services/notification-log'
+import { customerLogisticsMessage, vendorLogisticsFailedMessage } from '@/lib/telegram/messages'
+import { appUrl, telegramNotifyCustomerLogistics, telegramNotifyVendorLogistics } from '@/lib/telegram/notify'
+
+const OPERATION_SELECT = {
+  id: true, type: true, amount: true,
+  parcels: { select: { role: true, trackingNumber: true } },
+  claim: {
+    select: {
+      id: true, vendorId: true, orderId: true, customerName: true, customerEmail: true,
+      vendor: { select: { companyName: true, user: { select: { email: true } } } },
+    },
+  },
+} as const
+
+async function loadOperation(operationId: string) {
+  return prisma.deliveryOperation.findUnique({ where: { id: operationId }, select: OPERATION_SELECT })
+}
+type LoadedOperation = NonNullable<Awaited<ReturnType<typeof loadOperation>>>
+
+/** N° de suivi utile au client : le colis qui part vers lui, sinon le colis retour. */
+function customerTracking(op: LoadedOperation): string | null {
+  const outbound = op.parcels.find((p) => p.role === 'NEW')
+  const inbound  = op.parcels.find((p) => p.role === 'RETURN')
+  return outbound?.trackingNumber ?? inbound?.trackingNumber ?? null
+}
+
+const fmtDa = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} DA`
+
+/** Texte de l'e-mail client, par type et par événement (HTML échappé). */
+export function customerLogisticsText(
+  type:   DeliveryOperationType,
+  event:  'created' | 'completed',
+  amount: number,
+): { subject: string; lines: string[] } {
+  const due = amount > 0 ? fmtDa(amount) : null
+  if (event === 'created') {
+    switch (type) {
+      case 'EXCHANGE':
+        return {
+          subject: 'Votre échange est en route',
+          lines:   [
+            'Un livreur ZR Express va vous apporter le nouveau produit.',
+            '<strong>Remettez l’ancien produit au livreur.</strong>',
+            ...(due ? [`Montant à régler à la livraison : <strong>${due}</strong>.`] : []),
+          ],
+        }
+      case 'REFUND':
+        return {
+          subject: 'Votre remboursement est organisé',
+          lines:   [
+            'Un livreur ZR Express va passer récupérer le produit.',
+            due
+              ? `<strong>Remettez-lui le produit : le livreur vous rendra ${due}.</strong>`
+              : '<strong>Remettez-lui le produit.</strong>',
+          ],
+        }
+      case 'REPAIR_PICKUP':
+        return {
+          subject: 'Récupération de votre produit pour réparation',
+          lines:   [
+            'Un livreur ZR Express va passer récupérer le produit pour réparation.',
+            '<strong>Remettez-lui le produit.</strong>',
+          ],
+        }
+      case 'REPAIR_RESEND':
+        return {
+          subject: 'Votre produit réparé est en route',
+          lines:   [
+            'Votre produit réparé a été remis à ZR Express et va vous être livré.',
+            ...(due ? [`Montant à régler à la livraison : <strong>${due}</strong>.`] : []),
+          ],
+        }
+    }
+  }
+  switch (type) {
+    case 'EXCHANGE':      return { subject: 'Votre échange est terminé', lines: ['Votre échange est terminé. Merci pour votre confiance.'] }
+    case 'REFUND':        return { subject: 'Votre remboursement est terminé', lines: ['Le produit est bien revenu à la boutique : votre remboursement est terminé.'] }
+    case 'REPAIR_RESEND': return { subject: 'Votre réparation est terminée', lines: ['Votre produit réparé vous a été livré. La réparation est terminée.'] }
+    case 'REPAIR_PICKUP': return { subject: 'Votre produit est arrivé à la boutique', lines: ['Votre produit est arrivé à la boutique pour réparation.'] }
+  }
+}
+
+function emailHtml(p: {
+  title:          string
+  customerName:   string
+  orderId:        string
+  lines:          string[]
+  trackingNumber: string | null
+  shop:           string
+}): string {
+  const tracking = p.trackingNumber
+    ? `<p style="margin:16px 0 0;font-size:14px;color:#0f172a;">N° de suivi ZR Express : <strong style="font-family:monospace;">${escapeHtml(p.trackingNumber)}</strong></p>`
+    : ''
+  return `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeHtml(p.title)}</title></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:40px 16px;"><tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;">
+<tr><td style="padding:36px 40px 32px;">
+  <p style="margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;font-weight:600;">Suivi de votre retour</p>
+  <p style="margin:0 0 24px;font-size:22px;font-weight:700;color:#0f172a;">Commande #${escapeHtml(p.orderId)}</p>
+  <p style="margin:0 0 16px;font-size:15px;color:#475569;">Bonjour <strong style="color:#0f172a;">${escapeHtml(p.customerName)}</strong>,</p>
+  ${p.lines.map((l) => `<p style="margin:0 0 10px;font-size:14px;color:#475569;line-height:1.7;">${l}</p>`).join('\n  ')}
+  ${tracking}
+  <p style="margin:28px 0 0;font-size:12px;color:#94a3b8;">${escapeHtml(p.shop)} · Propulsé par Flowmerce</p>
+</td></tr></table>
+</td></tr></table>
+</body></html>`
+}
+
+async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed'): Promise<void> {
+  const { subject, lines } = customerLogisticsText(op.type, event, op.amount)
+  const fullSubject = `${subject} — Commande #${op.claim.orderId}`
+  try {
+    await sendEmail({
+      to:       op.claim.customerEmail,
+      audience: 'customer',
+      subject:  fullSubject,
+      html:     emailHtml({
+        title:          subject,
+        customerName:   op.claim.customerName,
+        orderId:        op.claim.orderId,
+        lines,
+        trackingNumber: event === 'created' ? customerTracking(op) : null,
+        shop:           op.claim.vendor.companyName,
+      }),
+    })
+    await logNotification({ claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'CUSTOMER', ok: true })
+  } catch (err) {
+    await logNotification({
+      claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'CUSTOMER', ok: false,
+      error: err instanceof NotificationsDisabledError ? NOTIFICATIONS_DISABLED : 'send_failed',
+    })
+  }
+}
+
+async function notifyCustomer(operationId: string, event: 'created' | 'completed'): Promise<void> {
+  try {
+    const op = await loadOperation(operationId)
+    if (!op) return
+    await Promise.allSettled([
+      emailCustomer(op, event),
+      telegramNotifyCustomerLogistics(op.claim.id, customerLogisticsMessage({
+        shop:           op.claim.vendor.companyName,
+        orderId:        op.claim.orderId,
+        customerName:   op.claim.customerName,
+        type:           op.type,
+        event,
+        trackingNumber: event === 'created' ? customerTracking(op) : null,
+        amount:         op.amount,
+      })),
+    ])
+  } catch (err) {
+    log.error('logistics.notify_customer_error', { operationId, event, err: err instanceof Error ? err.name : 'unknown' })
+  }
+}
+
+/** Client : opération créée chez le transporteur. */
+export function notifyOperationCreated(operationId: string): Promise<void> {
+  return notifyCustomer(operationId, 'created')
+}
+
+/** Client : opération terminée. Pas d'envoi pour l'étape 1 d'une réparation. */
+export async function notifyOperationCompleted(operationId: string, type: DeliveryOperationType): Promise<void> {
+  if (type === 'REPAIR_PICKUP') return
+  await notifyCustomer(operationId, 'completed')
+}
+
+/** Marchand : échec de livraison (colis passé en retour). */
+export async function notifyOperationFailed(operationId: string): Promise<void> {
+  try {
+    const op = await loadOperation(operationId)
+    if (!op) return
+    const tracking = op.parcels.find((p) => p.role === 'NEW')?.trackingNumber ?? null
+    const url      = appUrl(`/dashboard/claims/${op.claim.id}`)
+    const subject  = `Échec de livraison — Commande #${op.claim.orderId}`
+
+    const email = async () => {
+      const to = op.claim.vendor.user.email
+      if (!to) return
+      try {
+        await sendEmail({
+          to,
+          audience: 'vendor',
+          subject,
+          html: emailHtml({
+            title:          subject,
+            customerName:   op.claim.vendor.companyName,
+            orderId:        op.claim.orderId,
+            lines:          [
+              'Le colis envoyé par ZR Express pour cette réclamation est passé en retour : il n’a pas été livré au client.',
+              `<a href="${escapeHtml(url)}" style="color:#2563eb;">Ouvrir la réclamation</a>`,
+            ],
+            trackingNumber: tracking,
+            shop:           'Flowmerce',
+          }),
+        })
+        await logNotification({ claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'VENDOR', ok: true })
+      } catch {
+        await logNotification({ claimId: op.claim.id, channel: 'EMAIL', kind: 'LOGISTICS', recipient: 'VENDOR', ok: false, error: 'send_failed' })
+      }
+    }
+
+    await Promise.allSettled([
+      email(),
+      telegramNotifyVendorLogistics(op.claim.vendorId, op.claim.id, vendorLogisticsFailedMessage({
+        orderId: op.claim.orderId, type: op.type, trackingNumber: tracking, url,
+      })),
+    ])
+  } catch (err) {
+    log.error('logistics.notify_vendor_error', { operationId, err: err instanceof Error ? err.name : 'unknown' })
+  }
+}

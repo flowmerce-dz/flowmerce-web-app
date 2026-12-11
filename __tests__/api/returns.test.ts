@@ -23,6 +23,12 @@ vi.mock('@/lib/services/claim-ingestion', () => ({
   ingestClaim: (...args: unknown[]) => mockIngestClaim(...args),
 }))
 
+// Marchand sans intégration livraison : la vérification du colis est sautée
+// (cas couvert par __tests__/lib/delivery/claim-verification.test.ts) et la
+// soumission doit se dérouler exactement comme avant.
+const { mockVerifyShipment } = vi.hoisted(() => ({ mockVerifyShipment: vi.fn() }))
+vi.mock('@/lib/delivery/claim-verification', () => ({ verifyClaimShipment: mockVerifyShipment }))
+
 vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: () => ({}),
 }))
@@ -85,6 +91,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockVerifyShipment.mockResolvedValue({ outcome: 'skipped' })
   vendor.returnPolicy = null
   mockCheckRateLimit.mockResolvedValue(true)
   mockClaimLink.mockResolvedValue(null)

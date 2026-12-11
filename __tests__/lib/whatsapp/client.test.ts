@@ -109,6 +109,7 @@ describe('sendWhatsAppTemplate', () => {
     template:   'decision_reclamation',
     language:   'fr',
     bodyParams: ['Karim', 'CMD-10234', 'استبدال'],
+    audience:   'customer' as const,
   }
 
   it("n'appelle pas Meta quand WhatsApp n'est pas configuré", async () => {

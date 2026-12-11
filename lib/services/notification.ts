@@ -16,6 +16,7 @@
 import { log }    from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/prisma'
+import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
 import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
 import {
   CLAIM_DECISION_TEMPLATE,
@@ -287,12 +288,14 @@ async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
   try {
     await sendEmail({
       to:      p.customerEmail,
+      audience: 'customer',
       subject,
       html:    buildEmailHtml(p),
     })
   } catch (err) {
     await logNotification({
-      claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: false, error: 'send_failed',
+      claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: false,
+      error: err instanceof NotificationsDisabledError ? NOTIFICATIONS_DISABLED : 'send_failed',
     })
     throw err
   }
@@ -314,6 +317,7 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
 
   const res = await sendWhatsAppTemplate({
     to:         p.customerPhone,
+    audience:   'customer',
     template:   CLAIM_DECISION_TEMPLATE.name,
     language:   CLAIM_DECISION_TEMPLATE.language,
     bodyParams: buildDecisionParams({
@@ -410,6 +414,7 @@ export async function notifyVendorNewClaim(c: {
 
     const res = await sendWhatsAppTemplate({
       to:         vendor.phone,
+      audience:   'vendor',
       template:   NEW_CLAIM_TEMPLATE.name,
       language:   NEW_CLAIM_TEMPLATE.language,
       bodyParams: buildNewClaimParams(c),

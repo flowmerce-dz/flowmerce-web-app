@@ -11,6 +11,11 @@
 
 import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer'
 import { log } from '@/lib/logger'
+import {
+  notificationAllowed,
+  NotificationsDisabledError,
+  type NotificationAudience,
+} from '@/lib/notifications-switch'
 import { readSmtpConfig, smtpTransportOptions } from '@/lib/smtp-config'
 
 const DEFAULT_REPLY_TO = 'contact@flowmerce-dz.com'
@@ -43,6 +48,11 @@ export interface SendEmailInput {
   replyTo?:     string
   /** Pièces jointes, notamment les images inline référencées par `cid:`. */
   attachments?: SendMailOptions['attachments']
+  /**
+   * Destinataire : client final, marchand ou équipe Flowmerce. Obligatoire :
+   * les envois au client final sont soumis à lib/notifications-switch.ts.
+   */
+  audience:     NotificationAudience
 }
 
 /**
@@ -57,7 +67,15 @@ export async function sendEmail({
   text,
   replyTo = DEFAULT_REPLY_TO,
   attachments,
+  audience,
 }: SendEmailInput): Promise<void> {
+  // Envoi au client final coupé (lib/notifications-switch.ts) : rien ne part.
+  // L'erreur est levée, et non avalée, pour qu'aucun appelant ne croie
+  // l'e-mail envoyé.
+  if (!notificationAllowed(audience)) {
+    log.info('notifications.disabled', { channel: 'email', audience, subject })
+    throw new NotificationsDisabledError()
+  }
   try {
     const { transporter, from } = getTransport()
     await transporter.sendMail({
@@ -70,7 +88,8 @@ export async function sendEmail({
       attachments,
     })
   } catch (err) {
-    log.error('email.send_error', { to, subject, err: String(err) })
+    // Adresse d'un client final jamais journalisée (donnée personnelle).
+    log.error('email.send_error', { ...(audience === 'customer' ? {} : { to }), audience, subject, err: String(err) })
     throw err
   }
 }

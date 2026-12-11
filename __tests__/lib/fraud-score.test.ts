@@ -21,6 +21,7 @@ const mockUpdateMany = vi.fn()
 const mockClaimFindMany = vi.fn()
 const mockRefusalFindMany = vi.fn()
 const mockRefusalCreate = vi.fn()
+const mockRefusalUpdate = vi.fn()
 const mockTransaction = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({
@@ -32,7 +33,7 @@ vi.mock('@/lib/prisma', () => ({
       updateMany: mockUpdateMany,
     },
     claim: { findMany: mockClaimFindMany },
-    refusalReport: { findMany: mockRefusalFindMany, create: mockRefusalCreate },
+    refusalReport: { findMany: mockRefusalFindMany, create: mockRefusalCreate, update: mockRefusalUpdate },
     $transaction: mockTransaction,
   },
 }))
@@ -170,5 +171,57 @@ describe('evaluateFraud', () => {
     const result = await evaluateFraud('test@example.com', null)
     expect(result.totalClaims).toBe(7)
     expect(result.isFraudAlert).toBe(true)
+  })
+})
+
+describe('reportRefusal — rattachement à toutes les réclamations de la commande', () => {
+  const input = {
+    vendorId:      'vendor-1',
+    customerEmail: 'test@example.com',
+    orderId:       'CMD-1',
+    claimId:       'claim-old',
+    claimIds:      ['claim-old', 'claim-new'],
+  }
+
+  beforeEach(() => {
+    mockFindFirst.mockResolvedValue(mockFraudRecord)
+    mockClaimFindMany.mockResolvedValue([{ vendorId: 'vendor-1' }])
+    mockRefusalFindMany.mockResolvedValue([])
+    mockUpdate.mockResolvedValue(mockFraudRecord)
+  })
+
+  it('premier signalement : un rapport portant toutes les réclamations, un refus compté', async () => {
+    mockRefusalCreate.mockResolvedValue({})
+    const { reportRefusal } = await import('@/lib/fraud-score')
+    const res = await reportRefusal(input)
+
+    expect(res.alreadyReported).toBe(false)
+    expect(mockRefusalCreate).toHaveBeenCalledTimes(1)
+    expect(mockRefusalCreate.mock.calls[0][0].data).toMatchObject({
+      orderId: 'CMD-1', claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'],
+    })
+    expect(mockUpdate.mock.calls[0][0].data.totalRefusals).toEqual({ increment: 1 })
+    expect(mockRefusalUpdate).not.toHaveBeenCalled()
+  })
+
+  it('rejeu : le rapport existant s’étend aux nouvelles réclamations, sans recompter le refus', async () => {
+    mockRefusalCreate.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    mockRefusalUpdate.mockResolvedValue({})
+    const { reportRefusal } = await import('@/lib/fraud-score')
+    const res = await reportRefusal(input)
+
+    expect(res.alreadyReported).toBe(true)
+    expect(mockRefusalUpdate).toHaveBeenCalledWith({
+      where: { vendorId_orderId: { vendorId: 'vendor-1', orderId: 'CMD-1' } },
+      data:  { claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'] },
+    })
+    expect(mockUpdate.mock.calls[0][0].data).not.toHaveProperty('totalRefusals')
+  })
+
+  it('rejeu sans réclamation : rapport inchangé', async () => {
+    mockRefusalCreate.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    const { reportRefusal } = await import('@/lib/fraud-score')
+    await reportRefusal({ ...input, claimId: undefined, claimIds: [] })
+    expect(mockRefusalUpdate).not.toHaveBeenCalled()
   })
 })

@@ -350,6 +350,37 @@ describe('ingestClaim', () => {
       }
     })
 
+    it('AI_AUTO : colis avec signalement → transmis à la décision, reste PENDING', async () => {
+      mockPrisma.returnPolicy.findUnique.mockResolvedValue({ ...mockPolicyData, validationMode: 'AI_AUTO' })
+      mockML.callMLPredict.mockResolvedValue({
+        ok: true,
+        prediction: {
+          resolution: {
+            prediction: 'Exchange',
+            probabilities: { Exchange: 0.9, Repair: 0.1, Reject: 0 },
+          },
+        },
+      })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim({
+        ...baseInput,
+        mlPayload: { some: 'data' },
+        shipment: {
+          provider: 'ZR_EXPRESS', externalParcelId: 'parcel-1', trackingNumber: 'T', externalOrderId: 'order-1',
+          matchedProductSku: 'SKU-A', matchedProductName: 'A', deliveredAt: new Date(),
+          verificationStatus: 'VERIFIED', flags: ['PHONE_MISMATCH'], verifiedAt: new Date(),
+        },
+      })
+
+      expect(result.ok).toBe(true)
+      if (result.ok) {
+        expect(result.claim.autoApproved).toBe(false)
+        expect(result.claim.status).toBe('PENDING')
+      }
+      expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+    })
+
     it("n'auto-approuve JAMAIS un remboursement (type=REFUND), même en AI_AUTO", async () => {
       mockPrisma.returnPolicy.findUnique.mockResolvedValue({ ...mockPolicyData, validationMode: 'AI_AUTO' })
       mockReturnPolicy.checkReturnPolicy.mockReturnValue({ ok: true, forceExchange: false })
@@ -472,6 +503,97 @@ describe('ingestClaim', () => {
         expect(result.claim.autoApproved).toBe(false)
         expect(result.claim.autoRejected).toBe(false)
       }
+    })
+  })
+
+  // ── Colis du transporteur (ZR Express) ────────────────────────────────────
+  describe('colis du transporteur et unicité par produit', () => {
+    const shipment = {
+      provider:           'ZR_EXPRESS' as const,
+      externalParcelId:   'parcel-1',
+      trackingNumber:     'ZR-TRK-1',
+      externalOrderId:    'order-1',
+      matchedProductSku:  'SKU-A',
+      matchedProductName: 'Produit A',
+      deliveredAt:        new Date('2026-12-01T10:00:00Z'),
+      verificationStatus: 'VERIFIED' as const,
+      flags:              [] as ('PHONE_MISMATCH' | 'PRODUCT_NOT_MATCHED')[],
+      verifiedAt:         new Date('2026-12-06T10:00:00Z'),
+    }
+
+    function stubTx(findFirstResult: unknown, createImpl?: () => Promise<unknown>) {
+      const tx = {
+        claim: {
+          updateMany: mockPrisma.claim.updateMany,
+          findFirst:  vi.fn<(arg: any) => Promise<unknown>>().mockResolvedValue(findFirstResult),
+          create:     vi.fn<(arg: any) => Promise<unknown>>(createImpl ?? (async () => mockClaim)),
+        },
+        customerFraudRecord: { update: vi.fn() },
+        claimDecisionEvent:  { create: vi.fn() },
+      }
+      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.computeFraudScore.mockReturnValue(0)
+      mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(tx))
+      return tx
+    }
+
+    it('orderLineKeyFor : vide sans colis ou sans SKU, zr:<colis>:<SKU> sinon', async () => {
+      const { orderLineKeyFor } = await import('@/lib/services/claim-ingestion')
+      expect(orderLineKeyFor(null)).toBe('')
+      expect(orderLineKeyFor(undefined)).toBe('')
+      expect(orderLineKeyFor({ ...shipment, matchedProductSku: null })).toBe('')
+      expect(orderLineKeyFor({ ...shipment, externalParcelId: null })).toBe('')
+      expect(orderLineKeyFor(shipment)).toBe('zr:parcel-1:SKU-A')
+    })
+
+    it('sans colis : clé vide, dédup sur la commande comme avant, aucun colis créé', async () => {
+      const tx = stubTx(null)
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim(baseInput)
+
+      expect(tx.claim.findFirst.mock.calls[0][0].where).toEqual({
+        vendorId: 'vendor-1', orderId: 'order-1', orderLineKey: '',
+      })
+      const data = tx.claim.create.mock.calls[0][0].data
+      expect(data.orderLineKey).toBe('')
+      expect(data).not.toHaveProperty('shipment')
+    })
+
+    it('avec colis et SKU : clé par produit, colis créé dans la même transaction', async () => {
+      const tx = stubTx(null)
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({ ...baseInput, shipment })
+
+      expect(tx.claim.findFirst.mock.calls[0][0].where.orderLineKey).toBe('zr:parcel-1:SKU-A')
+      const data = tx.claim.create.mock.calls[0][0].data
+      expect(data.orderLineKey).toBe('zr:parcel-1:SKU-A')
+      expect(data.shipment).toEqual({ create: shipment })
+    })
+
+    it('même produit déjà réclamé : DUPLICATE_CLAIM de portée « product »', async () => {
+      stubTx({ id: 'existing-claim' })
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim({ ...baseInput, shipment })
+      expect(result).toEqual({
+        ok: false, code: 'DUPLICATE_CLAIM', scope: 'product', existingClaimId: 'existing-claim',
+      })
+    })
+
+    it('soumission simultanée : la violation d’index unique (P2002) donne aussi un doublon', async () => {
+      stubTx(null, async () => { throw Object.assign(new Error('Unique constraint'), { code: 'P2002' }) })
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      expect(await ingestClaim({ ...baseInput, shipment })).toMatchObject({ ok: false, scope: 'product' })
+      expect(await ingestClaim(baseInput)).toMatchObject({ ok: false, scope: 'order' })
+    })
+
+    it('colis sans produit identifié : clé vide, une seule réclamation non rattachée par commande', async () => {
+      const tx = stubTx(null)
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({
+        ...baseInput,
+        shipment: { ...shipment, matchedProductSku: null, matchedProductName: null, flags: ['PRODUCT_NOT_MATCHED'] },
+      })
+      expect(tx.claim.create.mock.calls[0][0].data.orderLineKey).toBe('')
     })
   })
 })
