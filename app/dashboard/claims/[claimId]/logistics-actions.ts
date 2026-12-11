@@ -48,6 +48,16 @@ const CreateSchema = z.object({
       weight:    nullableNumber,
     })
     .nullish(),
+  // Destinataire saisi, quand le transporteur le demande (bornes revérifiées
+  // par lib/delivery/operations.ts).
+  recipient: z
+    .object({
+      firstName: z.string().max(100),
+      lastName:  z.string().max(100),
+      phone:     z.string().max(20),
+      address:   z.string().max(255),
+    })
+    .nullish(),
 });
 
 export type CreateLogisticsInput = z.input<typeof CreateSchema>;
@@ -112,6 +122,7 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
       productId:      parsed.data.productId ?? null,
       quantity:       parsed.data.quantity,
       catalogProduct: parsed.data.catalogProduct ?? null,
+      recipient:      parsed.data.recipient ?? null,
     });
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };

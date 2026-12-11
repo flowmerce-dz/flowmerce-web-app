@@ -1,0 +1,79 @@
+// lib/delivery/yalidine/shipments.ts — Flowmerce
+//
+// Colis d'origine d'une réclamation chez Yalidine, normalisé pour
+// lib/delivery/claim-verification.ts. Serveur uniquement.
+//
+//   1. GET /parcels?order_id= : seuls les colis de CE n° de commande, hors
+//      colis d'échange, comptent. Zéro : not_found ; plusieurs (ou d'autres
+//      pages) : multiple.
+//   2. Livré : `last_status` = « Livré » ; date : `date_last_status`, à défaut
+//      celle de « Livré » dans /histories. Retourné : statut d'échec ou de retour.
+//   3. Produits : `product_list` (texte libre) ; téléphones : MASQUÉS par
+//      Yalidine, donc non fournis (aucune comparaison).
+
+import type { OriginalShipmentLookup, ParcelStatus } from '@/lib/delivery/types'
+import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth } from './client'
+import { parseYalidineDate } from './dates'
+import { isYalidineReturnStatus, yalidineStatusPhase } from './states'
+
+const isDelivered = (status: string | null | undefined) => yalidineStatusPhase(status) === 'DELIVERED'
+
+/** Ne lève pas : une erreur Yalidine donne `status: 'error'`. */
+export async function findYalidineOriginalShipment(
+  auth:    YalidineAuth,
+  orderId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<OriginalShipmentLookup> {
+  let tracking: string | null = null
+  try {
+    const page     = await findParcelsByOrderId(auth, orderId, options)
+    const outbound = page.items.filter((p) =>
+      p.order_id === orderId && p.is_exchange !== true && p.parcel_sub_type !== 'exchange')
+    // D'autres pages : des colis non lus pourraient être d'autres envois de la commande.
+    if (outbound.length > 1 || page.hasMore) {
+      return { status: 'multiple', count: outbound.length }
+    }
+    if (outbound.length === 0) return { status: 'not_found' }
+
+    const parcel = outbound[0]
+    tracking = parcel.tracking
+    const delivered = isDelivered(parcel.last_status)
+    let deliveredAt = delivered ? parseYalidineDate(parcel.date_last_status) : null
+    if (delivered && !deliveredAt) {
+      const history = await getParcelHistory(auth, parcel.tracking, options)
+      const entry   = history.filter((h) => isDelivered(h.status)).map((h) => parseYalidineDate(h.date_status))
+        .filter((d): d is Date => d !== null)
+        .sort((a, b) => b.getTime() - a.getTime())[0]
+      deliveredAt = entry ?? null
+    }
+
+    return {
+      status: 'found',
+      shipment: {
+        externalParcelId: parcel.tracking,
+        trackingNumber:   parcel.tracking,
+        returned:         isYalidineReturnStatus(parcel.last_status),
+        delivered,
+        deliveredAt,
+        products:         parcel.product_list ? [{ productSku: null, productName: parcel.product_list }] : null,
+        customerPhones:   null,
+      },
+    }
+  } catch (err) {
+    return {
+      status: 'error',
+      code:   err instanceof YalidineError ? err.code : 'internal',
+      parcel: tracking ? { externalParcelId: tracking, trackingNumber: tracking } : null,
+    }
+  }
+}
+
+/** Statut actuel d'un colis : GET /parcels/:tracking. Lève un `YalidineError`. */
+export async function fetchYalidineParcelStatus(auth: YalidineAuth, tracking: string): Promise<ParcelStatus> {
+  const parcel = await getParcel(auth, tracking)
+  return {
+    rawStatus: parcel.last_status,
+    isReturn:  parcel.last_status ? isYalidineReturnStatus(parcel.last_status) : null,
+    updatedAt: parseYalidineDate(parcel.date_last_status),
+  }
+}

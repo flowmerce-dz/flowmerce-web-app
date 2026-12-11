@@ -17,7 +17,7 @@ import type { DeliveryOperationType } from "@prisma/client";
 import { BTN_GHOST, BTN_PRIMARY, Card, CardTitle, FIELD } from "@/components/dashboard/ui";
 import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
 import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics-view";
-import type { OperationDraft } from "@/lib/delivery/operations";
+import type { OperationDraft, OperationRecipient } from "@/lib/delivery/operations";
 import type { CatalogProduct } from "@/lib/delivery/types";
 import {
   createLogisticsAction,
@@ -199,6 +199,13 @@ function OperationItem({ op }: { op: OperationView }) {
   );
 }
 
+const RECIPIENT_FIELDS: { key: keyof OperationRecipient; label: string; max: number }[] = [
+  { key: "firstName", label: "Prénom",    max: 100 },
+  { key: "lastName",  label: "Nom",       max: 100 },
+  { key: "phone",     label: "Téléphone", max: 20 },
+  { key: "address",   label: "Adresse",   max: 255 },
+];
+
 type ProductChoice =
   | { kind: "original"; productId: string }
   | { kind: "catalog"; product: CatalogProduct };
@@ -222,6 +229,7 @@ function ConfirmDialog({
   const [feePayer, setFeePayer] = useState<"VENDOR" | "CUSTOMER">("VENDOR");
   const [amount, setAmount] = useState("0");
   const [quantity, setQuantity] = useState("1");
+  const [recipient, setRecipient] = useState<OperationRecipient | null>(null);
   const [choice, setChoice] = useState<ProductChoice | null>(null);
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<CatalogProduct[] | null>(null);
@@ -246,6 +254,7 @@ function ConfirmDialog({
         setFeePayer(res.draft.defaultFeePayer);
         setAmount(String(res.draft.amounts[res.draft.defaultFeePayer]));
         if (res.draft.preselectedProductId) setChoice({ kind: "original", productId: res.draft.preselectedProductId });
+        if (res.draft.recipient) setRecipient(res.draft.recipient);
       })
       .catch(() => setLoadError("Une erreur est survenue. Réessayez."))
       .finally(() => setLoading(false));
@@ -269,8 +278,9 @@ function ConfirmDialog({
   const amountValue = Number(amount.replace(",", "."));
   const quantityValue = Number(quantity);
   const productOk = type !== "EXCHANGE" || choice !== null;
+  const recipientOk = !recipient || Object.values(recipient).every((v) => v.trim() !== "");
   const canSubmit =
-    !!draft && !submitting && productOk && Number.isFinite(amountValue) && amountValue >= 0
+    !!draft && !submitting && productOk && recipientOk && Number.isFinite(amountValue) && amountValue >= 0
     && (type !== "EXCHANGE" || (Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= 20));
 
   const submit = async () => {
@@ -285,6 +295,7 @@ function ConfirmDialog({
       productId:      choice?.kind === "original" ? choice.productId : null,
       catalogProduct: choice?.kind === "catalog" ? choice.product : null,
       quantity:       type === "EXCHANGE" ? quantityValue : undefined,
+      recipient,
     }).catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
     setSubmitting(false);
     inFlight.current = false;
@@ -414,6 +425,30 @@ function ConfirmDialog({
                       </label>
                     </div>
                   )}
+                </fieldset>
+              )}
+
+              {recipient && (
+                <fieldset>
+                  <legend className="mb-1 block text-xs font-semibold text-ink">Destinataire</legend>
+                  <p className="mb-2 text-[12px] text-body">
+                    Le transporteur ne communique pas les coordonnées du colis d’origine : vérifiez-les ou complétez-les.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {RECIPIENT_FIELDS.map((f) => (
+                      <label key={f.key} className={`text-[12px] text-body ${f.key === "address" ? "sm:col-span-2" : ""}`}>
+                        {f.label}
+                        <input
+                          type={f.key === "phone" ? "tel" : "text"}
+                          value={recipient[f.key]}
+                          maxLength={f.max}
+                          autoComplete="off"
+                          onChange={(e) => setRecipient({ ...recipient, [f.key]: e.target.value })}
+                          className={`${FIELD} mt-1`}
+                        />
+                      </label>
+                    ))}
+                  </div>
                 </fieldset>
               )}
 

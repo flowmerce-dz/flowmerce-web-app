@@ -11,8 +11,9 @@
 //   · Réparation            : étape 1 (REPAIR_PICKUP) terminée quand le produit
 //                             est revenu chez le marchand ; réparation terminée
 //                             quand le colis de renvoi (REPAIR_RESEND) est livré.
-//   · Échec                 : `isReturn: true` sur le nouveau colis (échange) ou
-//                             sur le colis de renvoi (réparation).
+//   · Échec                 : `isReturn: true` ou étape FAILED (annulé, abandonné…)
+//                             sur le nouveau colis (échange) ou sur le colis de
+//                             renvoi (réparation).
 //   · État inconnu          : compte comme « en cours », ne casse rien.
 
 import type {
@@ -55,10 +56,11 @@ export function computeLogisticStatus(
 
   const delivered = (list: typeof withPhase) => list.length > 0 && list.every((p) => p.phase === 'DELIVERED')
   const backHome  = (list: typeof withPhase) => list.length > 0 && list.every((p) => p.phase === 'BACK_TO_VENDOR')
+  const failed    = (p: (typeof withPhase)[number]) => p.isReturn || p.phase === 'FAILED'
 
   switch (type) {
     case 'EXCHANGE':
-      if (outbound.some((p) => p.isReturn)) return 'FAILED'
+      if (outbound.some(failed)) return 'FAILED'
       if (delivered(outbound) && backHome(inbound)) return 'COMPLETED'
       break
     case 'REFUND':
@@ -66,7 +68,7 @@ export function computeLogisticStatus(
       if (backHome(inbound)) return 'COMPLETED'
       break
     case 'REPAIR_RESEND':
-      if (outbound.some((p) => p.isReturn)) return 'FAILED'
+      if (outbound.some(failed)) return 'FAILED'
       if (delivered(outbound)) return 'COMPLETED'
       break
   }

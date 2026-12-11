@@ -30,8 +30,8 @@ export const DELIVERY_PROVIDERS = {
   },
   YALIDINE: {
     label:       'Yalidine',
-    description: 'Société de livraison en Algérie.',
-    available:   false,
+    description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
+    available:   true,
   },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 

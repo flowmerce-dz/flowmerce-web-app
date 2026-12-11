@@ -63,12 +63,50 @@ function ZrExpressFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
-/** Transporteur pas encore disponible (masqué de la page) : aucun champ. */
-function UnavailableFields() {
-  return <p className="text-[13px] text-body">Bientôt disponible.</p>;
+function YalidineFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Récupérez dans votre espace Yalidine votre API ID et votre API token, puis collez-les
+        ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiId`} className={LABEL}>
+          API ID
+        </label>
+        <input
+          id={`${idPrefix}-apiId`}
+          name="apiId"
+          type="text"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          disabled={disabled}
+          className={`${FIELD} font-mono`}
+        />
+      </div>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiToken`} className={LABEL}>
+          API token
+        </label>
+        <input
+          id={`${idPrefix}-apiToken`}
+          name="apiToken"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+    </>
+  );
 }
 
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
-  YALIDINE:   UnavailableFields,
+  YALIDINE:   YalidineFields,
 };

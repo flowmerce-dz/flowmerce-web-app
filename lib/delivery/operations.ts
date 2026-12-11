@@ -46,9 +46,10 @@ import {
   type DeliveryProviderAdapter,
   type DraftProduct,
   type OperationPreview,
+  type OperationRecipient,
 } from './types'
 
-export type { DraftProduct }
+export type { DraftProduct, OperationRecipient }
 
 /** Délai au-delà duquel une opération PENDING est tenue pour abandonnée. */
 export const PENDING_STALE_MS = 5 * 60_000
@@ -141,6 +142,7 @@ export function availableActions(
 
 const CLAIM_SELECT = {
   id: true, vendorId: true, status: true, aiDecision: true, mlInput: true, description: true, prediction: true,
+  customerName: true, customerPhone: true,
   shipment: { select: { provider: true, externalParcelId: true, matchedProductSku: true } },
   deliveryOperations: { select: { id: true, type: true, requestStatus: true, logisticStatus: true, updatedAt: true } },
 } satisfies Prisma.ClaimSelect
@@ -205,6 +207,30 @@ async function context(vendorId: string, claimId: string, type: DeliveryOperatio
   }
 }
 
+/** Destinataire prérempli : nom de la réclamation (premier mot = prénom), téléphone. */
+function recipientPrefill(claim: LoadedClaim): OperationRecipient {
+  const [firstName = '', ...rest] = (claim.customerName ?? '').trim().split(/\s+/)
+  return { firstName, lastName: rest.join(' '), phone: claim.customerPhone?.trim() ?? '', address: '' }
+}
+
+export const RECIPIENT_MAX = { firstName: 100, lastName: 100, phone: 20, address: 255 } as const
+
+/**
+ * Destinataire saisi : champs nettoyés et bornés. null s'il n'a pas été fourni ;
+ * `invalid` si un champ est trop long ou contient du HTML. Les champs requis
+ * sont contrôlés par l'adaptateur, qui sait ce que son transporteur exige.
+ */
+function cleanRecipient(r: OperationRecipient | null | undefined): OperationRecipient | null | 'invalid' {
+  if (!r) return null
+  const out = {} as OperationRecipient
+  for (const k of ['firstName', 'lastName', 'phone', 'address'] as const) {
+    const v = typeof r[k] === 'string' ? r[k].replace(/\s+/g, ' ').trim() : ''
+    if (v.length > RECIPIENT_MAX[k] || /[<>]/.test(v)) return 'invalid'
+    out[k] = v
+  }
+  return out
+}
+
 async function onProviderError(
   vendorId: string,
   provider: DeliveryProvider,
@@ -232,6 +258,11 @@ export interface OperationDraft {
   amountEditable:       boolean
   /** Frais estimés ; null : « estimation indisponible ». */
   estimatedFees:        number | null
+  /**
+   * Destinataire à saisir, prérempli avec le nom et le téléphone de la
+   * réclamation. Absent : le transporteur reprend celui du colis d'origine.
+   */
+  recipient?:           OperationRecipient
 }
 
 export type PrepareResult = { ok: true; draft: OperationDraft } | { ok: false; error: string }
@@ -266,6 +297,7 @@ export async function prepareOperation(
     products:             preview.products,
     preselectedProductId: preview.preselectedProductId,
     defaultFeePayer:      defaultFeePayer(reason),
+    ...(preview.recipientRequired ? { recipient: recipientPrefill(ctx.claim) } : {}),
   }
   const fees = preview.estimatedFees
 
@@ -332,6 +364,8 @@ export interface CreateOperationInput {
   catalogProduct?: CatalogProduct | null
   /** Quantité (échange) ; 1 par défaut. */
   quantity?: number
+  /** Destinataire saisi, quand le transporteur le demande (`OperationDraft.recipient`). */
+  recipient?: OperationRecipient | null
 }
 
 export type CreateOperationResult =
@@ -398,6 +432,8 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   }
   const quantity = type === 'EXCHANGE' ? validQuantity(input.quantity) : 1
   if (quantity === null) return { ok: false, code: 'invalid', error: 'Quantité invalide.' }
+  const recipient = cleanRecipient(input.recipient)
+  if (recipient === 'invalid') return { ok: false, code: 'invalid', error: 'Destinataire invalide.' }
 
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return { ok: false, code: 'not_allowed', error: ctx.error }
@@ -415,6 +451,8 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
       productId:         type === 'EXCHANGE' ? input.productId ?? null : null,
       catalogProduct:    type === 'EXCHANGE' ? input.catalogProduct ?? null : null,
       flowmercePrice:    productPriceOf(ctx.claim),
+      feePayer:          input.feePayer,
+      recipient,
     })
   } catch (err) {
     if (err instanceof OperationInputError) return { ok: false, code: 'invalid', error: err.message }

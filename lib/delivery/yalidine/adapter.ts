@@ -1,53 +1,77 @@
 // lib/delivery/yalidine/adapter.ts — Flowmerce
 //
-// Bouchon : Yalidine figure dans l'enum `DeliveryProvider` (schéma prêt),
-// mais son intégration n'est pas encore écrite. Toutes les capacités sont à
-// false : aucune vérification de colis, aucune opération proposée, pas de
-// webhook. La connexion est refusée, et le catalogue le masque
-// (`available: false`, lib/delivery/providers). Serveur uniquement.
+// Yalidine dans le contrat commun des transporteurs (lib/delivery/types.ts).
+// Tout ce qui est propre à Yalidine vit dans ce dossier. Serveur uniquement.
+//
+// Capacités : vérification d'un colis, échange, renvoi, suivi par
+// interrogation. Ni remboursement, ni récupération seule. Pas de webhook
+// déclarable par l'API (Yalidine ne les crée que depuis son portail).
 
 import { z } from 'zod'
-import { OperationInputError } from '@/lib/delivery/errors'
-import type { DeliveryProviderAdapter } from '@/lib/delivery/types'
+import { maskSecret, type DeliveryProviderAdapter } from '@/lib/delivery/types'
+import { verifyYalidineCredentials, type YalidineAuth, type YalidineParcelInput } from './client'
+import {
+  buildYalidineOperation,
+  createYalidineOperation,
+  previewYalidineOperation,
+  yalidineErrorMessage,
+} from './operations'
+import { fetchYalidineParcelStatus, findYalidineOriginalShipment } from './shipments'
+import { yalidineStatusPhase } from './states'
 
-const UNAVAILABLE = 'Yalidine sera bientôt disponible.'
+export const YalidineCredentialsSchema = z.object({
+  apiId:    z.string().trim().min(1, 'Renseignez l’API ID.').max(256, 'API ID trop long.'),
+  apiToken: z.string().trim().min(1, 'Renseignez l’API token.').max(1024, 'API token trop long.'),
+})
 
-const unsupported = async (): Promise<never> => {
-  throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
-}
+export type YalidineCredentials = z.infer<typeof YalidineCredentialsSchema>
 
-export const yalidineAdapter: DeliveryProviderAdapter<Record<string, never>> = {
+const MESSAGES = {
+  invalid_key:  'API ID ou API token refusé par Yalidine',
+  unreachable:  'Yalidine injoignable, réessayez',
+  rate_limited: 'Quota de requêtes Yalidine atteint. Réessayez dans une minute.',
+  unexpected:   'Réponse inattendue de Yalidine. Réessayez.',
+} as const
+
+const auth = ({ apiId, apiToken }: YalidineCredentials): YalidineAuth => ({ apiId, apiToken })
+
+export const yalidineAdapter: DeliveryProviderAdapter<YalidineCredentials, YalidineParcelInput> = {
   capabilities: {
-    verifyShipment: false,
-    exchange:       false,
+    verifyShipment: true,
+    exchange:       true,
     refund:         false,
     repairPickup:   false,
-    resend:         false,
+    resend:         true,
     autoWebhook:    false,
-    polling:        false,
+    polling:        true,
   },
 
-  credentialsSchema: z.object({}).strip() as unknown as z.ZodType<Record<string, never>>,
+  credentialsSchema: YalidineCredentialsSchema,
 
-  async verify() {
-    return { ok: false, reason: 'unavailable', message: UNAVAILABLE }
+  async verify(credentials) {
+    const res = await verifyYalidineCredentials(auth(credentials))
+    if (res.ok) return res
+    return { ok: false, reason: res.reason, message: MESSAGES[res.reason] }
   },
 
-  display: () => [],
+  display({ apiId, apiToken }) {
+    return [
+      { label: 'API ID',    value: apiId },
+      { label: 'API token', value: maskSecret(apiToken) },
+    ]
+  },
 
   messages: {
     credentialsUnreadable: 'Les identifiants Yalidine enregistrés ne peuvent plus être lus. Reconnectez Yalidine.',
   },
-  errorMessage: (err) => (err instanceof OperationInputError ? err.message : 'Une erreur est survenue. Réessayez.'),
+  errorMessage: yalidineErrorMessage,
 
-  async findOriginalShipment() {
-    return { status: 'error', code: 'internal', parcel: null }
-  },
+  findOriginalShipment: (credentials, orderId, options) => findYalidineOriginalShipment(auth(credentials), orderId, options),
 
-  previewOperation: unsupported,
-  buildOperation:   unsupported,
-  createOperation:  unsupported,
+  previewOperation: (credentials, type, target) => previewYalidineOperation(auth(credentials), type, target),
+  buildOperation:   (credentials, type, input) => buildYalidineOperation(auth(credentials), type, input),
+  createOperation:  (credentials, _type, request) => createYalidineOperation(auth(credentials), request),
 
-  // Aucun colis Yalidine n'est suivi pour l'instant.
-  parcelPhase: (rawStatus) => (rawStatus ? 'UNKNOWN' : 'CREATED'),
+  parcelPhase:       yalidineStatusPhase,
+  fetchParcelStatus: (credentials, tracking) => fetchYalidineParcelStatus(auth(credentials), tracking),
 }

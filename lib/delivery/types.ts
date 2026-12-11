@@ -9,7 +9,7 @@
 // importable côté client.
 
 import type { z } from 'zod'
-import type { DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
+import type { DeliveryFeePayer, DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
 import type { DeliveryErrorCode } from './errors'
 
 /** Ligne affichée au marchand une fois connecté. Jamais un secret en clair. */
@@ -61,6 +61,8 @@ export type ParcelPhase =
   | 'PICKED_UP'
   | 'AWAITING_AT_OFFICE'
   | 'BACK_TO_VENDOR'
+  /** Fin sans livraison (annulé, abandonné, échange échoué). ZR ne l'emploie pas. */
+  | 'FAILED'
   | 'UNKNOWN'
 
 export const PARCEL_PHASE_LABELS: Record<ParcelPhase, string> = {
@@ -70,6 +72,7 @@ export const PARCEL_PHASE_LABELS: Record<ParcelPhase, string> = {
   PICKED_UP:          'Récupéré chez le client',
   AWAITING_AT_OFFICE: 'En attente au bureau',
   BACK_TO_VENDOR:     'Revenu chez le marchand',
+  FAILED:             'Échec définitif',
   UNKNOWN:            'État inconnu',
 }
 
@@ -156,6 +159,22 @@ export interface OperationPreview {
   preselectedProductId: string | null
   /** Échange : prix du retour ; autres opérations : frais estimés. null : inconnus. */
   estimatedFees:        number | null
+  /**
+   * Le marchand doit saisir le destinataire (le transporteur masque nom,
+   * téléphone et adresse du colis d'origine). Absent : non demandé.
+   */
+  recipientRequired?:   boolean
+}
+
+/**
+ * Destinataire saisi par le marchand dans la fenêtre de confirmation, quand
+ * le transporteur ne permet pas de reprendre celui du colis d'origine.
+ */
+export interface OperationRecipient {
+  firstName: string
+  lastName:  string
+  phone:     string
+  address:   string
 }
 
 /** Choix du marchand, déjà validés (montant, quantité, payeur). */
@@ -169,6 +188,10 @@ export interface OperationInput extends OperationTarget {
   catalogProduct: CatalogProduct | null
   /** Prix du produit enregistré dans Flowmerce, à défaut d'un prix chez le transporteur. */
   flowmercePrice: number | null
+  /** Payeur des frais de livraison. */
+  feePayer:       DeliveryFeePayer
+  /** Destinataire saisi par le marchand ; null s'il n'a pas été demandé. */
+  recipient:      OperationRecipient | null
 }
 
 /** Colis créé par une opération. */
