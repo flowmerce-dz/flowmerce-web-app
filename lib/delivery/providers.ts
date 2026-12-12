@@ -42,6 +42,11 @@ export const DELIVERY_PROVIDERS = {
     description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
     available:   true,
   },
+  ZIMOU: {
+    label:       'Zimou Express',
+    description: 'Société de livraison en Algérie. Connexion par token API.',
+    available:   true,
+  },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]

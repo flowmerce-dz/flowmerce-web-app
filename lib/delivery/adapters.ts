@@ -8,6 +8,7 @@ import type { DeliveryProvider } from '@prisma/client'
 import type { DeliveryProviderAdapter } from './types'
 import { guepexAdapter } from './guepex/adapter'
 import { yalidineAdapter } from './yalidine/adapter'
+import { zimouAdapter } from './zimou/adapter'
 import { zrExpressAdapter } from './zr-express/adapter'
 
 // `unknown` : chaque adaptateur valide lui-même la forme de ses identifiants
@@ -18,4 +19,5 @@ export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapt
   YALIDINE:   yalidineAdapter as DeliveryProviderAdapter<unknown>,
   // Même adaptateur que Yalidine (createYalidineFamilyAdapter), URL Guepex.
   GUEPEX:     guepexAdapter as DeliveryProviderAdapter<unknown>,
+  ZIMOU:      zimouAdapter as DeliveryProviderAdapter<unknown>,
 }

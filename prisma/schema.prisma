@@ -547,6 +547,8 @@ enum DeliveryProvider {
   YALIDINE
   /// Même API que Yalidine, autre URL de base (lib/delivery/guepex).
   GUEPEX
+  /// Zimou Express : API propre (lib/delivery/zimou).
+  ZIMOU
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.

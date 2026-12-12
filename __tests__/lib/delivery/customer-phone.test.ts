@@ -23,7 +23,7 @@ describe('customerPhoneRequired', () => {
   it('aucune intégration active : non exigé', async () => {
     expect(await customerPhoneRequired('v_1')).toBe(false)
     expect(mockFindMany).toHaveBeenCalledWith({
-      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX'] } },
+      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU'] } },
       select: { provider: true },
     })
   })
@@ -36,6 +36,11 @@ describe('customerPhoneRequired', () => {
   it('Guepex active : exigé (même API que Yalidine)', async () => {
     mockFindMany.mockResolvedValue([{ provider: 'GUEPEX' }])
     expect(await customerPhoneRequired('v_1')).toBe(true)
+  })
+
+  it('Zimou Express seul : non exigé (téléphone du colis non masqué)', async () => {
+    mockFindMany.mockResolvedValue([{ provider: 'ZIMOU' }])
+    expect(await customerPhoneRequired('v_1')).toBe(false)
   })
 
   it('ZR seule : non exigé', async () => {
