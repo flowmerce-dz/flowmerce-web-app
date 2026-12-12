@@ -26,18 +26,19 @@ node scripts/youcan-local/run.mjs <commande> [args…]
 Le lanceur :
 
 1. **lit `.env.youcan.local`**, créé par `scripts/youcan-local/init-env.mjs` ;
-2. **neutralise les autres fichiers** : il relève les **noms** des variables de `.env`, `.env.local`, `.env.development`, `.env.development.local`, `.env.production`, `.env.production.local`, `.env.test` et `.env.test.local`, puis les force à une valeur vide dans l'environnement de la commande. Ni dotenv ni Next.js ne remplacent une variable déjà définie, même vide : aucune valeur de ces fichiers n'est donc chargée. Les valeurs de `.env.youcan.local` gagnent toujours, y compris contre une variable du shell ;
-3. **contrôle l'environnement final** avant de lancer quoi que ce soit :
-   - `DATABASE_URL` et `DIRECT_URL` : PostgreSQL, hôte exactement `127.0.0.1` ou `localhost`, sans paramètre `host` ni `hostaddr` (node-postgres s'en sert pour remplacer l'hôte) ;
+2. **neutralise les autres fichiers** : il relève les **noms** des variables de `.env`, `.env.local`, `.env.development`, `.env.development.local`, `.env.production`, `.env.production.local`, `.env.test` et `.env.test.local`, puis les force à une valeur vide dans l'environnement de la commande. Ni dotenv ni Next.js ne remplacent une variable déjà définie, même vide : aucune valeur de ces fichiers n'est donc chargée. Les valeurs de `.env.youcan.local` gagnent toujours, y compris contre une variable du shell. Sous Windows, une variable du shell qui ne diffère que par la casse (`smtp_pass`) est retirée ;
+3. **contrôle l'environnement final** avant de lancer quoi que ce soit (noms comparés sans tenir compte de la casse) :
+   - `DATABASE_URL` et `DIRECT_URL` : PostgreSQL, hôte exactement `127.0.0.1` ou `localhost`, sans espace ni caractère de contrôle (une adresse entourée d'espaces est refusée, pas nettoyée), sans paramètre `host` ni `hostaddr`. node-postgres se sert de `host` pour remplacer l'hôte de l'adresse (et Prisma pour désigner une socket) ; node-postgres ignore `hostaddr`, mais libpq (psql…) l'utilise : il est refusé par prudence ;
    - `SUPABASE_URL`, `ML_API_URL` et `NEXT_PUBLIC_BASE_URL` : hôte local ;
    - `ML_ENABLED` différent de `true` ;
    - toutes les variables `TELEGRAM_*`, `WHATSAPP_*`, `SMTP_*`, `GMAIL_*` et `MAIL_FROM` : vides ou absentes.
 
-   Au moindre écart, la commande n'est pas lancée et le lanceur sort en erreur.
+   Au moindre écart, la commande n'est pas lancée et le lanceur sort en erreur ;
+4. **lance la commande sans shell** (ni `cmd.exe` ni `sh`) : les arguments arrivent tels quels, sans que `&`, `%VAR%`, `$VAR` ou un retour à la ligne soient interprétés. `node` est le Node.js courant ; `npm` et `npx` passent par le npm livré avec ce Node.js ; tout autre exécutable (`.exe`, comme `docker`) est lancé tel quel. Un outil de `node_modules/.bin` (un script `.cmd` sous Windows) se lance par `npx <outil>`. Le lanceur relaie le code de sortie de la commande.
 
 Avant chaque commande, le lanceur affiche un bandeau : hôte, port et base de chaque adresse, nombre de variables neutralisées et fichiers d'origine, commande lancée. Il n'affiche jamais de mot de passe ni de valeur de secret. **Vérifiez toujours que l'hôte affiché est `127.0.0.1` ou `localhost`.**
 
-Les règles sont dans `scripts/youcan-local/guard.mjs` et testées dans `__tests__/scripts/youcan-local-guard.test.ts`.
+Les règles sont dans `scripts/youcan-local/guard.mjs`. Elles sont testées dans `__tests__/scripts/youcan-local-guard.test.ts`, avec les vrais chargeurs installés (`@next/env` et dotenv) : si ces tests cassent après une mise à jour de Next ou de dotenv, l'isolement ne tient plus. Le lanceur et `init-env.mjs` sont testés de bout en bout dans `__tests__/scripts/youcan-local-run.test.ts`.
 
 ### Services externes
 
@@ -53,13 +54,13 @@ Les règles sont dans `scripts/youcan-local/guard.mjs` et testées dans `__tests
 ## 2. Prérequis
 
 - **Docker Desktop**, démarré.
-- Node.js et npm (les mêmes que pour le reste du projet).
+- **Node.js 21.7 ou plus récent**, avec le npm livré avec lui. `init-env.mjs` et `run.mjs` n'ont besoin d'aucun paquet npm : ils marchent dans un clone neuf, avant `npm ci`.
 
 ---
 
-## 3. Première installation
+## 3. Première installation (clone neuf)
 
-Depuis la racine du dépôt :
+Depuis la racine du dépôt, dans cet ordre :
 
 ```
 node scripts/youcan-local/init-env.mjs
@@ -74,7 +75,8 @@ node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs script
    ```
    docker inspect --format "{{.State.Health.Status}}" flowmerce-youcan-pg
    ```
-3. **`npm ci`** passe aussi par le lanceur, car il exécute `prisma generate` (script `postinstall`), qui charge `prisma.config.ts`.
+   La base ne redémarre pas toute seule : après un redémarrage de la machine ou de Docker, relancez `up -d`.
+3. **`npm ci`** passe aussi par le lanceur : son script `postinstall` exécute `prisma generate`, qui charge `prisma.config.ts`. Attention : `npm ci` remplace le dossier `node_modules` commun, celui qu'utilise aussi le `npm run dev` habituel. Il échoue en `EPERM` (ou `EBUSY`) sous Windows si un serveur de développement ou l'éditeur garde des fichiers de `node_modules` ouverts : arrêtez le serveur, puis relancez.
 4. **`prisma migrate deploy`** applique les migrations existantes. La sortie de Prisma doit indiquer `Datasource "db": PostgreSQL database "flowmerce_youcan", schema "public" at "127.0.0.1:5434"`. N'utilisez jamais `migrate dev`, `migrate reset` ni `db push` dans cet environnement.
 5. **Le seed** crée le compte vendeur et affiche une clé API.
 
@@ -84,7 +86,7 @@ node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs script
 
 - l'utilisateur `vendeur.local@flowmerce.test` (rôle VENDOR) est créé ou remis à jour. Son mot de passe est la variable `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local` ;
 - le vendeur « Boutique locale YouCan » passe au statut APPROVED ;
-- la politique de retour accepte l'échange, le remboursement et la réparation. Le reste garde ses valeurs par défaut (validation manuelle) ;
+- la politique de retour accepte l'échange, le remboursement et la réparation. À la création, le reste prend les valeurs par défaut (validation manuelle). À la relance, seuls les types acceptés sont réécrits : les autres réglages faits depuis le tableau de bord sont conservés ;
 - les clés actives nommées « YouCan local (seed) » sont désactivées, puis une nouvelle clé est créée.
 
 La clé brute (`flk_…`) est **affichée une seule fois** : seule son empreinte SHA-256 est enregistrée. Copiez-la tout de suite. Le seed refuse de tourner si `DATABASE_URL` n'est pas locale. Il ne charge aucun fichier `.env` lui-même.
@@ -100,12 +102,16 @@ docker compose -f docker-compose.youcan-local.yml up -d
 node scripts/youcan-local/run.mjs npx next dev -H localhost -p 3001
 ```
 
+Au démarrage, Next.js affiche `Environments: .env.local` : c'est normal. Il a lu le fichier, mais toutes ses variables étaient déjà définies (vides ou locales) par le lanceur, et aucune de ses valeurs n'est utilisée.
+
+Next 16.5 crée AGENTS.md à chaque `next dev` : supprimez-le, il ne doit pas être commité.
+
 Connexion au tableau de bord : http://localhost:3001/auth/login, avec `vendeur.local@flowmerce.test` et le mot de passe `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local`.
 
-Tester la clé API :
+Tester la clé API (sous PowerShell 5.1, écrivez `curl.exe` et non `curl`, qui y désigne `Invoke-WebRequest`) :
 
 ```
-curl -H "Authorization: Bearer <clé flk_…>" http://localhost:3001/api/v1/return-form
+curl.exe -H "Authorization: Bearer <clé flk_…>" http://localhost:3001/api/v1/return-form
 ```
 
 L'en-tête `x-api-key: <clé>` est aussi accepté. Une clé absente, inconnue ou désactivée reçoit une réponse 401.
@@ -138,9 +144,23 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 
 ---
 
-## 6. Avertissements
+## 6. Dépannage
+
+| Symptôme | Cause | Solution |
+|---|---|---|
+| `docker compose` : « Cannot connect to the Docker daemon », ou `error during connect` | Docker Desktop est éteint | Démarrez Docker Desktop, attendez qu'il soit prêt, puis relancez `up -d` |
+| `docker compose` : `port is already allocated` | Le port 5434 est déjà pris (autre conteneur ou autre service) | Trouvez le propriétaire (`docker ps`, ou `Get-NetTCPConnection -LocalPort 5434` sous PowerShell) et libérez le port |
+| Prisma : erreur `P1001` (« Can't reach database server at 127.0.0.1:5434 ») | La base est arrêtée | `docker compose -f docker-compose.youcan-local.yml up -d`, puis attendez `healthy` |
+| Lanceur : « Environnement refusé » | Une variable du shell ou de `.env.youcan.local` n'est pas locale, ou une variable d'envoi est renseignée | Lisez la ligne `✗` : elle nomme la variable. Retirez-la du shell, ou corrigez `.env.youcan.local` |
+| Lanceur : « script .cmd ou .bat » ou `ENOENT` | La commande est un outil de `node_modules/.bin` | Lancez-le par `npx <outil>` |
+| `npm ci` : `EPERM` ou `EBUSY` | Un serveur ou l'éditeur garde des fichiers de `node_modules` ouverts | Arrêtez le serveur de développement, puis relancez |
+
+---
+
+## 7. Avertissements
 
 - **`npm run dev` lancé directement dans ce dossier utilise toujours `.env.local`, donc Neon.** Il en va de même pour `npx prisma …` sans le lanceur. En local YouCan, passez toujours par `node scripts/youcan-local/run.mjs`.
 - **Un seul `next dev` à la fois dans ce dossier.** Deux serveurs partageraient le même dossier `.next` et se gêneraient. Arrêtez l'autre serveur (par exemple celui de `npm run dev`) avant de lancer celui-ci.
 - **Le port 3000 est réservé à l'app YouCan.** Flowmerce local écoute sur 3001, et `NEXT_PUBLIC_BASE_URL` vaut `http://localhost:3001`.
+- **Arguments transmis tels quels, sans shell :** n'utilisez pas de redirection (`>`, `|`) ni de variable (`%VAR%`, `$VAR`) dans les arguments du lanceur, ils ne seraient pas interprétés. Mettez-les autour de la commande `node scripts/youcan-local/run.mjs …` elle-même.
 - **`.env.youcan.local` ne doit jamais être commité** : il est couvert par la règle `.env*.local` du `.gitignore`. Il ne contient que des valeurs factices propres à cette machine, à ne jamais réutiliser en production.

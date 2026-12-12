@@ -8,7 +8,9 @@
 //   - l'utilisateur vendeur.local@flowmerce.test (rôle VENDOR), dont le mot de
 //     passe est LOCAL_SEED_VENDOR_PASSWORD de .env.youcan.local ;
 //   - son vendeur « Boutique locale YouCan », statut APPROVED ;
-//   - sa politique de retour (échange, remboursement, réparation) ;
+//   - sa politique de retour (échange, remboursement, réparation). À la
+//     création, le reste prend les valeurs par défaut (mode MANUAL…) ; à la
+//     relance, seul acceptedTypes est réécrit, le reste n'est pas touché ;
 //   - une nouvelle clé API « YouCan local (seed) ». Les clés actives du même
 //     nom sont désactivées : relancer le seed donne une nouvelle clé.
 //
@@ -33,7 +35,7 @@ const BCRYPT_ROUNDS = 12
 const SEED_EMAIL    = 'vendeur.local@flowmerce.test'
 const SEED_NAME     = 'Vendeur local'
 const SEED_COMPANY  = 'Boutique locale YouCan'
-const SEED_PHONE    = '+213555000000'
+const SEED_PHONE    = '+213000000000' // factice, ne ressemble à aucun mobile réel
 const SEED_ADDRESS  = 'Alger, Algérie'
 const SEED_KEY_NAME = 'YouCan local (seed)'
 const ACCEPTED_TYPES = [ClaimType.EXCHANGE, ClaimType.REFUND, ClaimType.REPAIR]
@@ -85,7 +87,9 @@ async function main(): Promise<number> {
         },
       })
 
-      // Le reste de la politique garde ses valeurs par défaut (mode MANUAL…).
+      // À la création, le reste de la politique prend ses valeurs par défaut
+      // (mode MANUAL…). À la relance, seul acceptedTypes est réécrit : les
+      // réglages faits depuis le tableau de bord sont conservés.
       await tx.returnPolicy.upsert({
         where:  { vendorId: vendor.id },
         create: { vendorId: vendor.id, acceptedTypes: ACCEPTED_TYPES },

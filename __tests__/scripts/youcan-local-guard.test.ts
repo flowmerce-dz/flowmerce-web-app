@@ -1,4 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { createRequire } from 'node:module'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import dotenv from 'dotenv'
 import {
   LOCAL_HOSTS,
@@ -7,10 +11,13 @@ import {
   extractEnvKeys,
   buildChildEnv,
   checkEnv,
+  parseEnvContent,
+  resolveSpawn,
 } from '@/scripts/youcan-local/guard.mjs'
 import { buildLocalEnvContent, generateSecret } from '@/scripts/youcan-local/init-env.mjs'
 
 const LOCAL_DB = 'postgresql://flowmerce_local:flowmerce_local@127.0.0.1:5434/flowmerce_youcan'
+const NEON_DB = 'postgresql://u:p@ep-factice.neon.tech/db'
 
 // Environnement minimal valide, tel que le lanceur le construit.
 function localEnv(overrides: Record<string, string | undefined> = {}): Record<string, string | undefined> {
@@ -71,6 +78,20 @@ describe('describeDbUrl', () => {
   it('refuse une valeur absente', () => {
     expect(describeDbUrl(undefined).ok).toBe(false)
   })
+
+  // La valeur vérifiée doit être exactement celle que l'enfant reçoit : le
+  // parseur d'URL retire espaces et retours à la ligne sans le dire.
+  it.each([
+    ['espace avant',          ` ${LOCAL_DB}`],
+    ['espace après',          `${LOCAL_DB} `],
+    ['retour à la ligne final', `${LOCAL_DB}\n`],
+    ['tabulation interne',    'postgresql://u:p@local\thost:5434/db'],
+    ['retour à la ligne interne', 'postgresql://u:p@localhost:5434/flowmerce\n_youcan'],
+  ])('refuse une adresse avec %s, sans la nettoyer', (_label, url) => {
+    const d = describeDbUrl(url)
+    expect(d.ok).toBe(false)
+    expect(d.error).toMatch(/espace ou caractère de contrôle/)
+  })
 })
 
 describe('describeHttpUrl', () => {
@@ -81,6 +102,11 @@ describe('describeHttpUrl', () => {
 
   it('refuse un hôte distant', () => {
     expect(describeHttpUrl('https://abcd.supabase.co').ok).toBe(false)
+  })
+
+  it('refuse une adresse entourée d’espaces', () => {
+    expect(describeHttpUrl(' http://127.0.0.1:9').ok).toBe(false)
+    expect(describeHttpUrl('http://localhost:3001 ').ok).toBe(false)
   })
 })
 
@@ -102,6 +128,11 @@ describe('checkEnv', () => {
     const r = checkEnv(localEnv({ DIRECT_URL: 'postgresql://u:p@ep-xxx.eu-central-1.aws.neon.tech/neondb' }))
     expect(r.ok).toBe(false)
     expect(r.errors.some((e) => e.startsWith('DIRECT_URL'))).toBe(true)
+  })
+
+  it('refuse une DATABASE_URL entourée d’espaces', () => {
+    const r = checkEnv(localEnv({ DATABASE_URL: `${LOCAL_DB} ` }))
+    expect(r.ok).toBe(false)
   })
 
   it('refuse une SUPABASE_URL distante', () => {
@@ -132,6 +163,27 @@ describe('checkEnv', () => {
       expect(checkEnv(localEnv({ [name]: '' })).ok).toBe(true)
     },
   )
+
+  describe('noms sans tenir compte de la casse (Windows)', () => {
+    it.each(['smtp_pass', 'gmail_app_password', 'Telegram_Vendor_Bot_Token', 'mail_from'])(
+      'refuse %s renseignée',
+      (name) => {
+        const r = checkEnv(localEnv({ [name]: 'FAUX' }))
+        expect(r.ok).toBe(false)
+        expect(r.errors.some((e) => e.startsWith(name))).toBe(true)
+      },
+    )
+
+    it('refuse ml_enabled=true en minuscules', () => {
+      expect(checkEnv(localEnv({ ml_enabled: 'true' })).ok).toBe(false)
+    })
+
+    it('refuse une DATABASE_URL présente sous deux casses', () => {
+      const r = checkEnv(localEnv({ database_url: NEON_DB }))
+      expect(r.ok).toBe(false)
+      expect(r.errors.some((e) => e.includes('casses différentes'))).toBe(true)
+    })
+  })
 })
 
 describe('extractEnvKeys', () => {
@@ -142,6 +194,7 @@ describe('extractEnvKeys', () => {
     'COLON: valeur-deux-points',
     'QUOTED="valeur entre guillemets"',
     "SINGLE='autre valeur'",
+    'BACKTICK=`valeur entre backticks`',
     'MULTI="-----BEGIN PRIVATE KEY-----',
     'ligne secrete du milieu',
     '-----END PRIVATE KEY-----"',
@@ -152,7 +205,7 @@ describe('extractEnvKeys', () => {
 
   it('relève tous les noms, sous toutes leurs formes', () => {
     const keys = extractEnvKeys(content)
-    for (const k of ['PLAIN', 'EXPORTED', 'COLON', 'QUOTED', 'SINGLE', 'MULTI', 'INDENTED', 'DOTTED.NAME']) {
+    for (const k of ['PLAIN', 'EXPORTED', 'COLON', 'QUOTED', 'SINGLE', 'BACKTICK', 'MULTI', 'INDENTED', 'DOTTED.NAME']) {
       expect(keys).toContain(k)
     }
   })
@@ -164,7 +217,7 @@ describe('extractEnvKeys', () => {
   it('ne renvoie que des noms, jamais de valeur', () => {
     const out = JSON.stringify(extractEnvKeys(content))
     for (const v of ['valeur-simple', 'valeur-exportee', 'valeur-deux-points', 'entre guillemets',
-      'autre valeur', 'BEGIN PRIVATE KEY', 'ligne secrete', 'valeur-indentee']) {
+      'autre valeur', 'backticks', 'BEGIN PRIVATE KEY', 'ligne secrete', 'valeur-indentee']) {
       expect(out).not.toContain(v)
     }
   })
@@ -172,11 +225,55 @@ describe('extractEnvKeys', () => {
   it('gère les fins de ligne Windows', () => {
     expect(extractEnvKeys('A=1\r\nB=2\r\n')).toEqual(expect.arrayContaining(['A', 'B']))
   })
+
+  it('ne prend pas une ligne interne d’une clé PEM pour un nom', () => {
+    const pem = [
+      'PRIVATE_KEY="-----BEGIN PRIVATE KEY-----',
+      'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC=',
+      'abcDEF0123456789:',
+      '-----END PRIVATE KEY-----"',
+      'APRES=1',
+    ].join('\n')
+    const keys = extractEnvKeys(pem)
+    expect(keys).toEqual(expect.arrayContaining(['PRIVATE_KEY', 'APRES']))
+    expect(keys).not.toContain('MIIEvQIBADANBgkqhkiG9w0BAQEFAASC')
+    expect(keys).not.toContain('abcDEF0123456789')
+  })
+
+  it('reprend toutes les lignes si un guillemet reste ouvert à la fin du fichier', () => {
+    const open = [
+      'A="debut jamais referme',
+      `DATABASE_URL=${NEON_DB}`,
+      'TELEGRAM_VENDOR_BOT_TOKEN: faux',
+    ].join('\n')
+    expect(extractEnvKeys(open)).toEqual(expect.arrayContaining(['A', 'DATABASE_URL', 'TELEGRAM_VENDOR_BOT_TOKEN']))
+  })
+
+  it('garde une clé quand la fermeture est suivie d’autre chose (dotenv relit alors ligne à ligne)', () => {
+    const tricky = ['A="x', 'B=fuite" suite', 'C=1'].join('\n')
+    expect(extractEnvKeys(tricky)).toEqual(expect.arrayContaining(['A', 'B', 'C']))
+  })
+
+  // Les chargeurs réels (prisma.config.ts, Next.js) utilisent dotenv : aucune
+  // clé que dotenv trouve ne doit manquer.
+  it.each([
+    ['PEM', 'K="-----BEGIN-----\nMIIE=\n-----END-----"\nL=1'],
+    ['guillemet ouvert', 'A="x\nB=2\nC: 3'],
+    ['fermeture suivie de texte', 'A="x\nB=y" z\nC=1'],
+    ['guillemet échappé', 'A="x\\"\nB=2\nC="y"'],
+    ['valeur sur la ligne suivante', 'A=\n"x\nB=2\n"\nC=3'],
+    ['deux-points sans espace', 'A:"x\nB=2\n"'],
+    ['backticks et simples', "A=`x\nB=2`\nC='y\nD=3'\nE=4"],
+    ['CRLF', 'A="x\r\ny"\r\nB=2\r\n'],
+  ])('contient toutes les clés que dotenv trouve : %s', (_label, text) => {
+    const keys = extractEnvKeys(text)
+    for (const k of Object.keys(dotenv.parse(text))) expect(keys).toContain(k)
+  })
 })
 
 describe('buildChildEnv', () => {
   it('met à vide une clé étrangère absente du fichier local', () => {
-    const env = buildChildEnv({ inherited: {}, localValues: {}, foreignKeys: ['TELEGRAM_VENDOR_BOT_TOKEN'] })
+    const env = buildChildEnv({ inherited: {}, localValues: {}, foreignKeys: ['TELEGRAM_VENDOR_BOT_TOKEN'], platform: 'linux' })
     expect(env.TELEGRAM_VENDOR_BOT_TOKEN).toBe('')
   })
 
@@ -185,17 +282,57 @@ describe('buildChildEnv', () => {
       inherited:   { DATABASE_URL: 'postgresql://u:p@ep-xxx.eu-central-1.aws.neon.tech/neondb' },
       localValues: { DATABASE_URL: LOCAL_DB },
       foreignKeys: ['DATABASE_URL'],
+      platform:    'linux',
     })
     expect(env.DATABASE_URL).toBe(LOCAL_DB)
   })
 
   it('conserve le reste de l’environnement hérité', () => {
-    const env = buildChildEnv({ inherited: { PATH: '/usr/bin' }, localValues: {}, foreignKeys: [] })
+    const env = buildChildEnv({ inherited: { PATH: '/usr/bin' }, localValues: {}, foreignKeys: [], platform: 'linux' })
     expect(env.PATH).toBe('/usr/bin')
   })
 
+  describe('sous Windows', () => {
+    it('retire une variable héritée qui ne diffère d’une clé locale que par la casse', () => {
+      const env = buildChildEnv({
+        inherited:   { smtp_pass: 'FAUX', database_url: NEON_DB, Path: 'C:\\Windows' },
+        localValues: { SMTP_PASS: '', DATABASE_URL: LOCAL_DB },
+        foreignKeys: [],
+        platform:    'win32',
+      })
+      expect(env).not.toHaveProperty('smtp_pass')
+      expect(env).not.toHaveProperty('database_url')
+      expect(env.SMTP_PASS).toBe('')
+      expect(env.DATABASE_URL).toBe(LOCAL_DB)
+      expect(env.Path).toBe('C:\\Windows')
+      expect(checkEnv({ ...localEnv(), ...env }).ok).toBe(true)
+    })
+
+    it('retire une variable héritée qui ne diffère d’une clé neutralisée que par la casse', () => {
+      const env = buildChildEnv({
+        inherited:   { gmail_app_password: 'FAUX' },
+        localValues: {},
+        foreignKeys: ['GMAIL_APP_PASSWORD'],
+        platform:    'win32',
+      })
+      expect(env).not.toHaveProperty('gmail_app_password')
+      expect(env.GMAIL_APP_PASSWORD).toBe('')
+    })
+
+    it('ne retire rien hors Windows, mais checkEnv refuse alors la variable', () => {
+      const env = buildChildEnv({
+        inherited:   { smtp_pass: 'FAUX' },
+        localValues: { SMTP_PASS: '' },
+        foreignKeys: [],
+        platform:    'linux',
+      })
+      expect(env.smtp_pass).toBe('FAUX')
+      expect(checkEnv({ ...localEnv(), ...env }).ok).toBe(false)
+    })
+  })
+
   it('produit, dans un cas réaliste, un environnement qui passe checkEnv', () => {
-    const local = dotenv.parse(buildLocalEnvContent(generateSecret))
+    const local = parseEnvContent(buildLocalEnvContent(generateSecret))
     const foreign = extractEnvKeys([
       'DATABASE_URL="postgresql://u:p@ep-xxx.eu-central-1.aws.neon.tech/neondb?sslmode=require"',
       'DIRECT_URL="postgresql://u:p@ep-xxx.eu-central-1.aws.neon.tech/neondb"',
@@ -208,9 +345,58 @@ describe('buildChildEnv', () => {
       inherited:   { PATH: '/usr/bin', DATABASE_URL: 'postgresql://u:p@db.supabase.co/postgres' },
       localValues: local,
       foreignKeys: foreign,
+      platform:    'linux',
     })
     expect(env.GMAIL_APP_PASSWORD).toBe('')
     expect(checkEnv(env)).toMatchObject({ ok: true, errors: [] })
+  })
+})
+
+describe('resolveSpawn', () => {
+  const WIN_NODE = 'C:\\Program Files\\nodejs\\node.exe'
+  const WIN_NPM_CLI = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'
+  const WIN_NPX_CLI = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npx-cli.js'
+  const win = { platform: 'win32', execPath: WIN_NODE, fileExists: (p: string) => p === WIN_NPM_CLI || p === WIN_NPX_CLI }
+
+  it('lance node avec l’exécutable Node.js courant', () => {
+    expect(resolveSpawn('node', ['-e', '1'], win)).toEqual({ ok: true, file: WIN_NODE, args: ['-e', '1'] })
+    expect(resolveSpawn('NODE.EXE', ['x'], win)).toEqual({ ok: true, file: WIN_NODE, args: ['x'] })
+  })
+
+  it('lance npm et npx par Node.js et le npm livré avec lui', () => {
+    expect(resolveSpawn('npm', ['ci'], win)).toEqual({ ok: true, file: WIN_NODE, args: [WIN_NPM_CLI, 'ci'] })
+    expect(resolveSpawn('npx', ['prisma', 'migrate', 'status'], win))
+      .toEqual({ ok: true, file: WIN_NODE, args: [WIN_NPX_CLI, 'prisma', 'migrate', 'status'] })
+    expect(resolveSpawn('npx.cmd', ['next'], win)).toEqual({ ok: true, file: WIN_NODE, args: [WIN_NPX_CLI, 'next'] })
+  })
+
+  it('refuse npm si npm-cli.js est introuvable', () => {
+    const r = resolveSpawn('npm', ['ci'], { ...win, fileExists: () => false })
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/npm-cli\.js introuvable/)
+  })
+
+  it('refuse un script .cmd ou .bat et conseille npx', () => {
+    const r = resolveSpawn('prisma.cmd', ['generate'], win)
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/npx prisma/)
+    expect(resolveSpawn('outil.BAT', [], win).ok).toBe(false)
+  })
+
+  it('lance tel quel un autre exécutable, arguments intacts', () => {
+    const args = ['" & echo X', '%DATABASE_URL%', 'a\nb']
+    expect(resolveSpawn('docker', args, win)).toEqual({ ok: true, file: 'docker', args })
+  })
+
+  it('cherche npm à l’emplacement habituel hors Windows', () => {
+    const posix = {
+      platform:   'linux',
+      execPath:   '/usr/local/bin/node',
+      fileExists: (p: string) => p === '/usr/local/lib/node_modules/npm/bin/npx-cli.js',
+    }
+    expect(resolveSpawn('npx', ['next'], posix))
+      .toEqual({ ok: true, file: '/usr/local/bin/node', args: ['/usr/local/lib/node_modules/npm/bin/npx-cli.js', 'next'] })
+    expect(resolveSpawn('node', [], posix)).toEqual({ ok: true, file: '/usr/local/bin/node', args: [] })
   })
 })
 
@@ -223,7 +409,9 @@ describe('aucune fuite de secret', () => {
     ['paramètre host',       { DIRECT_URL: `postgresql://u:${SECRET}@localhost/db?host=x.neon.tech` }],
     ['autre protocole',      { DIRECT_URL: `mysql://u:${SECRET}@localhost/db` }],
     ['URL illisible',        { DATABASE_URL: `postgresql://u:${SECRET}@local host/db` }],
-    ['variable d’envoi',     { SMTP_PASS: SECRET, TELEGRAM_VENDOR_BOT_TOKEN: SECRET }],
+    ['espaces autour',       { DATABASE_URL: ` postgresql://u:${SECRET}@127.0.0.1:5434/db ` }],
+    ['casses différentes',   { database_url: `postgresql://u:${SECRET}@ep-xxx.neon.tech/db` }],
+    ['variable d’envoi',     { SMTP_PASS: SECRET, TELEGRAM_VENDOR_BOT_TOKEN: SECRET, smtp_user: SECRET }],
   ])('%s', (_label, overrides) => {
     const r = checkEnv(localEnv(overrides))
     const out = JSON.stringify([r.summary, r.errors])
@@ -239,10 +427,14 @@ describe('aucune fuite de secret', () => {
 
 describe('buildLocalEnvContent', () => {
   const content = buildLocalEnvContent(generateSecret)
-  const parsed = dotenv.parse(content)
+  const parsed = parseEnvContent(content)
 
-  it('produit un fichier qui passe checkEnv', () => {
+  it('produit un fichier qui passe checkEnv (lu avec util.parseEnv, comme le lanceur)', () => {
     expect(checkEnv(parsed)).toMatchObject({ ok: true, errors: [] })
+  })
+
+  it('est lu de la même façon par dotenv', () => {
+    expect(dotenv.parse(content)).toEqual(parsed)
   })
 
   it('contient 4 secrets distincts d’au moins 32 caractères', () => {
@@ -261,8 +453,74 @@ describe('buildLocalEnvContent', () => {
   it('n’utilise que le générateur fourni (fonction pure)', () => {
     let n = 0
     const fake = () => `secret-factice-numero-${String(++n).padStart(12, '0')}`
-    const again = dotenv.parse(buildLocalEnvContent(fake))
+    const again = parseEnvContent(buildLocalEnvContent(fake))
     expect(n).toBe(5)
     expect(again.AUTH_SECRET).toBe('secret-factice-numero-000000000001')
+  })
+})
+
+// ── Isolement réel : modules installés ───────────────────────────────────────
+// Le lanceur met à '' chaque variable de .env.local absente du fichier local.
+// L'isolement repose sur un comportement des chargeurs installés : ils ne
+// remplacent pas une variable déjà définie, même vide. Pour Next.js, c'est le
+// dotenv-expand 10 embarqué par @next/env (hasOwnProperty) ; dotenv-expand 12
+// traiterait '' comme absente.
+// Si ce test casse après une mise à jour de Next ou de dotenv, l'isolement ne
+// tient plus.
+describe('isolement réel : les chargeurs installés gardent les valeurs du lanceur', () => {
+  let saved: Record<string, string | undefined>
+  let dir: string
+  const env = process.env as Record<string, string | undefined>
+
+  beforeEach(() => {
+    saved = { ...process.env }
+    dir = mkdtempSync(path.join(tmpdir(), 'flowmerce-isolement-'))
+    writeFileSync(path.join(dir, '.env.local'), [
+      `DATABASE_URL=${NEON_DB}`,
+      'TELEGRAM_VENDOR_BOT_TOKEN=faux',
+      'CLE_TEMOIN_CHARGEE=oui',
+      '',
+    ].join('\n'))
+    writeFileSync(path.join(dir, '.env'), '# vide\n')
+
+    // État préparé par le lanceur : une URL locale, une variable vidée.
+    env.DATABASE_URL = LOCAL_DB
+    env.TELEGRAM_VENDOR_BOT_TOKEN = ''
+    delete env.CLE_TEMOIN_CHARGEE
+  })
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) {
+      if (!Object.prototype.hasOwnProperty.call(saved, k)) delete env[k]
+    }
+    Object.assign(env, saved)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('@next/env (loadEnvConfig, comme next dev) ne remplace ni la valeur locale ni la valeur vide', () => {
+    // Sous vitest, NODE_ENV vaut « test » et Next.js ignorerait .env.local.
+    env.NODE_ENV = 'development'
+
+    // Module rechargé à neuf : @next/env mémorise l'environnement initial au
+    // premier appel.
+    const req = createRequire(import.meta.url)
+    delete req.cache[req.resolve('@next/env')]
+    const { loadEnvConfig } = req('@next/env') as typeof import('@next/env')
+
+    const silent = { info: () => {}, error: () => {} }
+    const { loadedEnvFiles } = loadEnvConfig(dir, true, silent, true)
+
+    expect(loadedEnvFiles.map((f) => f.path)).toContain('.env.local')
+    expect(env.CLE_TEMOIN_CHARGEE).toBe('oui') // le fichier a bien été chargé
+    expect(env.DATABASE_URL).toBe(LOCAL_DB)
+    expect(env.TELEGRAM_VENDOR_BOT_TOKEN).toBe('')
+  })
+
+  it('dotenv.config (comme prisma.config.ts) ne remplace ni la valeur locale ni la valeur vide', () => {
+    dotenv.config({ path: [path.join(dir, '.env.local'), path.join(dir, '.env')], quiet: true })
+
+    expect(env.CLE_TEMOIN_CHARGEE).toBe('oui') // le fichier a bien été chargé
+    expect(env.DATABASE_URL).toBe(LOCAL_DB)
+    expect(env.TELEGRAM_VENDOR_BOT_TOKEN).toBe('')
   })
 })

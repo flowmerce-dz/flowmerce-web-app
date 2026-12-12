@@ -17,15 +17,27 @@
 //      même vide, donc aucune valeur de Neon ou de Supabase n'est chargée ;
 //   3. contrôle l'environnement final (checkEnv) : base et adresses locales,
 //      ML coupé, aucune variable d'envoi renseignée. Au moindre écart, la
-//      commande n'est pas lancée.
+//      commande n'est pas lancée ;
+//   4. lance la commande SANS shell (ni cmd.exe ni sh) : les arguments
+//      arrivent tels quels. node, npm et npx sont résolus vers le Node.js
+//      courant ; un outil de node_modules/.bin se lance par « npx <outil> ».
 // Les valeurs des fichiers d'environnement ne sont jamais affichées.
+//
+// Aucune dépendance npm : ce script marche dans un clone neuf, avant `npm ci`.
 
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import dotenv from 'dotenv'
-import { buildChildEnv, checkEnv, extractEnvKeys } from './guard.mjs'
+import {
+  MIN_NODE_FOR_PARSE_ENV,
+  buildChildEnv,
+  checkEnv,
+  extractEnvKeys,
+  hasParseEnv,
+  parseEnvContent,
+  resolveSpawn,
+} from './guard.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const LOCAL_ENV_FILE = '.env.youcan.local'
@@ -45,33 +57,39 @@ const FOREIGN_ENV_FILES = [
 const USAGE = `Usage : node scripts/youcan-local/run.mjs <commande> [args…]
 
 Lance la commande avec l'environnement local YouCan (.env.youcan.local), après
-avoir neutralisé .env, .env.local… et vérifié que la base est locale.
+avoir neutralisé .env, .env.local… et vérifié que la base est locale. La
+commande est lancée sans shell : node, npm et npx sont acceptés, ainsi que
+tout exécutable (.exe) ; un outil de node_modules/.bin se lance par npx.
 
 Exemples :
   node scripts/youcan-local/run.mjs npx prisma migrate deploy
   node scripts/youcan-local/run.mjs npx next dev -H localhost -p 3001`
 
 /**
- * Cite un argument pour cmd.exe (shell: true sous Windows).
- * @param {string} arg
- * @returns {string}
- */
-function quoteForCmd(arg) {
-  if (arg === '') return '""'
-  if (!/[\s"&|<>^()%!,;=]/.test(arg)) return arg
-  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
-}
-
-/**
- * Cite un argument pour l'affichage du bandeau.
+ * Cite un argument pour l'affichage du bandeau (rien n'est interprété).
  * @param {string} arg
  * @returns {string}
  */
 function quoteForDisplay(arg) {
-  return /[\s"']/.test(arg) || arg === '' ? JSON.stringify(arg) : arg
+  return /[\s"'&|<>^%$`\\]/.test(arg) || arg === '' ? JSON.stringify(arg) : arg
+}
+
+/**
+ * Conseil affiché quand une commande ne peut pas être lancée sans shell.
+ * @param {string} command
+ * @returns {string}
+ */
+function npxHint(command) {
+  const base = path.basename(command).replace(/\.(cmd|bat|exe)$/i, '')
+  return `Sous Windows, les outils de node_modules/.bin sont des scripts .cmd : lancez « npx ${base} ».`
 }
 
 function main() {
+  if (!hasParseEnv()) {
+    console.error(`Node.js ${MIN_NODE_FOR_PARSE_ENV} ou plus récent est requis (util.parseEnv absent ; version actuelle ${process.version}).`)
+    process.exit(1)
+  }
+
   const [command, ...args] = process.argv.slice(2)
   if (!command) {
     console.error(USAGE)
@@ -85,9 +103,10 @@ function main() {
     console.error('Créez-le avec : node scripts/youcan-local/init-env.mjs')
     process.exit(1)
   }
-  const localValues = dotenv.parse(readFileSync(localPath, 'utf8'))
+  const localValues = parseEnvContent(readFileSync(localPath, 'utf8'))
 
   // 2. Noms des variables des autres fichiers (jamais leurs valeurs)
+  /** @type {Set<string>} */
   const foreignKeys = new Set()
   const sourceFiles = []
   for (const file of FOREIGN_ENV_FILES) {
@@ -98,14 +117,21 @@ function main() {
   }
   const neutralized = [...foreignKeys].filter((k) => !Object.prototype.hasOwnProperty.call(localValues, k))
 
-  const env = buildChildEnv({ inherited: process.env, localValues, foreignKeys })
+  const env = buildChildEnv({ inherited: process.env, localValues, foreignKeys, platform: process.platform })
 
   // 3. Contrôle de l'environnement final
   const check = checkEnv(env)
   if (!check.ok) {
     console.error('Environnement refusé : la commande n\'est pas lancée.')
     for (const e of check.errors) console.error(`  ✗ ${e}`)
-    console.error(`Corrigez ${LOCAL_ENV_FILE} (ou supprimez-le puis relancez init-env.mjs).`)
+    console.error(`Corrigez ${LOCAL_ENV_FILE} ou l'environnement du shell (ou supprimez ${LOCAL_ENV_FILE} puis relancez init-env.mjs).`)
+    process.exit(1)
+  }
+
+  // 4. Résolution de la commande, sans shell
+  const plan = resolveSpawn(command, args, { platform: process.platform, execPath: process.execPath, fileExists: existsSync })
+  if (!plan.ok || !plan.file || !plan.args) {
+    console.error(`Commande refusée : ${plan.error}`)
     process.exit(1)
   }
 
@@ -117,13 +143,15 @@ function main() {
   console.log(`  Commande : ${display}`)
   console.log('──────────────────────────────────────────────')
 
-  // 4. Lancement
-  const isWindows = process.platform === 'win32'
-  const child = isWindows
-    // npx et npm sont des .cmd sous Windows : il faut passer par cmd.exe. La
-    // ligne est assemblée ici, arguments cités, plutôt que confiée à Node.
-    ? spawn([command, ...args].map(quoteForCmd).join(' '), { cwd: ROOT, env, stdio: 'inherit', shell: true })
-    : spawn(command, args, { cwd: ROOT, env, stdio: 'inherit' })
+  // 5. Lancement, sans shell
+  let child
+  try {
+    child = spawn(plan.file, plan.args, { cwd: ROOT, env, stdio: 'inherit', shell: false })
+  } catch (err) {
+    const code = /** @type {NodeJS.ErrnoException} */ (err).code
+    console.error(`Impossible de lancer « ${command} »${code ? ` (${code})` : ''}. ${npxHint(command)}`)
+    process.exit(1)
+  }
 
   /** @param {NodeJS.Signals} signal */
   const forward = (signal) => {
@@ -133,7 +161,9 @@ function main() {
   process.on('SIGTERM', () => forward('SIGTERM'))
 
   child.on('error', (err) => {
-    console.error(`Impossible de lancer « ${command} » : ${err.message}`)
+    const code = /** @type {NodeJS.ErrnoException} */ (err).code
+    const hint = code === 'ENOENT' || code === 'EINVAL' ? ` ${npxHint(command)}` : ''
+    console.error(`Impossible de lancer « ${command} »${code ? ` (${code})` : ''} : ${err.message}.${hint}`)
     process.exit(1)
   })
   child.on('exit', (code, signal) => {

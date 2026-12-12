@@ -9,13 +9,15 @@
 // aléatoires, services externes désactivés. Refuse d'écraser un fichier
 // existant. Ne lit aucun autre fichier d'environnement et n'affiche aucun
 // secret : seulement les noms des variables écrites.
+//
+// Aucune dépendance npm : ce script marche dans un clone neuf, avant `npm ci`.
 
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import dotenv from 'dotenv'
+import { MIN_NODE_FOR_PARSE_ENV, hasParseEnv, parseEnvContent } from './guard.mjs'
 
 export const LOCAL_ENV_FILE = '.env.youcan.local'
 
@@ -93,6 +95,11 @@ LOCAL_SEED_VENDOR_PASSWORD=${randomSecret(18)}
 }
 
 function main() {
+  if (!hasParseEnv()) {
+    console.error(`Node.js ${MIN_NODE_FOR_PARSE_ENV} ou plus récent est requis (util.parseEnv absent ; version actuelle ${process.version}).`)
+    process.exit(1)
+  }
+
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
   const target = path.join(root, LOCAL_ENV_FILE)
 
@@ -109,14 +116,18 @@ function main() {
   const ignored = spawnSync('git', ['check-ignore', '-q', LOCAL_ENV_FILE], { cwd: root, stdio: 'ignore' })
   if (ignored.status !== 0) {
     unlinkSync(target)
-    console.error(`Erreur : git n'ignore pas ${LOCAL_ENV_FILE}. Le fichier a été supprimé.`)
-    console.error('Vérifiez que .gitignore contient .env*.local avant de relancer.')
+    if (ignored.error) {
+      console.error(`Erreur : git est introuvable, impossible de vérifier que ${LOCAL_ENV_FILE} est ignoré. Le fichier a été supprimé.`)
+    } else {
+      console.error(`Erreur : git n'ignore pas ${LOCAL_ENV_FILE}. Le fichier a été supprimé.`)
+      console.error('Vérifiez que .gitignore contient .env*.local avant de relancer.')
+    }
     process.exit(1)
   }
 
   console.log(`Fichier créé : ${LOCAL_ENV_FILE} (ignoré par git)`)
   console.log('Variables :')
-  for (const name of Object.keys(dotenv.parse(content))) console.log(`  ${name}`)
+  for (const name of Object.keys(parseEnvContent(content))) console.log(`  ${name}`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -36,7 +36,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
-    restart: unless-stopped
+    # Pas de redémarrage automatique : la base ne tourne (et n'occupe le port
+    # 5434) que si elle a été démarrée avec « up -d ».
 
 volumes:
   flowmerce-youcan-pg-data:
