@@ -6,8 +6,7 @@
 //
 // Écrit à la racine du dépôt le fichier d'environnement de l'intégration YouCan
 // en local : base PostgreSQL du conteneur flowmerce-youcan-pg, secrets
-// aléatoires (dont YOUCAN_APP_SECRET, le secret d'application à recopier dans
-// le .env de l'app YouCan), services externes désactivés. Refuse d'écraser un fichier
+// aléatoires, services externes désactivés. Refuse d'écraser un fichier
 // existant. Ne lit aucun autre fichier d'environnement et n'affiche aucun
 // secret : seulement les noms des variables écrites.
 //
@@ -57,12 +56,6 @@ AUTH_SECRET=${randomSecret(32)}
 NEXTAUTH_SECRET=${randomSecret(32)}
 CRON_SECRET=${randomSecret(32)}
 ML_INTERNAL_SECRET=${randomSecret(32)}
-
-# Secret d'application partagé avec l'app YouCan : elle l'envoie dans l'en-tête
-# x-flowmerce-app-secret de /api/v1/integrations/youcan, qui refuse tout appel
-# sans lui. La MÊME valeur doit aller dans le .env de l'app YouCan, sous le même
-# nom (voir docs/guides/youcan-local.md).
-YOUCAN_APP_SECRET=${randomSecret(32)}
 
 # Adresse de l'application locale (le port 3000 est réservé à l'app YouCan)
 NEXT_PUBLIC_BASE_URL=http://localhost:3001
