@@ -23,13 +23,18 @@ describe('customerPhoneRequired', () => {
   it('aucune intégration active : non exigé', async () => {
     expect(await customerPhoneRequired('v_1')).toBe(false)
     expect(mockFindMany).toHaveBeenCalledWith({
-      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE'] } },
+      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX'] } },
       select: { provider: true },
     })
   })
 
   it('Yalidine active : exigé', async () => {
     mockFindMany.mockResolvedValue([{ provider: 'YALIDINE' }])
+    expect(await customerPhoneRequired('v_1')).toBe(true)
+  })
+
+  it('Guepex active : exigé (même API que Yalidine)', async () => {
+    mockFindMany.mockResolvedValue([{ provider: 'GUEPEX' }])
     expect(await customerPhoneRequired('v_1')).toBe(true)
   })
 

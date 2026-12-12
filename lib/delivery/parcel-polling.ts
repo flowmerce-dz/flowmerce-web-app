@@ -1,7 +1,7 @@
 // lib/delivery/parcel-polling.ts — Flowmerce
 //
 // Suivi des colis par interrogation, pour les transporteurs sans webhook
-// (Yalidine) : l'historique de chaque colis non terminé est relu
+// (Yalidine, Guepex) : l'historique de chaque colis non terminé est relu
 // (`adapter.fetchParcelHistory`) et ses nouveaux états sont appliqués.
 // Serveur uniquement.
 //

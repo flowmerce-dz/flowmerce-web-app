@@ -1,7 +1,7 @@
 // lib/delivery/customer-phone.ts — Flowmerce
 //
 // Téléphone du client exigé par le transporteur du marchand
-// (`requiresCustomerPhone` : Yalidine masque celui du colis). Serveur
+// (`requiresCustomerPhone` : Yalidine et Guepex masquent celui du colis). Serveur
 // uniquement. Lecture en base seulement : aucun déchiffrement, aucun appel au
 // transporteur.
 //

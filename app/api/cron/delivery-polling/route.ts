@@ -1,6 +1,6 @@
 // app/api/cron/delivery-polling/route.ts
 //
-// Suivi quotidien des colis des transporteurs sans webhook (Yalidine) :
+// Suivi quotidien des colis des transporteurs sans webhook (Yalidine, Guepex) :
 // relit l'historique de chaque colis non terminé et applique ses nouveaux
 // états (lib/delivery/parcel-polling.ts), au rythme des quotas du transporteur.
 //

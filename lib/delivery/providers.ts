@@ -12,6 +12,10 @@
 //      lib/delivery/types.ts et déclare ses `capabilities` : une opération
 //      non prise en charge n'est jamais proposée au marchand ;
 //   4. son formulaire dans components/delivery/forms.tsx.
+//
+// Un transporteur de la famille Yalidine (même API, autre URL de base, comme
+// Guepex) n'a pas de client propre : son adaptateur est une instance de
+// `createYalidineFamilyAdapter` (lib/delivery/yalidine/adapter.ts).
 
 import type { DeliveryProvider } from '@prisma/client'
 
@@ -30,6 +34,11 @@ export const DELIVERY_PROVIDERS = {
   },
   YALIDINE: {
     label:       'Yalidine',
+    description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
+    available:   true,
+  },
+  GUEPEX: {
+    label:       'Guepex',
     description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
     available:   true,
   },
