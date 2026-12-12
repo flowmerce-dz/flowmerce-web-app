@@ -1,7 +1,8 @@
 // lib/delivery/yalidine/operations.ts — Flowmerce
 //
 // Opérations logistiques chez Yalidine, pour lib/delivery/operations.ts.
-// Serveur uniquement.
+// Serveur uniquement. Valent aussi pour Guepex (même API) : les messages
+// affichés au marchand portent le nom du transporteur visé (`apiOf(auth).name`).
 //
 //   Exchange → EXCHANGE        POST /parcels en point relais, has_exchange = true :
 //                              le client retire le nouveau produit au centre et
@@ -43,6 +44,7 @@ import type {
   OperationTarget,
 } from '@/lib/delivery/types'
 import {
+  apiOf,
   createParcel,
   findExchangeParcels,
   findParcelsByOrderId,
@@ -50,6 +52,7 @@ import {
   getParcel,
   listCommunes,
   listWilayas,
+  YALIDINE_API,
   YalidineError,
   type YalidineAuth,
   type YalidineParcel,
@@ -57,34 +60,39 @@ import {
   type YalidinePlace,
 } from './client'
 
-/** Message affichable pour une erreur Yalidine (jamais le token). */
-export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create'): string {
+/**
+ * Message affichable pour une erreur du transporteur (jamais le token).
+ * `carrier` : nom affiché (Yalidine par défaut, Guepex).
+ */
+export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create', carrier: string = YALIDINE_API.name): string {
   if (err instanceof OperationInputError) return err.message
   if (!(err instanceof YalidineError)) return 'Une erreur est survenue. Réessayez.'
   switch (err.code) {
-    case 'unauthorized': return 'Identifiants Yalidine refusés. Reconnectez Yalidine dans Intégration livraison.'
-    case 'rate_limited': return 'Quota de requêtes Yalidine atteint. Réessayez dans une minute.'
-    case 'unreachable':  return 'Yalidine est injoignable. Réessayez.'
+    case 'unauthorized': return `Identifiants ${carrier} refusés. Reconnectez ${carrier} dans Intégration livraison.`
+    case 'rate_limited': return `Quota de requêtes ${carrier} atteint. Réessayez dans une minute.`
+    case 'unreachable':  return `${carrier} est injoignable. Réessayez.`
     case 'timeout':
       return phase === 'create'
-        ? 'Yalidine n’a pas répondu à temps. Le colis a peut-être été créé : une nouvelle tentative le retrouvera au lieu d’en créer un second.'
-        : 'Yalidine n’a pas répondu à temps. Réessayez.'
+        ? `${carrier} n’a pas répondu à temps. Le colis a peut-être été créé : une nouvelle tentative le retrouvera au lieu d’en créer un second.`
+        : `${carrier} n’a pas répondu à temps. Réessayez.`
     case 'unexpected':
-      if (err.detail) return `Yalidine a refusé la demande : ${err.detail}`
-      if (err.status && err.status >= 400 && err.status < 500) return `Yalidine a refusé la demande (HTTP ${err.status}).`
-      return 'Réponse inattendue de Yalidine. Réessayez.'
+      if (err.detail) return `${carrier} a refusé la demande : ${err.detail}`
+      if (err.status && err.status >= 400 && err.status < 500) return `${carrier} a refusé la demande (HTTP ${err.status}).`
+      return `Réponse inattendue de ${carrier}. Réessayez.`
   }
 }
 
-const STOPDESK_ONLY =
-  'Chez Yalidine, Flowmerce ne crée ce colis qu’en point relais (stop desk), et le colis d’origine a été livré à domicile. Créez-le depuis votre espace Yalidine.'
+const stopdeskOnly = (carrier: string) =>
+  `Chez ${carrier}, Flowmerce ne crée ce colis qu’en point relais (stop desk), et le colis d’origine a été livré à domicile. Créez-le depuis votre espace ${carrier}.`
 
 /** Centre du colis d'origine ; lève si le colis n'a pas été livré en point relais. */
-function stopdeskOf(parcel: YalidineParcel): number {
-  if (parcel.is_stopdesk !== true) throw new OperationInputError(STOPDESK_ONLY)
-  if (parcel.stopdesk_id === null) throw new OperationInputError('Point relais du colis d’origine inconnu chez Yalidine.')
+function stopdeskOf(parcel: YalidineParcel, carrier: string): number {
+  if (parcel.is_stopdesk !== true) throw new OperationInputError(stopdeskOnly(carrier))
+  if (parcel.stopdesk_id === null) throw new OperationInputError(`Point relais du colis d’origine inconnu chez ${carrier}.`)
   return parcel.stopdesk_id
 }
+
+const unavailable = (carrier: string) => `Cette opération n’est pas disponible chez ${carrier}.`
 
 const automatic = (type: DeliveryOperationType): type is 'EXCHANGE' | 'REPAIR_RESEND' =>
   type === 'EXCHANGE' || type === 'REPAIR_RESEND'
@@ -98,9 +106,10 @@ export async function previewYalidineOperation(
   type:    DeliveryOperationType,
   target:  OperationTarget,
 ): Promise<OperationPreview> {
-  if (!automatic(type)) throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
+  const carrier = apiOf(auth).name
+  if (!automatic(type)) throw new OperationInputError(unavailable(carrier))
   const parcel   = await getParcel(auth, target.externalParcelId)
-  stopdeskOf(parcel)
+  stopdeskOf(parcel, carrier)
   const products = parcel.product_list ? [{ productId: parcel.tracking, name: parcel.product_list, sku: null }] : []
   return {
     products,
@@ -145,7 +154,7 @@ async function placeNames(auth: YalidineAuth, parcel: YalidineParcel) {
   const commune = await placeName(parcel.to_commune_name, parcel.to_commune_id, () =>
     parcel.to_wilaya_id !== null ? listCommunes(auth, parcel.to_wilaya_id) : Promise.resolve([]))
   if (!from || !wilaya || !commune) {
-    throw new OperationInputError('Wilaya ou commune du colis d’origine introuvable chez Yalidine.')
+    throw new OperationInputError(`Wilaya ou commune du colis d’origine introuvable chez ${apiOf(auth).name}.`)
   }
   return { from, wilaya, commune }
 }
@@ -160,7 +169,7 @@ async function placeNames(auth: YalidineAuth, parcel: YalidineParcel) {
 async function centerAddress(auth: YalidineAuth, centerId: number): Promise<string> {
   const center  = await getCenter(auth, centerId)
   const address = center.address ?? center.name
-  if (!address) throw new OperationInputError('Adresse du point relais introuvable chez Yalidine.')
+  if (!address) throw new OperationInputError(`Adresse du point relais introuvable chez ${apiOf(auth).name}.`)
   return address.slice(0, 255)
 }
 
@@ -170,7 +179,8 @@ export async function buildYalidineOperation(
   type:  DeliveryOperationType,
   input: OperationInput,
 ): Promise<YalidineParcelInput> {
-  if (!automatic(type)) throw new OperationInputError('Cette opération n’est pas disponible chez Yalidine.')
+  const carrier = apiOf(auth).name
+  if (!automatic(type)) throw new OperationInputError(unavailable(carrier))
 
   const r = input.recipient
   if (!r || !r.firstName || !r.lastName || !r.phone) {
@@ -180,21 +190,21 @@ export async function buildYalidineOperation(
   if (!phone) throw new OperationInputError('Téléphone du destinataire invalide.')
 
   const parcel     = await getParcel(auth, input.externalParcelId)
-  const stopdeskId = stopdeskOf(parcel)
-  if (!parcel.product_list) throw new OperationInputError('Produit du colis d’origine inconnu chez Yalidine.')
+  const stopdeskId = stopdeskOf(parcel, carrier)
+  if (!parcel.product_list) throw new OperationInputError(`Produit du colis d’origine inconnu chez ${carrier}.`)
   const [length, width, height, weight] = [parcel.length, parcel.width, parcel.height, parcel.weight].map(toUint)
   if (length === null || width === null || height === null || weight === null) {
-    throw new OperationInputError('Dimensions ou poids du colis d’origine inconnus chez Yalidine.')
+    throw new OperationInputError(`Dimensions ou poids du colis d’origine inconnus chez ${carrier}.`)
   }
   const declared = toUint(input.flowmercePrice ?? parcel.declared_value)
   if (declared === null) throw new OperationInputError('Valeur déclarée du produit inconnue.')
   if (declared > YALIDINE_MAX_AMOUNT) {
-    throw new OperationInputError(`Valeur déclarée trop élevée : Yalidine accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
+    throw new OperationInputError(`Valeur déclarée trop élevée : ${carrier} accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
   }
   const price = toUint(input.amount)
   if (price === null) throw new OperationInputError('Montant à encaisser invalide.')
   if (price > YALIDINE_MAX_AMOUNT) {
-    throw new OperationInputError(`Montant à encaisser trop élevé : Yalidine accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
+    throw new OperationInputError(`Montant à encaisser trop élevé : ${carrier} accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
   }
   const places  = await placeNames(auth, parcel)
   const address = await centerAddress(auth, stopdeskId)
@@ -276,7 +286,8 @@ async function existingParcel(auth: YalidineAuth, orderId: string): Promise<stri
   const own  = page.items.filter((p) =>
     p.order_id === orderId && p.is_exchange !== true && p.parcel_sub_type?.toLowerCase() !== 'exchange')
   if (own.length > 1 || page.hasMore) {
-    throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${orderId} chez Yalidine. Vérifiez dans votre espace Yalidine.`)
+    const carrier = apiOf(auth).name
+    throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${orderId} chez ${carrier}. Vérifiez dans votre espace ${carrier}.`)
   }
   return own[0]?.tracking ?? null
 }

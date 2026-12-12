@@ -545,6 +545,8 @@ model ClaimNotificationLog {
 enum DeliveryProvider {
   ZR_EXPRESS
   YALIDINE
+  /// Même API que Yalidine, autre URL de base (lib/delivery/guepex).
+  GUEPEX
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.

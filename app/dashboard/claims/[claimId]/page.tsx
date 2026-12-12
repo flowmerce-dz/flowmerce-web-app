@@ -175,7 +175,7 @@ export default async function ClaimDetailPage({
   const decision  = displayDecision ? RESOLUTION_CONFIG[displayDecision] : null
   const lastEvent = claim.decisionEvents.at(-1)
 
-  // Colis des transporteurs sans webhook (Yalidine) : nouveaux états relus à
+  // Colis des transporteurs sans webhook (Yalidine, Guepex) : nouveaux états relus à
   // l'ouverture, au plus toutes les 5 minutes. Ne lève jamais : une erreur du
   // transporteur laisse l'affichage tel quel.
   const polled = await refreshClaimParcels(claim.id).catch(() => null)

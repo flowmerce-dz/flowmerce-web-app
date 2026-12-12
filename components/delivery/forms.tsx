@@ -8,7 +8,7 @@
 // correspondre au `credentialsSchema` de l'adaptateur serveur.
 
 import type { ComponentType } from "react";
-import type { DeliveryProvider } from "@/lib/delivery/providers";
+import { DELIVERY_PROVIDERS, type DeliveryProvider } from "@/lib/delivery/providers";
 import { FIELD } from "@/components/dashboard/ui";
 
 export interface DeliveryFieldsProps {
@@ -63,11 +63,12 @@ function ZrExpressFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
-function YalidineFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+/** Champs d'un transporteur de la famille Yalidine (Yalidine, Guepex) : même API. */
+function YalidineFamilyFields({ idPrefix, disabled, carrier }: DeliveryFieldsProps & { carrier: string }) {
   return (
     <>
       <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
-        Récupérez dans votre espace Yalidine votre API ID et votre API token, puis collez-les
+        Récupérez dans votre espace {carrier} votre API ID et votre API token, puis collez-les
         ci-dessous.
       </p>
 
@@ -106,7 +107,16 @@ function YalidineFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+function YalidineFields(props: DeliveryFieldsProps) {
+  return <YalidineFamilyFields {...props} carrier={DELIVERY_PROVIDERS.YALIDINE.label} />;
+}
+
+function GuepexFields(props: DeliveryFieldsProps) {
+  return <YalidineFamilyFields {...props} carrier={DELIVERY_PROVIDERS.GUEPEX.label} />;
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
   YALIDINE:   YalidineFields,
+  GUEPEX:     GuepexFields,
 };

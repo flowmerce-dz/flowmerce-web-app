@@ -3,6 +3,11 @@
 // Client HTTP de l'API Yalidine. STRICTEMENT SERVEUR : il manipule l'API token
 // du marchand.
 //
+// Famille Yalidine : Guepex expose exactement la même API (en-têtes, quotas,
+// endpoints, champs, statuts) sous une autre URL de base. L'API visée
+// (`YalidineAuth.api` : URL de base et nom affiché) est portée par les
+// identifiants ; sans elle, c'est Yalidine.
+//
 // `yalidineRequest` porte la base URL, les en-têtes d'authentification, le
 // délai de 10 s, la traduction des erreurs et la reprise sur 429.
 //
@@ -19,7 +24,9 @@
 //
 // Sécurité : le token ne figure ni dans l'URL, ni dans un journal, ni dans un
 // message d'erreur. Un lien de pagination n'est suivi que s'il reste sur
-// l'API Yalidine : les en-têtes d'authentification ne partent jamais ailleurs.
+// l'API visée (même origine, même chemin /v1/) : les en-têtes
+// d'authentification ne partent jamais ailleurs, pas même vers l'autre
+// transporteur de la famille.
 
 import { z } from 'zod'
 import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
@@ -41,9 +48,26 @@ export class YalidineError extends DeliveryProviderError {
   }
 }
 
+/** Transporteur de la famille Yalidine : même API, URL de base et nom propres. */
+export interface YalidineFamilyApi {
+  /** URL de base, terminée par « / » (ex. https://api.yalidine.app/v1/). */
+  baseUrl: string
+  /** Nom affiché au marchand dans les messages (« Yalidine », « Guepex »). */
+  name:    string
+}
+
+export const YALIDINE_API: YalidineFamilyApi = { baseUrl: YALIDINE_BASE_URL, name: 'Yalidine' }
+
 export interface YalidineAuth {
   apiId:    string
   apiToken: string
+  /** API visée ; absente : Yalidine. */
+  api?:     YalidineFamilyApi
+}
+
+/** API visée par ces identifiants (Yalidine par défaut). */
+export function apiOf(auth: Pick<YalidineAuth, 'api'>): YalidineFamilyApi {
+  return auth.api ?? YALIDINE_API
 }
 
 // ── Requête ──────────────────────────────────────────────────────────────────
@@ -116,21 +140,22 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** URL d'un chemin relatif ou d'un lien de pagination ; null s'il sort de l'API Yalidine. */
-export function resolveYalidineUrl(pathOrUrl: string): URL | null {
+/** URL d'un chemin relatif ou d'un lien de pagination ; null s'il sort de l'API visée. */
+export function resolveYalidineUrl(pathOrUrl: string, baseUrl: string = YALIDINE_BASE_URL): URL | null {
   let url: URL
   try {
-    url = new URL(pathOrUrl.replace(/^\/+/, ''), YALIDINE_BASE_URL)
+    url = new URL(pathOrUrl.replace(/^\/+/, ''), baseUrl)
   } catch {
     return null
   }
-  const base = new URL(YALIDINE_BASE_URL)
+  const base = new URL(baseUrl)
   return url.origin === base.origin && url.pathname.startsWith(base.pathname) ? url : null
 }
 
 /**
- * Appel à l'API Yalidine. `pathOrUrl` : chemin relatif à /v1/ (`parcels`) ou
- * lien de pagination renvoyé par l'API. Lève toujours un `YalidineError`.
+ * Appel à l'API visée (`apiOf(auth)`, Yalidine par défaut). `pathOrUrl` :
+ * chemin relatif à /v1/ (`parcels`) ou lien de pagination renvoyé par l'API.
+ * Lève toujours un `YalidineError`.
  */
 export async function yalidineRequest<T>(
   pathOrUrl: string,
@@ -138,7 +163,7 @@ export async function yalidineRequest<T>(
   schema:    z.ZodType<T, z.ZodTypeDef, unknown>,
   options:   RequestOptions = {},
 ): Promise<T> {
-  const url = resolveYalidineUrl(pathOrUrl)
+  const url = resolveYalidineUrl(pathOrUrl, apiOf(auth).baseUrl)
   if (!url) throw new YalidineError('unexpected')
   for (const [k, v] of Object.entries(options.query ?? {})) url.searchParams.set(k, v)
 
@@ -496,11 +521,11 @@ export async function createParcel(auth: YalidineAuth, parcel: YalidineParcelInp
 
 // ── Suppression ──────────────────────────────────────────────────────────────
 
-/** Colis qui n'est plus « En préparation » : Yalidine ne le supprime pas. */
+/** Colis qui n'est plus « En préparation » : Yalidine (ou Guepex) ne le supprime pas. */
 export class YalidineNotDeletableError extends YalidineError {
-  constructor(readonly lastStatus: string | null) {
+  constructor(readonly lastStatus: string | null, carrier: string = YALIDINE_API.name) {
     super('unexpected', undefined,
-      `Yalidine ne supprime qu’un colis « ${YALIDINE_DELETABLE_STATUS} »${lastStatus ? ` ; celui-ci est « ${lastStatus} »` : ''}.`)
+      `${carrier} ne supprime qu’un colis « ${YALIDINE_DELETABLE_STATUS} »${lastStatus ? ` ; celui-ci est « ${lastStatus} »` : ''}.`)
     this.name = 'YalidineNotDeletableError'
   }
 }
@@ -546,7 +571,7 @@ export async function deleteParcel(
   options:  { signal?: AbortSignal } = {},
 ): Promise<void> {
   const parcel = await getParcel(auth, tracking, options)
-  if (!isYalidineDeletableStatus(parcel.last_status)) throw new YalidineNotDeletableError(parcel.last_status)
+  if (!isYalidineDeletableStatus(parcel.last_status)) throw new YalidineNotDeletableError(parcel.last_status, apiOf(auth).name)
 
   const res = await yalidineRequest(`parcels/${encodeURIComponent(tracking)}`, auth, z.unknown(), {
     method: 'DELETE', signal: options.signal, readErrorDetail: true,
@@ -555,6 +580,6 @@ export async function deleteParcel(
   if (!entry) throw new YalidineError('unexpected', 200)
   if (entry.deleted !== true) {
     throw new YalidineError('unexpected', 200,
-      'Yalidine n’a pas supprimé le colis (suppression impossible, colis inexistant ou déjà supprimé).')
+      `${apiOf(auth).name} n’a pas supprimé le colis (suppression impossible, colis inexistant ou déjà supprimé).`)
   }
 }
