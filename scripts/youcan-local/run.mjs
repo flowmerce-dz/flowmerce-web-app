@@ -10,7 +10,9 @@
 //
 // Toute commande Prisma et tout lancement de l'application en local YouCan
 // passent par ce lanceur. Il :
-//   1. lit .env.youcan.local (créé par scripts/youcan-local/init-env.mjs) ;
+//   1. lit .env.youcan.local (créé par scripts/youcan-local/init-env.mjs) et
+//      refuse toute valeur qui contient « $ » : Next.js y remplacerait ${X}
+//      par des valeurs de .env.local, après le contrôle (checkLocalValues) ;
 //   2. relève les NOMS des variables de .env, .env.local, .env.development… et
 //      les force à '' dans l'environnement de l'enfant : ni dotenv
 //      (prisma.config.ts) ni Next.js ne remplacent une variable déjà définie,
@@ -18,9 +20,12 @@
 //   3. contrôle l'environnement final (checkEnv) : base et adresses locales,
 //      ML coupé, aucune variable d'envoi renseignée. Au moindre écart, la
 //      commande n'est pas lancée ;
-//   4. lance la commande SANS shell (ni cmd.exe ni sh) : les arguments
-//      arrivent tels quels. node, npm et npx sont résolus vers le Node.js
-//      courant ; un outil de node_modules/.bin se lance par « npx <outil> ».
+//   4. lance la commande SANS shell (ni cmd.exe ni sh) : le lanceur
+//      n'interprète aucun argument. node, npm et npx sont résolus vers le
+//      Node.js courant ; un outil de node_modules/.bin se lance par
+//      « npx <outil> ». Sous Windows, npm et npx relancent ensuite le binaire
+//      par cmd.exe, qui couperait la ligne au premier retour à la ligne : un
+//      argument qui en contient est refusé pour npm et npx.
 // Les valeurs des fichiers d'environnement ne sont jamais affichées.
 //
 // Aucune dépendance npm : ce script marche dans un clone neuf, avant `npm ci`.
@@ -30,12 +35,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  MIN_NODE_FOR_PARSE_ENV,
   buildChildEnv,
   checkEnv,
+  checkLocalValues,
   extractEnvKeys,
   hasParseEnv,
   parseEnvContent,
+  parseEnvMissingMessage,
   resolveSpawn,
 } from './guard.mjs'
 
@@ -59,7 +65,9 @@ const USAGE = `Usage : node scripts/youcan-local/run.mjs <commande> [args…]
 Lance la commande avec l'environnement local YouCan (.env.youcan.local), après
 avoir neutralisé .env, .env.local… et vérifié que la base est locale. La
 commande est lancée sans shell : node, npm et npx sont acceptés, ainsi que
-tout exécutable (.exe) ; un outil de node_modules/.bin se lance par npx.
+tout exécutable (.exe) ; un outil de node_modules/.bin se lance par npx. Sous
+Windows, npm et npx repassent par cmd.exe : pas de retour à la ligne dans
+leurs arguments.
 
 Exemples :
   node scripts/youcan-local/run.mjs npx prisma migrate deploy
@@ -86,7 +94,7 @@ function npxHint(command) {
 
 function main() {
   if (!hasParseEnv()) {
-    console.error(`Node.js ${MIN_NODE_FOR_PARSE_ENV} ou plus récent est requis (util.parseEnv absent ; version actuelle ${process.version}).`)
+    console.error(parseEnvMissingMessage())
     process.exit(1)
   }
 
@@ -104,6 +112,12 @@ function main() {
     process.exit(1)
   }
   const localValues = parseEnvContent(readFileSync(localPath, 'utf8'))
+  const localCheck = checkLocalValues(localValues)
+  if (!localCheck.ok) {
+    console.error(`Valeur refusée dans ${LOCAL_ENV_FILE} : la commande n'est pas lancée.`)
+    for (const e of localCheck.errors) console.error(`  ✗ ${e}`)
+    process.exit(1)
+  }
 
   // 2. Noms des variables des autres fichiers (jamais leurs valeurs)
   /** @type {Set<string>} */

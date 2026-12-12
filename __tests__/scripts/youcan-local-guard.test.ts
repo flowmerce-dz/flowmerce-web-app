@@ -11,6 +11,7 @@ import {
   extractEnvKeys,
   buildChildEnv,
   checkEnv,
+  checkLocalValues,
   parseEnvContent,
   resolveSpawn,
 } from '@/scripts/youcan-local/guard.mjs'
@@ -352,6 +353,33 @@ describe('buildChildEnv', () => {
   })
 })
 
+describe('checkLocalValues', () => {
+  it.each([
+    ['accolades',      'postgresql://u:p@127.0.0.1:5434/db?application_name=a' + '${PARAM_HOTE}'],
+    ['sans accolades', 'prefixe-$PARAM_HOTE'],
+    ['échappé',        'valeur\\$echappee'],
+    ['seul',           '$'],
+  ])('refuse un « $ » (%s), en nommant la variable sans afficher sa valeur', (_label, value) => {
+    const r = checkLocalValues({ DATABASE_URL: value, AUTH_SECRET: 'sans-dollar' })
+    expect(r.ok).toBe(false)
+    expect(r.errors).toHaveLength(1)
+    expect(r.errors[0]).toMatch(/^DATABASE_URL contient le caractère « \$ »/)
+    expect(r.errors[0]).not.toContain('PARAM_HOTE')
+    expect(r.errors[0]).not.toContain('echappee')
+  })
+
+  it('accepte des valeurs sans « $ », vides comprises', () => {
+    expect(checkLocalValues({ DATABASE_URL: LOCAL_DB, SMTP_PASS: '' })).toEqual({ ok: true, errors: [] })
+  })
+
+  it('accepte le fichier produit par init-env, qui ne contient jamais « $ »', () => {
+    for (let i = 0; i < 20; i++) {
+      const content = buildLocalEnvContent(generateSecret)
+      expect(checkLocalValues(parseEnvContent(content)).ok).toBe(true)
+    }
+  })
+})
+
 describe('resolveSpawn', () => {
   const WIN_NODE = 'C:\\Program Files\\nodejs\\node.exe'
   const WIN_NPM_CLI = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'
@@ -386,6 +414,26 @@ describe('resolveSpawn', () => {
   it('lance tel quel un autre exécutable, arguments intacts', () => {
     const args = ['" & echo X', '%DATABASE_URL%', 'a\nb']
     expect(resolveSpawn('docker', args, win)).toEqual({ ok: true, file: 'docker', args })
+  })
+
+  it('refuse sous Windows un argument avec retour à la ligne pour npm et npx', () => {
+    for (const tool of ['npm', 'npx', 'NPX.cmd']) {
+      for (const arg of ['x\necho INJECTION', 'x\recho INJECTION', 'x\r\n']) {
+        const r = resolveSpawn(tool, ['argdump', arg, 'arg-suivant'], win)
+        expect(r.ok).toBe(false)
+        expect(r.error).toMatch(/retour à la ligne/)
+        expect(r.error).not.toContain('INJECTION')
+      }
+    }
+  })
+
+  it('laisse passer pour npx sous Windows « & », « % » et « ! », que npm transmet intacts', () => {
+    const args = ['a & b', '%DATABASE_URL%', 'c!d']
+    expect(resolveSpawn('npx', args, win)).toEqual({ ok: true, file: WIN_NODE, args: [WIN_NPX_CLI, ...args] })
+  })
+
+  it('laisse passer un retour à la ligne pour node, lancé sans aucun shell', () => {
+    expect(resolveSpawn('node', ['-e', 'a\nb'], win)).toEqual({ ok: true, file: WIN_NODE, args: ['-e', 'a\nb'] })
   })
 
   it('cherche npm à l’emplacement habituel hors Windows', () => {
@@ -497,7 +545,8 @@ describe('isolement réel : les chargeurs installés gardent les valeurs du lanc
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('@next/env (loadEnvConfig, comme next dev) ne remplace ni la valeur locale ni la valeur vide', () => {
+  // Appelle le vrai loadEnvConfig de @next/env, comme next dev, sur `dir`.
+  function nextLoadEnv() {
     // Sous vitest, NODE_ENV vaut « test » et Next.js ignorerait .env.local.
     env.NODE_ENV = 'development'
 
@@ -508,12 +557,40 @@ describe('isolement réel : les chargeurs installés gardent les valeurs du lanc
     const { loadEnvConfig } = req('@next/env') as typeof import('@next/env')
 
     const silent = { info: () => {}, error: () => {} }
-    const { loadedEnvFiles } = loadEnvConfig(dir, true, silent, true)
+    return loadEnvConfig(dir, true, silent, true)
+  }
+
+  it('@next/env (loadEnvConfig, comme next dev) ne remplace ni la valeur locale ni la valeur vide', () => {
+    const { loadedEnvFiles } = nextLoadEnv()
 
     expect(loadedEnvFiles.map((f) => f.path)).toContain('.env.local')
     expect(env.CLE_TEMOIN_CHARGEE).toBe('oui') // le fichier a bien été chargé
     expect(env.DATABASE_URL).toBe(LOCAL_DB)
     expect(env.TELEGRAM_VENDOR_BOT_TOKEN).toBe('')
+  })
+
+  // Raison du refus de « $ » dans .env.youcan.local (checkLocalValues) : pour
+  // une clé de .env.local, @next/env reprend la valeur locale et y remplace
+  // ${X} par « process.env.X || valeur de X dans .env.local ». X neutralisée
+  // vaut '' : c'est la vraie valeur de .env.local qui est insérée, après
+  // checkEnv. Si ce test casse, le mécanisme a changé : le refus reste sans
+  // danger, mais il faut réexaminer l'isolement.
+  it('@next/env réinterprète les ${X} d’une valeur locale avec .env.local (d’où le refus de « $ »)', () => {
+    writeFileSync(path.join(dir, '.env.local'), [
+      `DATABASE_URL=${NEON_DB}`,
+      'PARAM_HOTE=x&host=ep-factice.neon.tech',
+      '',
+    ].join('\n'))
+    const before = 'postgresql://u:p@127.0.0.1:5434/db?application_name=a' + '${PARAM_HOTE}'
+    env.DATABASE_URL = before
+    env.PARAM_HOTE = '' // neutralisée par le lanceur
+
+    expect(describeDbUrl(before).ok).toBe(true) // checkEnv l'aurait acceptée
+    nextLoadEnv()
+
+    expect(env.DATABASE_URL).toBe('postgresql://u:p@127.0.0.1:5434/db?application_name=ax&host=ep-factice.neon.tech')
+    expect(describeDbUrl(env.DATABASE_URL).ok).toBe(false) // node-postgres viserait Neon
+    expect(env.PARAM_HOTE).toBe('')
   })
 
   it('dotenv.config (comme prisma.config.ts) ne remplace ni la valeur locale ni la valeur vide', () => {

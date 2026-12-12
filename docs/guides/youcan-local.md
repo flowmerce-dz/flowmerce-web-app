@@ -25,7 +25,7 @@ node scripts/youcan-local/run.mjs <commande> [args…]
 
 Le lanceur :
 
-1. **lit `.env.youcan.local`**, créé par `scripts/youcan-local/init-env.mjs` ;
+1. **lit `.env.youcan.local`**, créé par `scripts/youcan-local/init-env.mjs`, et **refuse toute valeur qui contient `$`**. Pour chaque clé de `.env.local`, Next.js reprend la valeur fournie par le lanceur et y remplace `${X}` (ou `$X`) par la valeur de `X` ; une variable neutralisée vaut `''`, compte comme absente, et c'est alors la vraie valeur de `.env.local` qui serait insérée, après le contrôle. `init-env.mjs` ne produit jamais de `$` ;
 2. **neutralise les autres fichiers** : il relève les **noms** des variables de `.env`, `.env.local`, `.env.development`, `.env.development.local`, `.env.production`, `.env.production.local`, `.env.test` et `.env.test.local`, puis les force à une valeur vide dans l'environnement de la commande. Ni dotenv ni Next.js ne remplacent une variable déjà définie, même vide : aucune valeur de ces fichiers n'est donc chargée. Les valeurs de `.env.youcan.local` gagnent toujours, y compris contre une variable du shell. Sous Windows, une variable du shell qui ne diffère que par la casse (`smtp_pass`) est retirée ;
 3. **contrôle l'environnement final** avant de lancer quoi que ce soit (noms comparés sans tenir compte de la casse) :
    - `DATABASE_URL` et `DIRECT_URL` : PostgreSQL, hôte exactement `127.0.0.1` ou `localhost`, sans espace ni caractère de contrôle (une adresse entourée d'espaces est refusée, pas nettoyée), sans paramètre `host` ni `hostaddr`. node-postgres se sert de `host` pour remplacer l'hôte de l'adresse (et Prisma pour désigner une socket) ; node-postgres ignore `hostaddr`, mais libpq (psql…) l'utilise : il est refusé par prudence ;
@@ -34,7 +34,9 @@ Le lanceur :
    - toutes les variables `TELEGRAM_*`, `WHATSAPP_*`, `SMTP_*`, `GMAIL_*` et `MAIL_FROM` : vides ou absentes.
 
    Au moindre écart, la commande n'est pas lancée et le lanceur sort en erreur ;
-4. **lance la commande sans shell** (ni `cmd.exe` ni `sh`) : les arguments arrivent tels quels, sans que `&`, `%VAR%`, `$VAR` ou un retour à la ligne soient interprétés. `node` est le Node.js courant ; `npm` et `npx` passent par le npm livré avec ce Node.js ; tout autre exécutable (`.exe`, comme `docker`) est lancé tel quel. Un outil de `node_modules/.bin` (un script `.cmd` sous Windows) se lance par `npx <outil>`. Le lanceur relaie le code de sortie de la commande.
+4. **lance la commande sans shell** (ni `cmd.exe` ni `sh`) : le lanceur lui-même n'interprète aucun argument (`&`, `%VAR%`, `$VAR`, retour à la ligne). `node` est le Node.js courant ; `npm` et `npx` passent par le npm livré avec ce Node.js ; tout autre exécutable (`.exe`, comme `docker`) est lancé tel quel. Un outil de `node_modules/.bin` (un script `.cmd` sous Windows) se lance par `npx <outil>`. Le lanceur relaie le code de sortie de la commande.
+
+   Sous Windows, `npx` et `npm` relancent ensuite le binaire demandé par `cmd.exe`, qui couperait la ligne au premier retour à la ligne, sans erreur. Le lanceur refuse donc tout argument qui contient un retour à la ligne quand la commande est `npm` ou `npx` (`&`, `%` et `!` sont, eux, transmis intacts par npm).
 
 Avant chaque commande, le lanceur affiche un bandeau : hôte, port et base de chaque adresse, nombre de variables neutralisées et fichiers d'origine, commande lancée. Il n'affiche jamais de mot de passe ni de valeur de secret. **Vérifiez toujours que l'hôte affiché est `127.0.0.1` ou `localhost`.**
 
@@ -54,7 +56,7 @@ Les règles sont dans `scripts/youcan-local/guard.mjs`. Elles sont testées dans
 ## 2. Prérequis
 
 - **Docker Desktop**, démarré.
-- **Node.js 21.7 ou plus récent**, avec le npm livré avec lui. `init-env.mjs` et `run.mjs` n'ont besoin d'aucun paquet npm : ils marchent dans un clone neuf, avant `npm ci`.
+- **Node.js 20.12+ (ou 21.7+)**, avec le npm livré avec lui (il faut `util.parseEnv`). `init-env.mjs` et `run.mjs` n'ont besoin d'aucun paquet npm : ils marchent dans un clone neuf, avant `npm ci`.
 
 ---
 
@@ -102,7 +104,9 @@ docker compose -f docker-compose.youcan-local.yml up -d
 node scripts/youcan-local/run.mjs npx next dev -H localhost -p 3001
 ```
 
-Au démarrage, Next.js affiche `Environments: .env.local` : c'est normal. Il a lu le fichier, mais toutes ses variables étaient déjà définies (vides ou locales) par le lanceur, et aucune de ses valeurs n'est utilisée.
+Au démarrage, Next.js affiche `Environments: .env.local` : c'est normal. Il a lu le fichier, mais toutes ses variables étaient déjà définies (vides ou locales) par le lanceur, et aucune de ses valeurs n'est utilisée. C'est vrai parce que le lanceur refuse tout `$` dans `.env.youcan.local` : sans cette règle, Next.js insérerait des valeurs de `.env.local` à la place des `${X}`.
+
+**Relancez le lanceur après toute modification d'un fichier `.env*`.** Pendant que `next dev` tourne, Next.js recharge à chaud les fichiers `.env*` : une clé ajoutée à `.env.local`, ou un `.env.development.local` créé après le lancement, serait chargée sans passer par le contrôle du lanceur.
 
 Next 16.5 crée AGENTS.md à chaque `next dev` : supprimez-le, il ne doit pas être commité.
 
@@ -151,6 +155,9 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 | `docker compose` : « Cannot connect to the Docker daemon », ou `error during connect` | Docker Desktop est éteint | Démarrez Docker Desktop, attendez qu'il soit prêt, puis relancez `up -d` |
 | `docker compose` : `port is already allocated` | Le port 5434 est déjà pris (autre conteneur ou autre service) | Trouvez le propriétaire (`docker ps`, ou `Get-NetTCPConnection -LocalPort 5434` sous PowerShell) et libérez le port |
 | Prisma : erreur `P1001` (« Can't reach database server at 127.0.0.1:5434 ») | La base est arrêtée | `docker compose -f docker-compose.youcan-local.yml up -d`, puis attendez `healthy` |
+| Lanceur : « Valeur refusée dans .env.youcan.local … contient le caractère « $ » » | Une valeur de `.env.youcan.local` contient `$` | Retirez le `$` de cette valeur. Les valeurs créées par `init-env.mjs` n'en contiennent jamais |
+| Lanceur : « un argument contient un retour à la ligne » | Sous Windows, un argument de `npm` ou `npx` contient un retour à la ligne | Retirez le retour à la ligne de l'argument |
+| `next dev` : `EADDRINUSE` sur le port 3001 | Le port 3001, donné explicitement, est déjà pris, souvent par un autre `next dev` resté ouvert | Trouvez le processus (`Get-NetTCPConnection -LocalPort 3001` sous PowerShell) et arrêtez-le. Pour utiliser un autre port, changez aussi `NEXT_PUBLIC_BASE_URL` dans `.env.youcan.local` |
 | Lanceur : « Environnement refusé » | Une variable du shell ou de `.env.youcan.local` n'est pas locale, ou une variable d'envoi est renseignée | Lisez la ligne `✗` : elle nomme la variable. Retirez-la du shell, ou corrigez `.env.youcan.local` |
 | Lanceur : « script .cmd ou .bat » ou `ENOENT` | La commande est un outil de `node_modules/.bin` | Lancez-le par `npx <outil>` |
 | `npm ci` : `EPERM` ou `EBUSY` | Un serveur ou l'éditeur garde des fichiers de `node_modules` ouverts | Arrêtez le serveur de développement, puis relancez |
@@ -162,5 +169,6 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 - **`npm run dev` lancé directement dans ce dossier utilise toujours `.env.local`, donc Neon.** Il en va de même pour `npx prisma …` sans le lanceur. En local YouCan, passez toujours par `node scripts/youcan-local/run.mjs`.
 - **Un seul `next dev` à la fois dans ce dossier.** Deux serveurs partageraient le même dossier `.next` et se gêneraient. Arrêtez l'autre serveur (par exemple celui de `npm run dev`) avant de lancer celui-ci.
 - **Le port 3000 est réservé à l'app YouCan.** Flowmerce local écoute sur 3001, et `NEXT_PUBLIC_BASE_URL` vaut `http://localhost:3001`.
-- **Arguments transmis tels quels, sans shell :** n'utilisez pas de redirection (`>`, `|`) ni de variable (`%VAR%`, `$VAR`) dans les arguments du lanceur, ils ne seraient pas interprétés. Mettez-les autour de la commande `node scripts/youcan-local/run.mjs …` elle-même.
+- **Arguments transmis tels quels, sans shell :** n'utilisez pas de redirection (`>`, `|`) ni de variable (`%VAR%`, `$VAR`) dans les arguments du lanceur, ils ne seraient pas interprétés. Mettez-les autour de la commande `node scripts/youcan-local/run.mjs …` elle-même. Sous Windows, `npm` et `npx` repassent par `cmd.exe` : pas de retour à la ligne dans leurs arguments.
+- **Fichiers `.env*` modifiés :** relancez le lanceur après toute modification d'un fichier `.env*`.
 - **`.env.youcan.local` ne doit jamais être commité** : il est couvert par la règle `.env*.local` du `.gitignore`. Il ne contient que des valeurs factices propres à cette machine, à ne jamais réutiliser en production.

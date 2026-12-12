@@ -6,7 +6,7 @@
 //
 // Aucune dépendance npm : ce module, run.mjs et init-env.mjs doivent marcher
 // dans un clone neuf, avant `npm ci`. Les fichiers .env sont lus avec
-// util.parseEnv (Node.js 21.7 ou plus récent).
+// util.parseEnv (Node.js 20.12+ ou 21.7+).
 //
 // Règle : aucune fonction ne renvoie la valeur d'une variable. Les résumés et
 // les messages d'erreur ne contiennent que des noms de variables, des hôtes,
@@ -39,8 +39,13 @@ export const SILENT_EXACT = ['MAIL_FROM']
 //                Refusé par prudence.
 const HOST_OVERRIDE_PARAMS = ['host', 'hostaddr']
 
-/** Version minimale de Node.js : util.parseEnv. */
-export const MIN_NODE_FOR_PARSE_ENV = '21.7.0'
+/**
+ * Message affiché quand util.parseEnv manque (ajouté dans Node.js 20.12 et 21.7).
+ * @returns {string}
+ */
+export function parseEnvMissingMessage() {
+  return `Node.js 20.12+ (ou 21.7+) est requis : util.parseEnv est absent (version actuelle ${process.version}).`
+}
 
 /** @returns {boolean} */
 export function hasParseEnv() {
@@ -54,7 +59,7 @@ export function hasParseEnv() {
  */
 export function parseEnvContent(content) {
   if (!hasParseEnv()) {
-    throw new Error(`Node.js ${MIN_NODE_FOR_PARSE_ENV} ou plus récent est requis (util.parseEnv absent ; version actuelle ${process.version}).`)
+    throw new Error(parseEnvMissingMessage())
   }
   return /** @type {Record<string, string>} */ ({ ...util.parseEnv(String(content ?? '')) })
 }
@@ -292,6 +297,30 @@ export function extractEnvKeys(content) {
   return [...keys]
 }
 
+// ── Valeurs de .env.youcan.local ─────────────────────────────────────────────
+
+/**
+ * Refuse tout « $ » dans les valeurs de .env.youcan.local.
+ *
+ * Pourquoi : pour chaque clé de .env.local, Next.js (dotenv-expand 10, embarqué
+ * par @next/env) reprend la valeur déjà présente dans process.env, donc la
+ * valeur locale, et y remplace ${X} et $X par « process.env.X || défaut ||
+ * valeur de X dans .env.local ». Une variable neutralisée vaut '', compte
+ * comme absente, et c'est alors la vraie valeur de .env.local qui est insérée,
+ * APRÈS checkEnv. Il transforme aussi « \$ » en « $ ». Une valeur sans « $ »
+ * ressort inchangée. init-env.mjs n'en produit jamais.
+ *
+ * @param {Record<string, string>} localValues
+ * @returns {{ ok: boolean, errors: string[] }}
+ */
+export function checkLocalValues(localValues) {
+  const errors = Object.keys(localValues)
+    .filter((name) => String(localValues[name] ?? '').includes('$'))
+    .sort()
+    .map((name) => `${name} contient le caractère « $ » : Next.js le remplacerait par des valeurs de .env.local, après ce contrôle (\${X}, $X). Retirez-le de .env.youcan.local`)
+  return { ok: errors.length === 0, errors }
+}
+
 // ── Environnement de l'enfant ────────────────────────────────────────────────
 
 /**
@@ -432,12 +461,17 @@ export function checkEnv(env) {
  */
 
 /**
- * Traduit `<commande> [args…]` en un exécutable et ses arguments, à lancer
- * SANS shell : aucun argument n'est jamais interprété (ni « & », ni « %VAR% »,
- * ni retour à la ligne).
+ * Traduit `<commande> [args…]` en un exécutable et ses arguments, que le
+ * lanceur démarre SANS shell : lui-même n'interprète aucun argument (ni « & »,
+ * ni « %VAR% », ni retour à la ligne).
  *   - node        → l'exécutable Node.js courant ;
  *   - npm et npx  → Node.js courant + npm-cli.js ou npx-cli.js du npm livré
- *                   avec ce Node.js ;
+ *                   avec ce Node.js. Attention : sous Windows, npm et npx
+ *                   relancent ensuite le binaire demandé par
+ *                   « cmd.exe /d /s /c », qui coupe la ligne au premier retour
+ *                   à la ligne. Un argument qui contient CR ou LF est donc
+ *                   refusé pour npm et npx sous Windows (« & », « % » et « ! »
+ *                   sont, eux, transmis intacts par npm) ;
  *   - autre       → lancé tel quel (un .exe comme docker). Un script .cmd ou
  *                   .bat ne peut pas être lancé sans shell : passer par npx.
  *
@@ -456,6 +490,9 @@ export function resolveSpawn(command, args, { platform, execPath, fileExists }) 
 
   const tool = isWin ? name.replace(/\.cmd$/, '') : name
   if (tool === 'npm' || tool === 'npx') {
+    if (isWin && args.some((a) => /[\r\n]/.test(a))) {
+      return { ok: false, error: `un argument contient un retour à la ligne : sous Windows, ${tool} relance la commande par cmd.exe, qui couperait la ligne à cet endroit sans le signaler. Retirez les retours à la ligne des arguments.` }
+    }
     const binDir = p.dirname(execPath)
     const cli = `${tool}-cli.js`
     const candidates = isWin

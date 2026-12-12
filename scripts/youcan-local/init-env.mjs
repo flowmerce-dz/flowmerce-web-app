@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { MIN_NODE_FOR_PARSE_ENV, hasParseEnv, parseEnvContent } from './guard.mjs'
+import { hasParseEnv, parseEnvContent, parseEnvMissingMessage } from './guard.mjs'
 
 export const LOCAL_ENV_FILE = '.env.youcan.local'
 
@@ -96,7 +96,7 @@ LOCAL_SEED_VENDOR_PASSWORD=${randomSecret(18)}
 
 function main() {
   if (!hasParseEnv()) {
-    console.error(`Node.js ${MIN_NODE_FOR_PARSE_ENV} ou plus récent est requis (util.parseEnv absent ; version actuelle ${process.version}).`)
+    console.error(parseEnvMissingMessage())
     process.exit(1)
   }
 
@@ -113,14 +113,15 @@ function main() {
   // « wx » : échoue si le fichier est apparu entre-temps.
   writeFileSync(target, content, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
 
+  // git check-ignore : 0 = ignoré, 1 = pas ignoré, 128 = pas un dépôt git.
   const ignored = spawnSync('git', ['check-ignore', '-q', LOCAL_ENV_FILE], { cwd: root, stdio: 'ignore' })
   if (ignored.status !== 0) {
     unlinkSync(target)
-    if (ignored.error) {
-      console.error(`Erreur : git est introuvable, impossible de vérifier que ${LOCAL_ENV_FILE} est ignoré. Le fichier a été supprimé.`)
-    } else {
+    if (ignored.status === 1) {
       console.error(`Erreur : git n'ignore pas ${LOCAL_ENV_FILE}. Le fichier a été supprimé.`)
       console.error('Vérifiez que .gitignore contient .env*.local avant de relancer.')
+    } else {
+      console.error(`Erreur : ce dossier n'est pas un dépôt git (ou git est introuvable) : impossible de vérifier que ${LOCAL_ENV_FILE} est ignoré. Le fichier a été supprimé.`)
     }
     process.exit(1)
   }

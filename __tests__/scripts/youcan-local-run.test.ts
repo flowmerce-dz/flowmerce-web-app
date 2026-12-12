@@ -126,6 +126,19 @@ describe('run.mjs : refus avant tout lancement', () => {
     expect(existsSync(path.join(root, 'temoin.txt'))).toBe(false)
   }, TIMEOUT)
 
+  it('sort en 1 sans lancer l’enfant si une valeur de .env.youcan.local contient « $ »', () => {
+    const withDollar = LOCAL_ENV.replace(
+      /^DATABASE_URL=.*$/m,
+      'DATABASE_URL=postgresql://u:p@127.0.0.1:5434/db?application_name=a' + '${PARAM_HOTE}',
+    )
+    const root = makeRoot({ '.env.youcan.local': withDollar, '.env.local': 'PARAM_HOTE=x&host=ep-factice.neon.tech\n' })
+    const r = runLauncher(root, ['node', '-e', WRITE_WITNESS])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/DATABASE_URL contient le caractère « \$ »/)
+    expect(r.stderr + r.stdout).not.toContain('PARAM_HOTE')
+    expect(existsSync(path.join(root, 'temoin.txt'))).toBe(false)
+  }, TIMEOUT)
+
   it('sort en 1 et renvoie vers init-env.mjs si .env.youcan.local est absent', () => {
     const root = makeRoot()
     const r = runLauncher(root, ['node', '-e', WRITE_WITNESS])
@@ -180,6 +193,24 @@ console.log('HOTE ' + new URL(process.env.DATABASE_URL).hostname)`
     for (const v of ['MIIEvQ', 'valeur-', 'faux', 'abcd efgh', 'neon.tech']) expect(r.stdout + r.stderr).not.toContain(v)
   }, TIMEOUT)
 
+  // Liste écrite ici en dur, indépendamment de run.mjs : retirer un nom de
+  // FOREIGN_ENV_FILES doit faire échouer ce test.
+  it('neutralise chacun des 8 fichiers que dotenv ou Next.js peuvent charger', () => {
+    const files = ['.env', '.env.local', '.env.development', '.env.development.local',
+      '.env.production', '.env.production.local', '.env.test', '.env.test.local']
+    const names = files.map((_f, i) => `CLE_FICHIER_${i}`)
+    const root = makeRoot({
+      '.env.youcan.local': LOCAL_ENV,
+      ...Object.fromEntries(files.map((file, i) => [file, `${names[i]}=valeur-du-fichier-${i}\n`])),
+    })
+    const r = runLauncher(root, ['node', '-e', describeVars(names)])
+
+    expect(r.status).toBe(0)
+    expect(varLines(r.stdout)).toEqual(names.map((n) => `VAR ${n}=(vide)`))
+    expect(r.stdout).toContain(`Variables neutralisées : 8 (depuis ${files.join(', ')})`)
+    expect(r.stdout).not.toContain('valeur-du-fichier')
+  }, TIMEOUT)
+
   it('transmet la valeur locale de DATABASE_URL malgré une valeur Neon exportée dans le shell', () => {
     const root = makeRoot({ '.env.youcan.local': LOCAL_ENV })
     const code = "const u = new URL(process.env.DATABASE_URL); console.log('HOTE ' + u.hostname + ':' + u.port)"
@@ -219,6 +250,14 @@ describe('run.mjs : lancement sans shell', () => {
     expect(r.stdout).not.toContain('flowmerce_local:flowmerce_local')
   }, TIMEOUT)
 
+  it.runIf(process.platform === 'win32')('refuse sous Windows un retour à la ligne dans les arguments de npx', () => {
+    const root = makeRoot({ '.env.youcan.local': LOCAL_ENV })
+    const r = runLauncher(root, ['npx', 'argdump', 'x\necho INJECTION', 'arg-suivant'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/retour à la ligne/)
+    expect(r.stdout).not.toContain('INJECTION')
+  }, TIMEOUT)
+
   it('refuse un script .cmd et conseille npx', () => {
     const root = makeRoot({ '.env.youcan.local': LOCAL_ENV })
     const r = runLauncher(root, ['prisma.cmd', 'generate'])
@@ -244,6 +283,8 @@ describe('init-env.mjs', () => {
       HOME:                root,
       USERPROFILE:         root,
       XDG_CONFIG_HOME:     root,
+      // git ne remonte pas au-dessus de la racine temporaire.
+      GIT_CEILING_DIRECTORIES: path.dirname(root),
     })
   }
 
@@ -276,6 +317,15 @@ describe('init-env.mjs', () => {
       expect(value.length).toBeGreaterThanOrEqual(16)
       expect(r.stdout + r.stderr).not.toContain(value)
     }
+  }, TIMEOUT)
+
+  it('supprime le fichier et sort en 1 hors dépôt git, avec le bon message', () => {
+    const root = makeRoot({ '.gitignore': '.env*.local\n' })
+    const r = runInitEnv(root, gitEnv(root))
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/n'est pas un dépôt git \(ou git est introuvable\)/)
+    expect(r.stderr).not.toMatch(/\.gitignore/)
+    expect(existsSync(path.join(root, '.env.youcan.local'))).toBe(false)
   }, TIMEOUT)
 
   it('supprime le fichier et sort en 1 si git ne l’ignore pas', () => {
