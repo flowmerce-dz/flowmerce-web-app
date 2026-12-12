@@ -1,0 +1,43 @@
+# docker-compose.youcan-local.yml — Flowmerce × YouCan : base PostgreSQL locale
+#
+# Usage :
+#   docker compose -f docker-compose.youcan-local.yml up -d     démarrer la base
+#   docker compose -f docker-compose.youcan-local.yml down      l'arrêter (données conservées)
+#   docker compose -f docker-compose.youcan-local.yml down -v   l'arrêter et tout effacer
+#
+# Isolation :
+#   - projet « flowmerce-youcan-local », conteneur « flowmerce-youcan-pg » et
+#     volume « flowmerce-youcan-pg-data » : ils ne partagent rien avec les autres
+#     conteneurs ou volumes Flowmerce de la machine ;
+#   - le port 5434 n'est publié que sur 127.0.0.1 : la base n'est pas joignable
+#     depuis le réseau local ;
+#   - identifiants factices, propres à cette machine, sans aucun lien avec Neon
+#     (développement partagé) ni avec Supabase (production).
+#
+# Prisma et l'application s'y connectent uniquement par le lanceur
+# scripts/youcan-local/run.mjs : voir docs/guides/youcan-local.md.
+
+name: flowmerce-youcan-local
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: flowmerce-youcan-pg
+    environment:
+      POSTGRES_USER: flowmerce_local
+      POSTGRES_PASSWORD: flowmerce_local
+      POSTGRES_DB: flowmerce_youcan
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - flowmerce-youcan-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowmerce_local -d flowmerce_youcan"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  flowmerce-youcan-pg-data:
+    name: flowmerce-youcan-pg-data
