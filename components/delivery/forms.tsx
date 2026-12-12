@@ -115,8 +115,37 @@ function GuepexFields(props: DeliveryFieldsProps) {
   return <YalidineFamilyFields {...props} carrier={DELIVERY_PROVIDERS.GUEPEX.label} />;
 }
 
+/** Zimou Express : un seul token API (Profile > API token). */
+function ZimouFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Dans votre dashboard {DELIVERY_PROVIDERS.ZIMOU.label}, ouvrez Profile, bloc « API token »,
+        puis cliquez sur « Générer un nouveau token ». Copiez le token et collez-le ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiToken`} className={LABEL}>
+          Token API
+        </label>
+        <input
+          id={`${idPrefix}-apiToken`}
+          name="apiToken"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
   YALIDINE:   YalidineFields,
   GUEPEX:     GuepexFields,
+  ZIMOU:      ZimouFields,
 };
