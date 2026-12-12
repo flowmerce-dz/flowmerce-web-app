@@ -72,7 +72,7 @@ node scripts/youcan-local/run.mjs npx prisma migrate deploy
 node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs scripts/youcan-local/seed.ts
 ```
 
-1. **`init-env.mjs`** crée `.env.youcan.local` : adresse de la base locale, secrets aléatoires, services externes désactivés, mot de passe du vendeur. Il refuse d'écraser un fichier existant, et supprime le fichier si git ne l'ignore pas.
+1. **`init-env.mjs`** crée `.env.youcan.local` : adresse de la base locale, secrets aléatoires (dont `YOUCAN_APP_SECRET`, à recopier dans l'app YouCan : voir « Secret d'application YouCan » en section 4), services externes désactivés, mot de passe du vendeur. Il refuse d'écraser un fichier existant, et supprime le fichier si git ne l'ignore pas.
 2. **`docker compose … up -d`** démarre PostgreSQL 17. Attendez l'état `healthy` :
    ```
    docker inspect --format "{{.State.Health.Status}}" flowmerce-youcan-pg
@@ -132,6 +132,73 @@ Autres commandes utiles, toujours par le lanceur :
 node scripts/youcan-local/run.mjs npx prisma migrate status
 node scripts/youcan-local/run.mjs npx prisma studio
 ```
+
+### Secret d'application YouCan (étape 1)
+
+La route de liaison des boutiques (`/api/v1/integrations/youcan`) exige, en plus de la clé `flk_…`, l'en-tête `x-flowmerce-app-secret`. La clé désigne le vendeur, mais elle ne prouve pas que l'appel vient du serveur de l'app YouCan : sans ce secret, n'importe quel vendeur approuvé pourrait lier, avec sa seule clé, une boutique qui n'est pas la sienne.
+
+- Côté Flowmerce, le secret est la variable `YOUCAN_APP_SECRET` de `.env.youcan.local` (au moins 32 caractères). Absente, vide ou trop courte : toute requête reçoit **503** `APP_NOT_CONFIGURED`.
+- Côté app YouCan, **la même valeur** va dans son `.env`, sous le même nom `YOUCAN_APP_SECRET`. En-tête absent ou différent : **401** `APP_UNAUTHORIZED`, avant tout contrôle de la clé.
+- Le secret n'est jamais affiché ni logué. Ne le recopiez pas à la main dans un terminal partagé.
+
+`init-env.mjs` le génère pour une installation neuve. Il refuse d'écraser un `.env.youcan.local` existant : pour ajouter le secret à un fichier qui n'en a pas, lancez sous PowerShell, depuis la racine du dépôt, ce bloc. Il génère une valeur et l'ajoute aux deux fichiers sans l'afficher, et n'écrit rien si l'un des deux fichiers a déjà la variable :
+
+```
+$appYouCan = '..\youCan\flowmerce-youcan-app'   # dossier de l'app YouCan, à adapter
+$fichiers = '.env.youcan.local', (Join-Path $appYouCan '.env')
+if ($fichiers | Where-Object { (Test-Path $_) -and (Select-String -Path $_ -Pattern '^YOUCAN_APP_SECRET=' -Quiet) }) {
+  'YOUCAN_APP_SECRET existe déjà dans un des deux fichiers : rien n''est écrit.'
+} else {
+  $secret = node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64url'))"
+  foreach ($f in $fichiers) { Add-Content -Path $f -Value "`r`nYOUCAN_APP_SECRET=$secret" -Encoding ascii }
+  Remove-Variable secret
+  'YOUCAN_APP_SECRET ajouté aux deux fichiers.'
+}
+```
+
+Relancez ensuite `next dev` par le lanceur, qui ne lit `.env.youcan.local` qu'à son démarrage, puis l'app YouCan.
+
+**Attention, côté app YouCan : `youcan app env pull` réécrit tout le `.env`** et efface les variables ajoutées à la main (`FLOWMERCE_*` et `YOUCAN_APP_SECRET`). Après un `env pull`, remettez les `FLOWMERCE_*`, et recopiez le secret depuis `.env.youcan.local`, sans l'afficher :
+
+```
+$appYouCan = '..\youCan\flowmerce-youcan-app'
+$ligne = (Select-String -Path .env.youcan.local -Pattern '^YOUCAN_APP_SECRET=' | Select-Object -First 1).Line
+Add-Content -Path (Join-Path $appYouCan '.env') -Value "`r`n$ligne" -Encoding ascii
+Remove-Variable ligne
+```
+
+### Vendeurs de test (étape 1)
+
+Pour tester la liaison des boutiques (`/api/v1/integrations/youcan`), le seed accepte l'option `--vendeurs-test`. Dans la même transaction, il crée ou remet à jour deux vendeurs de plus que A :
+
+| Vendeur | E-mail | Boutique | Statut | Sert à tester |
+|---|---|---|---|---|
+| A | `vendeur.local@flowmerce.test` | Boutique locale YouCan | APPROVED | la liaison normale |
+| B | `vendeur.b@flowmerce.test` | Boutique B (test) | APPROVED | une boutique déjà liée à un autre compte : **409** `STORE_ALREADY_LINKED` |
+| C | `vendeur.attente@flowmerce.test` | Boutique C en attente (test) | PENDING | un compte vendeur non approuvé : **403** |
+
+Les trois comptes ont le même mot de passe (`LOCAL_SEED_VENDOR_PASSWORD`) et chacun a sa politique de retour. Comme pour A, chaque exécution désactive les clés « YouCan local (seed) » de chaque vendeur, puis en crée une nouvelle. Sans l'option, le seed ne traite que le vendeur A, comme avant.
+
+Les trois clés s'affichent une seule fois, chacune sur sa ligne, dans l'ordre A, B, C : `│ CLE_A=flk_…`, `│ CLE_B=flk_…`, `│ CLE_C=flk_…`. Pour les capturer sous PowerShell :
+
+```
+$sortie = node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs scripts/youcan-local/seed.ts --vendeurs-test
+$sortie | Select-String 'flk_[A-Za-z0-9_-]{43}'
+```
+
+La seconde commande affiche les trois lignes de clé. Pour ranger chaque clé dans sa variable, puis l'utiliser :
+
+```
+$cleA = ($sortie | Select-String 'CLE_A=(flk_[A-Za-z0-9_-]{43})').Matches[0].Groups[1].Value
+$cleB = ($sortie | Select-String 'CLE_B=(flk_[A-Za-z0-9_-]{43})').Matches[0].Groups[1].Value
+$cleC = ($sortie | Select-String 'CLE_C=(flk_[A-Za-z0-9_-]{43})').Matches[0].Groups[1].Value
+$secretApp = (Select-String -Path .env.youcan.local -Pattern '^YOUCAN_APP_SECRET=(.+)$').Matches[0].Groups[1].Value
+curl.exe -H "x-flowmerce-app-secret: $secretApp" -H "Authorization: Bearer $cleA" "http://localhost:3001/api/v1/integrations/youcan?storeSlug=test-boutique"
+```
+
+Les étiquettes `CLE_A`, `CLE_B` et `CLE_C` sont en ASCII : la capture marche même si PowerShell 5.1 affiche mal les accents de la sortie. Les variables `$cle…` ne vivent que dans la session PowerShell en cours, et relancer le seed désactive ces clés (réponse 401).
+
+Pour les essais, utilisez des slugs de test (`test-…`), jamais celui d'une vraie boutique : une boutique liée par erreur au vendeur B répondrait 409 à la vraie liaison, tant que B ne l'a pas déliée (`DELETE`).
 
 ---
 

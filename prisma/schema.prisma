@@ -93,6 +93,7 @@ model Vendor {
   claims             Claim[]
   documents          Document[]
   returnPolicy       ReturnPolicy?
+  storeIntegrations  StoreIntegration[]
   telegramLinks      TelegramLink[]
   user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -144,6 +145,7 @@ model ApiKey {
   keyPrefix      String?
   vendor         Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   returnSessions ReturnSession[]
+  storeIntegrations StoreIntegration[]
 
   @@index([vendorId])
   @@index([key])
@@ -513,4 +515,50 @@ model ClaimNotificationLog {
 
   @@index([claimId, createdAt])
   @@index([telegramChatHash, providerMessageId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Intégrations de boutiques (YouCan…)
+// ─────────────────────────────────────────────────────────────
+// L'app de la plateforme (côté serveur) lie la boutique au compte Flowmerce
+// avec la clé API que le marchand a copiée : la clé désigne le vendeur. Voir
+// lib/services/store-integration et app/api/v1/integrations/youcan.
+
+enum IntegrationPlatform {
+  YOUCAN
+}
+
+enum StoreIntegrationStatus {
+  ACTIVE
+  DISCONNECTED
+}
+
+/// Liaison d'une boutique externe à un vendeur. Une seule ligne par boutique
+/// (platform, externalStoreId), jamais supprimée : la déliaison la passe à
+/// DISCONNECTED, et une nouvelle liaison, par n'importe quel vendeur, reprend
+/// la même ligne.
+model StoreIntegration {
+  id              String                 @id @default(cuid())
+  platform        IntegrationPlatform
+  /// YouCan : slug de la boutique (Session.store côté app).
+  externalStoreId String
+  storeName       String?
+  storeDomain     String?
+  vendorId        String
+  /// Dernière clé API qui a lié ou relié la boutique ; null si elle a été supprimée.
+  apiKeyId        String?
+  status          StoreIntegrationStatus @default(ACTIVE)
+  /// Date de la dernière liaison (création ou reprise d'une ligne DISCONNECTED).
+  linkedAt        DateTime               @default(now())
+  /// Date de la déliaison ; null tant que la liaison est ACTIVE.
+  disconnectedAt  DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  vendor Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  apiKey ApiKey? @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+
+  @@unique([platform, externalStoreId])
+  @@index([vendorId])
+  @@index([apiKeyId])
 }

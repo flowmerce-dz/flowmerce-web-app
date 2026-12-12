@@ -502,8 +502,20 @@ describe('buildLocalEnvContent', () => {
     let n = 0
     const fake = () => `secret-factice-numero-${String(++n).padStart(12, '0')}`
     const again = parseEnvContent(buildLocalEnvContent(fake))
-    expect(n).toBe(5)
+    expect(n).toBe(6)
     expect(again.AUTH_SECRET).toBe('secret-factice-numero-000000000001')
+  })
+
+  it('génère YOUCAN_APP_SECRET : 43 caractères base64url (32 octets), sans « $ », distinct des autres secrets', () => {
+    const secret = parsed.YOUCAN_APP_SECRET
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(secret).not.toContain('$')
+    expect(Buffer.from(secret, 'base64url')).toHaveLength(32)
+    for (const k of ['AUTH_SECRET', 'NEXTAUTH_SECRET', 'CRON_SECRET', 'ML_INTERNAL_SECRET']) {
+      expect(parsed[k]).not.toBe(secret)
+    }
+    // Une nouvelle génération donne une autre valeur.
+    expect(parseEnvContent(buildLocalEnvContent(generateSecret)).YOUCAN_APP_SECRET).not.toBe(secret)
   })
 })
 
