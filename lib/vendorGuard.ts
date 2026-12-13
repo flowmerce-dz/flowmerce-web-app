@@ -10,10 +10,14 @@ import { getSessionServer } from "@/lib/getSession";
 
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { assertPartnerSessionActive } from "@/lib/partners/session";
 
 export async function checkVendorAccess() {
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
+
+  // Session ouverte par une plateforme partenaire : lien et partenaire encore valides.
+  await assertPartnerSessionActive(session);
 
   const user = session.user;
 

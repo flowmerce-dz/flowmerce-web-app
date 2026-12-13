@@ -19,6 +19,12 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
  *   · /dashboard/claims/<id> et /admin/clients/<id> — identifiants internes
  *                            de réclamation et de vendeur.
  *
+ *   · /connect/*             la query porte un jeton de demande (`request`) ou
+ *                            un ticket de connexion (`ticket`) : supprimée.
+ *   · /auth/login            `callbackUrl` peut contenir ce même jeton : retiré.
+ *   · /espace-partenaire/*   le lien d'activation porte un jeton après « # » :
+ *                            query et fragment supprimés.
+ *
  * On garde la forme de la route, qui est tout ce dont sert une statistique de
  * fréquentation, et on jette la partie variable.
  *
@@ -33,7 +39,7 @@ const REDACTED: { pattern: RegExp; replacement: string }[] = [
   { pattern: /^\/admin\/clients\/[^/]+/,        replacement: '/admin/clients/[vendorId]' },
 ]
 
-function redact(event: BeforeSendEvent): BeforeSendEvent {
+export function redact(event: BeforeSendEvent): BeforeSendEvent {
   let url: URL
   try {
     url = new URL(event.url)
@@ -48,6 +54,25 @@ function redact(event: BeforeSendEvent): BeforeSendEvent {
       url.pathname = url.pathname.replace(pattern, replacement)
       break
     }
+  }
+
+  // Les pages /connect/* portent un jeton de demande ou un ticket à usage
+  // unique dans la query : on la jette entièrement, hash compris.
+  if (url.pathname.startsWith('/connect/')) {
+    url.search = ''
+    url.hash = ''
+  }
+
+  // Espace partenaire : le lien d'activation porte son jeton après « # ».
+  if (url.pathname.startsWith('/espace-partenaire')) {
+    url.search = ''
+    url.hash = ''
+  }
+
+  // La page de connexion reçoit en `callbackUrl` l'URL /connect/authorize?request=…
+  // complète : on retire ce paramètre, les autres (ex. `registered`) restent.
+  if (url.pathname === '/auth/login') {
+    url.searchParams.delete('callbackUrl')
   }
 
   return { ...event, url: url.toString() }

@@ -25,7 +25,7 @@ export default async function AdminVendorsPage() {
 
   const vendors = await prisma.vendor.findMany({
     include: {
-      user:      { select: { email: true, name: true } },
+      user:      { select: { email: true, name: true, createdVia: { select: { name: true } } } },
       documents: { orderBy: { createdAt: "desc" } },
     },
     orderBy: { createdAt: "desc" },
@@ -151,6 +151,11 @@ export default async function AdminVendorsPage() {
                         <StatusIconComp size={10} />
                         {statusLabel}
                       </span>
+                      {vendor.user.createdVia && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-brand-soft text-brand-ink border border-brand/25">
+                          Créé via {vendor.user.createdVia.name}
+                        </span>
+                      )}
                       {hasDocsToReview && pendingDocs > 0 && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-warning text-paper border border-warning/60">
                           <Bell size={10} />

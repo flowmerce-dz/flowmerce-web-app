@@ -75,7 +75,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     expiresAt:       new Date(Date.now() + 86_400_000),
     usedAt:          null,
     vendorId:        'k_1',
-    vendor:          { id: 'k_1', vendorId: 'v_1', isActive: true, vendor },
+    vendor:          { id: 'k_1', vendorId: 'v_1', isActive: true, partnerAppId: null, partnerApp: null, vendor },
     ...overrides,
   }
 }

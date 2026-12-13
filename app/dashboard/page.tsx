@@ -1,5 +1,7 @@
 import { getSessionServer } from "@/lib/getSession";
+import { assertPartnerSessionActive } from "@/lib/partners/session";
 import { prisma } from "@/lib/prisma";
+import { vendorIntegration } from "@/lib/vendor-integration";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -40,13 +42,16 @@ export default async function DashboardPage() {
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
 
+  // Écran explicatif si la liaison partenaire de la session n'est plus valable.
+  await assertPartnerSessionActive(session);
+
   const user = session.user;
 
   const vendor = await prisma.vendor.findUnique({
     where: { userId: user.id },
     include: {
       returnPolicy: true,
-      apiKeys: { where: { isActive: true } },
+      apiKeys: { where: { isActive: true, partnerAppId: null } },
       claims: { orderBy: { createdAt: "desc" } },
       documents: true,
     },
@@ -95,6 +100,16 @@ export default async function DashboardPage() {
   }
 
   if (!vendor) redirect("/auth/register");
+
+  // « Clés API » seulement pour un compte qui n'a pas été créé par une plateforme partenaire.
+  const integration = await vendorIntegration(user.id);
+
+  // Compte ouvert depuis une plateforme partenaire : pas encore de mot de passe.
+  const account =
+    vendor.status === "APPROVED"
+      ? await prisma.user.findUnique({ where: { id: user.id }, select: { password: true } })
+      : null;
+  const needsPassword = account !== null && !account.password;
 
   // ── Métriques ──
   const allClaims = vendor.claims;
@@ -154,7 +169,9 @@ export default async function DashboardPage() {
 
           {vendor.status === "PENDING" && (
             <Notice tone="warning" icon={Clock} title="Compte en cours de vérification">
-              Vous pouvez déjà configurer votre politique de retour et vos clés API.
+              {integration.apiKeys
+                ? "Vous pouvez déjà configurer votre politique de retour et vos clés API."
+                : "Vous pouvez déjà configurer votre politique de retour."}
               Les réclamations réelles arriveront dès l’approbation de votre compte.
             </Notice>
           )}
@@ -194,6 +211,22 @@ export default async function DashboardPage() {
             ) : (
               <p>Contactez le support pour connaître les suites possibles.</p>
             )}
+          </Notice>
+        </div>
+      )}
+
+      {needsPassword && (
+        <div className="mb-6">
+          <Notice
+            icon={Key}
+            title="Définir un mot de passe (facultatif)"
+            action={
+              <Link href="/dashboard/mot-de-passe" className={BTN_PRIMARY}>
+                Définir un mot de passe
+              </Link>
+            }
+          >
+            Un mot de passe vous permet de vous connecter directement à Flowmerce.
           </Notice>
         </div>
       )}
@@ -376,6 +409,7 @@ export default async function DashboardPage() {
                   : "Non configurée"
               }
             />
+            {integration.apiKeys && (
             <NavCard
               href="/dashboard/api-keys"
               icon={Key}
@@ -384,6 +418,7 @@ export default async function DashboardPage() {
                 vendor.apiKeys.length !== 1 ? "s" : ""
               } sur 5`}
             />
+            )}
             <NavCard
               href="/dashboard/claims"
               icon={Inbox}

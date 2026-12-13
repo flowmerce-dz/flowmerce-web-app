@@ -4,16 +4,20 @@ import { signIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AuthError } from "next-auth";
 import { safeLoginCallback } from "@/lib/login-callback-url";
+import { safeConnectCallback } from "@/lib/partners/callback";
 
 export async function loginAction(
   formData: FormData,
 ): Promise<{ error?: string; redirectTo?: string }> {
   const email    = String(formData.get("email")    ?? "");
   const password = String(formData.get("password") ?? "");
-  // Revalidé ici : la page n'est qu'un relais, seule une page du tableau de
-  // bord est un retour acceptable.
+  // Revalidé ici : la page n'est qu'un relais. Deux retours seulement sont
+  // acceptables, chacun par son propre validateur strict : une demande
+  // d'autorisation partenaire (/connect/authorize?request=fmr_…) ou une page
+  // du tableau de bord (/dashboard/…). Tout le reste est ignoré.
   const rawCallback = formData.get("callbackUrl");
-  const callbackUrl = safeLoginCallback(typeof rawCallback === "string" ? rawCallback : null);
+  const callback = typeof rawCallback === "string" ? rawCallback : null;
+  const callbackUrl = safeConnectCallback(callback) ?? safeLoginCallback(callback);
 
   if (!email || !password) {
     return { error: "Email et mot de passe requis" };

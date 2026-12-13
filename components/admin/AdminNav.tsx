@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Store, LayoutDashboard, FileWarning, ListTodo } from "lucide-react";
+import { ClipboardList, Store, LayoutDashboard, FileWarning, ListTodo, Plug } from "lucide-react";
 import { SITE_LINKS } from "@/components/layout/siteLinks";
 
 const adminLinks = [
@@ -29,6 +29,12 @@ const adminLinks = [
     label: "Réclamations",
     sublabel: "Données ML & vendeurs",
     Icon: FileWarning,
+  },
+  {
+    href: "/admin/partenaires",
+    label: "Partenaires",
+    sublabel: "Plateformes connectées",
+    Icon: Plug,
   },
 ];
 

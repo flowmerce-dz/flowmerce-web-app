@@ -66,6 +66,10 @@ const ServerSchema = z.object({
   TELEGRAM_CUSTOMER_BOT_TOKEN:      optionalNonEmpty,
   TELEGRAM_CUSTOMER_BOT_USERNAME:   telegramBotUsername('TELEGRAM_CUSTOMER_BOT_USERNAME'),
   TELEGRAM_CUSTOMER_WEBHOOK_SECRET: telegramWebhookSecret('TELEGRAM_CUSTOMER_WEBHOOK_SECRET'),
+
+  // Plateformes partenaires : date ISO (YYYY-MM-DD) jusqu'à laquelle la
+  // connexion est gratuite. Le format est vérifié dans getFreeUntil(), pas ici.
+  FREE_UNTIL:                   optionalNonEmpty,
 });
 
 const ClientSchema = z.object({

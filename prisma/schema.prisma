@@ -9,7 +9,7 @@ datasource db {
 model User {
   id              String          @id @default(cuid())
   email           String          @unique
-  password        String
+  password        String?
   name            String
   role            Role            @default(VENDOR)
   createdAt       DateTime        @default(now())
@@ -19,6 +19,17 @@ model User {
   vendor          Vendor?
   waitlistEntries WaitlistEntry[]
   telegramLinks   TelegramLink[]
+
+  // Compte créé via une plateforme partenaire (sans mot de passe tant que le
+  // vendeur n'en a pas défini un).
+  createdViaPartnerAppId String?
+  createdVia             PartnerApp? @relation("PartnerCreatedUsers", fields: [createdViaPartnerAppId], references: [id], onDelete: SetNull)
+
+  // Code e-mail exigé pour définir un mot de passe depuis une session
+  // partenaire (la session peut être détenue par la plateforme). Haché.
+  passwordSetupCodeHash      String?
+  passwordSetupCodeExpiresAt DateTime?
+  passwordSetupCodeAttempts  Int       @default(0)
 
   @@index([role])
 }
@@ -81,7 +92,7 @@ model Vendor {
   userId             String         @unique
   companyName        String
   phone              String
-  address            String
+  address            String?
   website            String?
   status             VendorStatus   @default(PENDING)
   rejectionReason    String?
@@ -90,6 +101,7 @@ model Vendor {
   updatedAt          DateTime       @updatedAt
   vendorCategories   String[]       @default([])
   apiKeys            ApiKey[]
+  partnerLinks       PartnerLink[]
   claims             Claim[]
   documents          Document[]
   returnPolicy       ReturnPolicy?
@@ -142,11 +154,15 @@ model ApiKey {
   lastUsedAt     DateTime?
   createdAt      DateTime        @default(now())
   keyPrefix      String?
+  partnerAppId   String?
   vendor         Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  partnerApp     PartnerApp?     @relation(fields: [partnerAppId], references: [id], onDelete: Restrict)
+  partnerLink    PartnerLink?
   returnSessions ReturnSession[]
 
   @@index([vendorId])
   @@index([key])
+  @@index([partnerAppId])
 }
 
 model ReturnSession {
@@ -513,4 +529,282 @@ model ClaimNotificationLog {
 
   @@index([claimId, createdAt])
   @@index([telegramChatHash, providerMessageId])
+}
+
+// ── Plateformes partenaires ────────────────────────────────────────────────
+
+enum PartnerAppStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+}
+
+enum PartnerLinkStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum PartnerAuditAction {
+  PARTNER_CREATED
+  PARTNER_UPDATED
+  PARTNER_APPROVED
+  PARTNER_SUSPENDED
+  PARTNER_SECRET_ROTATED
+  CONNECT_REQUEST_CREATED
+  EMAIL_CODE_SENT
+  EMAIL_CODE_FAILED
+  EMAIL_CODE_VERIFIED
+  ACCOUNT_CREATED
+  AUTHORIZED
+  DENIED
+  CODE_EXCHANGED
+  CODE_REUSE_DETECTED
+  LOGIN_TICKET_CREATED
+  LOGIN_TICKET_USED
+  LOGIN_TICKET_REJECTED
+  LINK_REVOKED
+  PORTAL_INVITED
+  PORTAL_ACTIVATED
+  PORTAL_LOGIN
+  PORTAL_SECRET_CODE_SENT
+  PORTAL_SECRET_GENERATED
+}
+
+enum PartnerActorType {
+  PARTNER
+  VENDOR
+  ADMIN
+  SYSTEM
+}
+
+model PartnerApp {
+  id           String           @id @default(cuid())
+  name         String
+  logoUrl      String?
+  website      String?
+  contactEmail String
+  clientId     String           @unique
+  secretHash   String
+  /// Dernière génération du secret depuis l'espace partenaire (null : jamais).
+  secretSetAt  DateTime?
+  redirectUris String[]
+  status       PartnerAppStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  connectRequests PartnerConnectRequest[]
+  links           PartnerLink[]
+  apiKeys         ApiKey[]
+  createdUsers    User[]                  @relation("PartnerCreatedUsers")
+  auditEvents     PartnerAuditEvent[]
+  application     PartnerApplication?
+  account         PartnerAccount?
+
+  @@index([status])
+}
+
+// ─── Candidatures partenaires ─────────────────────────────────────────────────
+// Formulaire public « Devenir partenaire » (/devenir-partenaire). Une
+// candidature n'ouvre aucun accès : l'admin la traite, puis l'acceptation crée
+// la PartnerApp (partnerAppId). Aucune adresse IP n'est conservée.
+
+enum PartnerApplicationStatus {
+  NEW
+  CONTACTED
+  ACCEPTED
+  DECLINED
+}
+
+model PartnerApplication {
+  id            String                   @id @default(cuid())
+  companyName   String
+  platformName  String
+  website       String
+  contactName   String
+  email         String
+  phone         String?
+  /// Tranche déclarée : 1-10, 11-50, 51-200, 200+.
+  shopCount     String
+  /// shopify, woocommerce, prestashop, magento, custom, other.
+  technology    String
+  message       String
+  /// Langue du formulaire : celle de l'accusé de réception.
+  locale        String
+  status        PartnerApplicationStatus @default(NEW)
+  adminNote     String?
+  partnerAppId  String?                  @unique
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  partnerApp PartnerApp? @relation(fields: [partnerAppId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+}
+
+model PartnerConnectRequest {
+  id                  String    @id @default(cuid())
+  partnerAppId        String
+  tokenHash           String    @unique
+  email               String
+  name                String
+  phone               String
+  shopName            String
+  externalVendorId    String
+  redirectUri         String
+  state               String
+  codeChallenge       String
+  expiresAt           DateTime
+  usedAt              DateTime?
+  emailCodeHash       String?
+  emailCodeExpiresAt  DateTime?
+  emailCodeAttempts   Int       @default(0)
+  emailVerifiedUserId String?
+  /// Possession de l'adresse déclarée prouvée par code (exigée pour créer un compte).
+  emailVerifiedAt     DateTime?
+  createdAt           DateTime  @default(now())
+
+  partnerApp PartnerApp       @relation(fields: [partnerAppId], references: [id], onDelete: Cascade)
+  authCode   PartnerAuthCode?
+
+  @@index([partnerAppId])
+  @@index([expiresAt])
+}
+
+model PartnerAuthCode {
+  id               String    @id @default(cuid())
+  codeHash         String    @unique
+  connectRequestId String    @unique
+  linkId           String
+  issuedApiKeyId   String?
+  expiresAt        DateTime
+  usedAt           DateTime?
+  createdAt        DateTime  @default(now())
+
+  connectRequest PartnerConnectRequest @relation(fields: [connectRequestId], references: [id], onDelete: Cascade)
+  link           PartnerLink           @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId])
+}
+
+model PartnerLoginTicket {
+  id         String    @id @default(cuid())
+  ticketHash String    @unique
+  apiKeyId   String
+  linkId     String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  link PartnerLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([apiKeyId])
+  @@index([linkId])
+}
+
+model PartnerLink {
+  id               String            @id @default(cuid())
+  partnerAppId     String
+  vendorId         String
+  externalVendorId String
+  status           PartnerLinkStatus
+  // Clé active de la liaison : la colonne unique garantit une seule clé active.
+  apiKeyId         String?           @unique
+  linkedAt         DateTime          @default(now())
+  revokedAt        DateTime?
+  lastAuthorizedAt DateTime
+  lastUsedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  partnerApp   PartnerApp           @relation(fields: [partnerAppId], references: [id], onDelete: Cascade)
+  vendor       Vendor               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  apiKey       ApiKey?              @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  authCodes    PartnerAuthCode[]
+  loginTickets PartnerLoginTicket[]
+
+  @@unique([partnerAppId, vendorId])
+  @@unique([partnerAppId, externalVendorId])
+  @@index([vendorId])
+}
+
+model PartnerAuditEvent {
+  id           String             @id @default(cuid())
+  action       PartnerAuditAction
+  actorType    PartnerActorType
+  actorId      String?
+  partnerAppId String?
+  vendorId     String?
+  linkId       String?
+  ip           String?
+  // Jamais de secret dans les métadonnées.
+  metadata     Json?
+  createdAt    DateTime           @default(now())
+
+  partnerApp PartnerApp? @relation(fields: [partnerAppId], references: [id], onDelete: SetNull)
+
+  @@index([partnerAppId, createdAt])
+  @@index([vendorId, createdAt])
+}
+
+// ─── Espace partenaire (/espace-partenaire) ──────────────────────────────────
+// Comptes distincts des utilisateurs vendeur et admin (NextAuth) : une session
+// partenaire n'ouvre aucune page du tableau de bord ni de l'admin. Un compte
+// par plateforme ; jetons et codes stockés hachés uniquement.
+
+model PartnerAccount {
+  id           String    @id @default(cuid())
+  partnerAppId String    @unique
+  /// Identifiant de connexion : une adresse = un espace partenaire.
+  email        String    @unique
+  passwordHash String?
+  activatedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  partnerApp  PartnerApp             @relation(fields: [partnerAppId], references: [id], onDelete: Cascade)
+  invites     PartnerAccountInvite[]
+  sessions    PartnerPortalSession[]
+  secretCodes PartnerSecretCode[]
+}
+
+/// Lien d'activation (ou de nouveau mot de passe) : usage unique, 72 h.
+model PartnerAccountInvite {
+  id        String    @id @default(cuid())
+  accountId String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+}
+
+model PartnerPortalSession {
+  id        String   @id @default(cuid())
+  accountId String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([expiresAt])
+}
+
+/// Code e-mail qui confirme la génération du secret : 10 minutes, 5 essais.
+model PartnerSecretCode {
+  id        String    @id @default(cuid())
+  accountId String
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
 }

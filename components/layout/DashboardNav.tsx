@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Bell, FileText, Inbox, Key, LayoutDashboard, ShieldCheck, Users } from "lucide-react";
+import { BarChart3, Bell, FileText, Inbox, Key, LayoutDashboard, Plug, ShieldCheck, Users } from "lucide-react";
 import { SITE_LINKS } from "@/components/layout/siteLinks";
+import type { VendorIntegration } from "@/lib/vendor-integration";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
@@ -28,6 +29,13 @@ const NAV_LINKS = [
     label: "Clés API",
     sublabel: "Intégration et accès",
     Icon: Key,
+    exact: false,
+  },
+  {
+    href: "/dashboard/applications",
+    label: "Applications",
+    sublabel: "Plateformes connectées",
+    Icon: Plug,
     exact: false,
   },
   {
@@ -60,7 +68,14 @@ const NAV_LINKS = [
   },
 ];
 
-export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
+/** Pages d'intégration selon l'origine du compte (lib/vendor-integration.ts). */
+function isVisible(href: string, integration: VendorIntegration): boolean {
+  if (href === "/dashboard/api-keys") return integration.apiKeys;
+  if (href === "/dashboard/applications") return integration.applications;
+  return true;
+}
+
+export function DashboardNav({ isAdmin, integration }: { isAdmin: boolean; integration: VendorIntegration }) {
   const pathname = usePathname();
 
   const isActive = (href: string, exact: boolean) =>
@@ -72,7 +87,7 @@ export function DashboardNav({ isAdmin }: { isAdmin: boolean }) {
         Menu
       </p>
 
-      {NAV_LINKS.map(({ href, label, sublabel, Icon, exact }) => {
+      {NAV_LINKS.filter(({ href }) => isVisible(href, integration)).map(({ href, label, sublabel, Icon, exact }) => {
         const active = isActive(href, exact);
         return (
           <Link

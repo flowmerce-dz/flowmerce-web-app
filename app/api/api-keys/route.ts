@@ -3,23 +3,69 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateApiKey, hashApiKey, apiKeyPrefix } from "@/lib/utils";
 import { log } from "@/lib/logger";
+import { isPartnerAccount } from "@/lib/vendor-integration";
 import { z } from "zod";
 
 const CreateApiKeySchema = z.object({
   name: z.string().min(1, "Nom requis").max(50).trim(),
 });
 
+/**
+ * Un compte ouvert par une plateforme partenaire peut n'avoir aucun mot de
+ * passe : il ne gère pas les clés manuelles. Lu en base, jamais dans la session.
+ */
+async function userHasPassword(userId: string): Promise<boolean> {
+  const row = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { password: true },
+  });
+  return !!row?.password;
+}
+
+/**
+ * Session ouverte par le ticket d'une plateforme : elle peut être détenue par
+ * la plateforme elle-même (elle reçoit l'URL du ticket). Les clés manuelles se
+ * gèrent seulement après une connexion directe par mot de passe.
+ */
+function isPartnerSession(user: { authMethod?: string }): boolean {
+  return user.authMethod === "partner";
+}
+
+function passwordLoginRequiredResponse() {
+  return NextResponse.json(
+    { error: "Connectez-vous avec votre mot de passe pour gérer vos clés API.", code: "password_login_required" },
+    { status: 403 }
+  );
+}
+
+function passwordRequiredResponse() {
+  return NextResponse.json(
+    { error: "Définissez un mot de passe pour gérer vos clés API.", code: "password_required" },
+    { status: 403 }
+  );
+}
+
+/** Compte créé par une plateforme partenaire : pas de clés API (lib/vendor-integration.ts). */
+function partnerAccountResponse() {
+  return NextResponse.json(
+    { error: "Ce compte est relié à une plateforme partenaire : il n’utilise pas de clés API.", code: "partner_account" },
+    { status: 403 }
+  );
+}
+
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
   const user = session.user;
+  if (await isPartnerAccount(user.id)) return partnerAccountResponse();
 
   const vendor = await prisma.vendor.findUnique({ where: { userId: user.id } });
   if (!vendor) return NextResponse.json({ error: "Vendeur introuvable" }, { status: 404 });
 
+  // Clés manuelles seulement : celles d'une plateforme partenaire se gèrent dans « Applications ».
   const rows = await prisma.apiKey.findMany({
-    where:   { vendorId: vendor.id, isActive: true },
+    where:   { vendorId: vendor.id, isActive: true, partnerAppId: null },
     orderBy: { createdAt: "desc" },
     select: {
       id: true, name: true, keyPrefix: true,
@@ -33,7 +79,10 @@ export async function GET(req: NextRequest) {
     key: k.keyPrefix ? `${k.keyPrefix}…` : "••••••••",
   }));
 
-  return NextResponse.json({ keys });
+  const hasPassword = await userHasPassword(user.id);
+  const canManageKeys = hasPassword && !isPartnerSession(user);
+
+  return NextResponse.json({ keys, canManageKeys, hasPassword });
 }
 
 export async function POST(req: NextRequest) {
@@ -41,6 +90,8 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
   const user = session.user;
+  if (await isPartnerAccount(user.id)) return partnerAccountResponse();
+  if (isPartnerSession(user)) return passwordLoginRequiredResponse();
 
   const vendor = await prisma.vendor.findUnique({ where: { userId: user.id } });
   if (!vendor) return NextResponse.json({ error: "Vendeur introuvable" }, { status: 404 });
@@ -49,6 +100,8 @@ export async function POST(req: NextRequest) {
   if (vendor.status !== "APPROVED" && user?.role !== "ADMIN") {
     return NextResponse.json({ error: "Compte non approuvé" }, { status: 403 });
   }
+
+  if (!(await userHasPassword(user.id))) return passwordRequiredResponse();
 
   const parsed = CreateApiKeySchema.safeParse(await req.json());
   if (!parsed.success) {
@@ -59,7 +112,7 @@ export async function POST(req: NextRequest) {
   const { name } = parsed.data;
 
   const count = await prisma.apiKey.count({
-    where: { vendorId: vendor.id, isActive: true },
+    where: { vendorId: vendor.id, isActive: true, partnerAppId: null },
   });
 
   if (count >= 5) {
@@ -70,7 +123,7 @@ export async function POST(req: NextRequest) {
   }
 
   const duplicate = await prisma.apiKey.findFirst({
-    where: { vendorId: vendor.id, isActive: true, name: { equals: name.trim(), mode: "insensitive" } },
+    where: { vendorId: vendor.id, isActive: true, partnerAppId: null, name: { equals: name.trim(), mode: "insensitive" } },
   });
   if (duplicate) {
     return NextResponse.json(
