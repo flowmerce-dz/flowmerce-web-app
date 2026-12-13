@@ -162,6 +162,39 @@ $cleC = ($sortie | Select-String 'CLE_C=(flk_[A-Za-z0-9_-]{43})').Matches[0].Gro
 
 Les étiquettes `CLE_A`, `CLE_B` et `CLE_C` sont en ASCII : la capture marche même si PowerShell 5.1 affiche mal les accents de la sortie. Les variables `$cle…` ne vivent que dans la session PowerShell en cours, et relancer le seed désactive ces clés (réponse 401).
 
+### Plateforme partenaire YouCan (étape 1)
+
+L'app YouCan se lie à un compte Flowmerce par le **contrat partenaire** de Flowmerce, comme l'app Shopify. L'app est une plateforme partenaire : elle s'identifie par un `client_id` et un `client_secret` (authentification Basic). Elle prépare une demande de connexion (`POST /api/partners/connect-requests`, avec PKCE S256), puis envoie le vendeur sur la page d'autorisation Flowmerce (`/connect/authorize`). Quand le vendeur autorise la liaison, Flowmerce le renvoie vers l'app avec un code à usage unique. L'app échange ce code (`POST /api/partners/token`) contre une clé API propre à cette liaison.
+
+En local, le seed crée cette plateforme. Depuis la racine du dépôt :
+
+```
+node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs scripts/youcan-local/seed.ts --vendeurs-test --plateforme-youcan --env-app ..\youCan\flowmerce-youcan-app\.env
+```
+
+`--plateforme-youcan` exige `--env-app`, le chemin du `.env` de l'app YouCan (relatif à la racine du dépôt). `--vendeurs-test` est facultatif, mais il crée les vendeurs B et C du parcours ci-dessous. Dans la même transaction que les vendeurs, le seed crée ou remet à jour cette plateforme :
+
+| Élément | Valeur |
+|---|---|
+| Plateforme | « YouCan (local) », statut APPROVED, identifiant fixe |
+| E-mail de contact | `partenaire.youcan@flowmerce.test` |
+| `redirect_uri` enregistrée | `http://localhost:3000/flowmerce/callback` |
+| `client_id` | `fmc_…`, créé une fois puis conservé |
+| `client_secret` | `fms_…`, nouveau à chaque exécution. Seule son empreinte est enregistrée, il n'est jamais affiché |
+
+Après la transaction, le seed écrit dans le `.env` de l'app `FLOWMERCE_BASE_URL=http://localhost:3001`, `FLOWMERCE_CLIENT_ID`, `FLOWMERCE_CLIENT_SECRET` et `FLOWMERCE_REDIRECT_URI=http://localhost:3000/flowmerce/callback`. Il retire `FLOWMERCE_API_URL`, l'ancien nom de `FLOWMERCE_BASE_URL`. Toutes les autres lignes restent intactes, en particulier `FLOWMERCE_ENCRYPTION_KEY`, et les fins de ligne sont conservées. Avant toute écriture, le seed vérifie que le fichier existe, qu'il s'appelle `.env`, qu'il est hors de ce dépôt et que git l'ignore dans le dépôt de l'app. Sinon, il refuse et n'écrit rien, ni en base ni dans le fichier. Il affiche le `client_id` et « secret écrit dans <chemin> ».
+
+**Après la commande, relancez `youcan app dev`** : l'app ne relit son `.env` qu'au démarrage. **Relancer la commande change le secret** : l'ancien cesse aussitôt de fonctionner (réponse 401 `invalid_client`), relancez donc `youcan app dev` à chaque fois.
+
+Parcours de connexion :
+
+1. Démarrez Flowmerce local (`next dev` par le lanceur, port 3001), puis l'app (`youcan app dev`, port 3000).
+2. Dans l'app, cliquez sur le bouton de connexion à Flowmerce. L'app prépare la demande et ouvre la page d'autorisation Flowmerce, `http://localhost:3001/connect/authorize?request=fmr_…`.
+3. Sur cette page, connectez-vous avec le vendeur A, B ou C (e-mails dans le tableau « Vendeurs de test ») et le mot de passe `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local`. A et B sont APPROVED, C est PENDING. Après la connexion, vous revenez sur la page d'autorisation.
+   - La page propose « Se connecter » quand l'adresse e-mail transmise par l'app est celle d'un compte Flowmerce existant.
+   - Si cette adresse est inconnue de Flowmerce, la page propose plutôt de créer un compte avec un code reçu par e-mail. En local, aucun e-mail ne part. Connectez-vous donc d'abord sur http://localhost:3001/auth/login avec A, B ou C, puis relancez la connexion depuis l'app : la page propose alors d'autoriser la liaison pour le compte connecté.
+4. Cliquez sur « Autoriser ». Flowmerce renvoie le vendeur vers `http://localhost:3000/flowmerce/callback`, avec le code et le `state` de la demande. L'app échange ensuite ce code contre la clé API de la liaison.
+
 ---
 
 ## 5. Arrêt et remise à zéro
