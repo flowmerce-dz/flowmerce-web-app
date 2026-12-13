@@ -53,7 +53,7 @@ export function zimouErrorMessage(err: unknown, phase: 'read' | 'create'): strin
     case 'unreachable':  return `${CARRIER} est injoignable. Réessayez.`
     case 'timeout':
       return phase === 'create'
-        ? `${CARRIER} n’a pas répondu à temps. Le colis a peut-être été créé : une nouvelle tentative le retrouvera au lieu d’en créer un second.`
+        ? `${CARRIER} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${CARRIER} n’a pas répondu à temps. Réessayez.`
     case 'unexpected':
       if (err.detail) return `${CARRIER} a refusé la demande : ${err.detail}`
@@ -212,9 +212,22 @@ export async function createZimouOperation(auth: ZimouAuth, request: ZimouPackag
   const created  = existing
     ? { id: existing.id, trackingCode: existing.tracking_code }
     : await createPackage(auth, request)
+  return zimouOperation(created.id, created.trackingCode)
+}
+
+function zimouOperation(id: string, trackingCode: string | null): CreatedOperation {
   return {
-    parcels:       [{ role: 'NEW', externalParcelId: created.id, trackingNumber: created.trackingCode }],
+    parcels:       [{ role: 'NEW', externalParcelId: id, trackingNumber: trackingCode }],
     deliveryPrice: null,
     returnPrice:   null,
   }
+}
+
+/**
+ * Opération déjà créée sous ce n° de commande (`…-ECH` / `…-REN`) : son colis.
+ * `null` : aucun. Plusieurs : `OperationInputError`. Lève un `ZimouError`.
+ */
+export async function findExistingZimouOperation(auth: ZimouAuth, orderId: string): Promise<CreatedOperation | null> {
+  const existing = await existingPackage(auth, orderId)
+  return existing ? zimouOperation(existing.id, existing.tracking_code) : null
 }

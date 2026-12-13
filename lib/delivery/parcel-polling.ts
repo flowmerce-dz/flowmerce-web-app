@@ -246,9 +246,19 @@ async function attachReturnParcel(
           type: true, provider: true, requestStatus: true, logisticStatus: true,
           manualStep: true, manualConfirmedAt: true,
           parcels: { select: { role: true, rawStateName: true, isReturn: true } },
+          claim:   { select: { vendorId: true } },
         },
       })
       if (!op || op.requestStatus !== 'CREATED' || op.parcels.some((p) => p.role === 'RETURN')) return null
+
+      // Colis déjà suivi par une autre opération de ce marchand chez ce
+      // transporteur : jamais rattaché deux fois. (L'identifiant n'est unique
+      // que par opération en base, pas entre marchands ni transporteurs.)
+      const taken = await tx.deliveryParcel.findFirst({
+        where:  { externalParcelId: parcel.externalParcelId, operation: { provider: op.provider, claim: { vendorId: op.claim.vendorId } } },
+        select: { id: true },
+      })
+      if (taken) return null
 
       const created = await tx.deliveryParcel.create({
         data:   { operationId: target.operationId, role: 'RETURN', externalParcelId: parcel.externalParcelId, trackingNumber: parcel.trackingNumber },

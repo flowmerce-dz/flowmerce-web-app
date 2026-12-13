@@ -315,7 +315,7 @@ describe('création chez Yalidine', () => {
 
   it('messages d’erreur', () => {
     expect(yalidineErrorMessage(new YalidineError('unauthorized', 401), 'read')).toContain('Reconnectez Yalidine')
-    expect(yalidineErrorMessage(new YalidineError('timeout'), 'create')).toContain('une nouvelle tentative le retrouvera')
+    expect(yalidineErrorMessage(new YalidineError('timeout'), 'create')).toContain('Statut incertain, vérification en cours.')
     expect(yalidineErrorMessage(new OperationInputError('x'), 'read')).toBe('x')
     expect(yalidineErrorMessage(new Error('boom'), 'read')).toBe('Une erreur est survenue. Réessayez.')
   })
@@ -368,7 +368,7 @@ describe('de bout en bout', () => {
     h.db.t.claims.push({
       id: CLAIM, vendorId: VENDOR, status: 'APPROVED', aiDecision, customerName: 'Ahmed Ben Ali', customerPhone: '0555123456',
       mlInput: { Return_Reason: 'Produit défectueux' }, description: '', prediction: { productPrice: 8900 },
-      shipment: { provider: 'YALIDINE', externalParcelId: 'yal-AAA111', matchedProductSku: null },
+      shipment: { provider: 'YALIDINE', externalParcelId: 'yal-AAA111', matchedProductSku: null, verificationStatus: 'VERIFIED' },
     })
   }
 
@@ -382,7 +382,7 @@ describe('de bout en bout', () => {
 
   describe('actions proposées', () => {
     const claim = (aiDecision: string, provider = 'YALIDINE', deliveryOperations: Parameters<typeof availableActions>[0]['deliveryOperations'] = []) =>
-      ({ status: 'APPROVED', aiDecision, shipment: { provider, externalParcelId: 'p-1' }, deliveryOperations })
+      ({ status: 'APPROVED', aiDecision, shipment: { provider, externalParcelId: 'p-1', verificationStatus: 'VERIFIED' }, deliveryOperations })
 
     it('Yalidine : échange automatique, remboursement et réparation étape 1 manuels', () => {
       expect(availableActions(claim('Exchange'), true)).toEqual(['EXCHANGE'])

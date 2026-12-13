@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { randomBytes } from 'node:crypto'
 
-const { mockPrisma, mockEnv, mockVerify, mockLog } = vi.hoisted(() => ({
+const { mockPrisma, mockEnv, mockVerify, mockLog, mockRateLimit } = vi.hoisted(() => ({
   mockEnv: {} as Record<string, unknown>,
+  mockRateLimit: vi.fn(),
   mockVerify: vi.fn(),
   mockLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   mockPrisma: {
@@ -17,6 +18,7 @@ const { mockPrisma, mockEnv, mockVerify, mockLog } = vi.hoisted(() => ({
 vi.mock('@/lib/env', () => ({ env: mockEnv }))
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: mockRateLimit }))
 vi.mock('@/lib/delivery/zr-express/client', () => ({
   verifyCredentials:      mockVerify,
   createWebhookEndpoint:  vi.fn(),
@@ -45,6 +47,7 @@ describe('lib/delivery/integrations', () => {
     mockPrisma.deliveryIntegration.findUnique.mockResolvedValue(null)
     mockPrisma.deliveryIntegration.updateMany.mockResolvedValue({ count: 0 })
     mockEnv.INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString('base64')
+    mockRateLimit.mockResolvedValue(true)
   })
 
   describe('connexion', () => {
@@ -80,6 +83,27 @@ describe('lib/delivery/integrations', () => {
       expect(res).toEqual({ ok: false, message: 'Renseignez la Secret Key.' })
       expect(mockVerify).not.toHaveBeenCalled()
       expect(mockPrisma.deliveryIntegration.upsert).not.toHaveBeenCalled()
+    })
+
+    it('limite de débit : clé delivery-connect par marchand, 5 essais / 15 min, vérifiée AVANT le transporteur', async () => {
+      mockVerify.mockResolvedValue({ ok: true, accountName: 'Ma Boutique' })
+      await connectDeliveryIntegration('vendorA', 'ZR_EXPRESS', input)
+      expect(mockRateLimit).toHaveBeenCalledWith('delivery-connect:vendorA', 5, 15 * 60_000)
+      expect(mockRateLimit.mock.invocationCallOrder[0]).toBeLessThan(mockVerify.mock.invocationCallOrder[0])
+    })
+
+    it('limite atteinte → message clair, ni appel au transporteur ni écriture', async () => {
+      mockRateLimit.mockResolvedValue(false)
+      const res = await connectDeliveryIntegration('vendorA', 'ZR_EXPRESS', input)
+      expect(res).toEqual({ ok: false, message: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.' })
+      expect(mockVerify).not.toHaveBeenCalled()
+      expect(mockPrisma.deliveryIntegration.upsert).not.toHaveBeenCalled()
+      expect(mockLog.warn).toHaveBeenCalledWith('delivery.connect_rate_limited', { provider: 'ZR_EXPRESS', vendorId: 'vendorA' })
+    })
+
+    it('formulaire invalide : ne consomme pas d’essai', async () => {
+      await connectDeliveryIntegration('vendorA', 'ZR_EXPRESS', { secretKey: '  ', tenantId: TENANT })
+      expect(mockRateLimit).not.toHaveBeenCalled()
     })
 
     it('clé de chiffrement absente → erreur explicite journalisée, ni appel ZR ni écriture', async () => {
@@ -140,6 +164,7 @@ describe('connexion Ecotrack (faux serveur, aucun appel réel)', () => {
     vi.clearAllMocks()
     mockPrisma.deliveryIntegration.findUnique.mockResolvedValue(null)
     mockEnv.INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString('base64')
+    mockRateLimit.mockResolvedValue(true)
     const { resetEcotrackLimiter } = await import('@/lib/delivery/ecotrack/rate-limit')
     resetEcotrackLimiter()
   })

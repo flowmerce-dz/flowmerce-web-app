@@ -39,6 +39,7 @@ import {
   buildEcotrackOperation,
   createEcotrackOperation,
   ecotrackErrorMessage,
+  findExistingEcotrackOperation,
   previewEcotrackOperation,
   type EcotrackOperationRequest,
 } from './operations'
@@ -167,6 +168,9 @@ export function createEcotrackAdapter(
     previewOperation: (credentials, type, target) => previewEcotrackOperation(auth(credentials), type, target),
     buildOperation:   (credentials, type, input) => buildEcotrackOperation(auth(credentials), type, input, credentials.selfValidate),
     createOperation:  (credentials, _type, request) => createEcotrackOperation(auth(credentials), request),
+    operationReference: (request) => request.order.reference,
+    findExistingOperation: (credentials, type, { reference, since, signal }) =>
+      findExistingEcotrackOperation(auth(credentials), type, reference, { since, signal }),
 
     parcelPhase: ecotrackStatusPhase,
     parcelStateLabel: (raw) =>

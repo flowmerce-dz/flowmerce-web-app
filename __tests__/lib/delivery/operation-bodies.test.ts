@@ -73,14 +73,15 @@ describe('échange', () => {
     const product = resolveOperationProduct({
       original: findClaimedProduct(p, 'NK-AM-42'), quantity: 1, flowmercePrice: 8900,
     })
-    const body = buildExchangeBody(p, { product, amount: 400, description: operationDescription('clm_abcdefghij0123456789'), weightKg: 1.5 })
+    const body = buildExchangeBody(p, { product, amount: 400, description: operationDescription('clm_abcdefghij0123456789'), weightKg: 1.5, externalId: 'FLW-clm_1-ECH' })
     expect(body).toEqual({
       customer:         { phone: { number1: '+213555123456', number3: '+213661000000' }, name: 'Client Réel' },
       deliveryAddress:  { cityTerritoryId: 'city-16', districtTerritoryId: 'district-1601', street: '12 rue des Oliviers' },
       hubId:            'hub-alger',
       deliveryType:     'home',
       description:      'Flowmerce – réclamation 0123456789',
-      externalId:       'ALM-2026-000250',
+      // Référence déterministe (réclamation + type), cherchée avant toute relance.
+      externalId:       'FLW-clm_1-ECH',
       originalParcelId: 'a1b2c3d4-0000-4000-8000-000000000001',
       amount:           400,
       weight:           { weight: 1.5 },
@@ -110,7 +111,7 @@ describe('échange', () => {
     const p = await loaded()
     const product = resolveOperationProduct({ original: p.orderedProducts[0], quantity: 1, flowmercePrice: null })
     const noCity = { ...p, deliveryAddress: { ...p.deliveryAddress!, cityTerritoryId: null } }
-    expect(() => buildExchangeBody(noCity, { product, amount: 0, description: 'd', weightKg: 1 })).toThrow(OperationBodyError)
+    expect(() => buildExchangeBody(noCity, { product, amount: 0, description: 'd', weightKg: 1, externalId: 'FLW-x-ECH' })).toThrow(OperationBodyError)
     const noDims = { ...p.orderedProducts[0], dimensions: null }
     expect(() => resolveOperationProduct({ original: noDims, quantity: 1, flowmercePrice: null })).toThrow(/Dimensions/)
   })
@@ -119,7 +120,7 @@ describe('échange', () => {
 describe('remboursement et récupération (POST /parcels/refund)', () => {
   it('isReturned, montant rendu, originalParcelId ; ni produits ni poids', async () => {
     const p = await loaded()
-    const body = buildRefundBody(p, { amount: 8900, description: 'Flowmerce – réclamation X' })
+    const body = buildRefundBody(p, { amount: 8900, description: 'Flowmerce – réclamation X', externalId: 'FLW-clm_1-RMB' })
     expect(body).toEqual({
       customer:         { phone: { number1: '+213555123456', number3: '+213661000000' }, name: 'Client Réel' },
       deliveryAddress:  { cityTerritoryId: 'city-16', districtTerritoryId: 'district-1601', street: '12 rue des Oliviers' },
@@ -127,18 +128,18 @@ describe('remboursement et récupération (POST /parcels/refund)', () => {
       deliveryType:     'home',
       description:      'Flowmerce – réclamation X',
       amount:           8900,
-      externalId:       'ALM-2026-000250',
+      externalId:       'FLW-clm_1-RMB',
       isReturned:       true,
       originalParcelId: 'a1b2c3d4-0000-4000-8000-000000000001',
     })
   })
   it('récupération seule (réparation) : montant 0 conservé', async () => {
     const p = await loaded()
-    expect(buildRefundBody(p, { amount: 0, description: 'd' })).toMatchObject({ amount: 0, isReturned: true })
+    expect(buildRefundBody(p, { amount: 0, description: 'd', externalId: 'FLW-x-PCK' })).toMatchObject({ amount: 0, isReturned: true })
   })
   it('montant négatif refusé', async () => {
     const p = await loaded()
-    expect(() => buildRefundBody(p, { amount: -1, description: 'd' })).toThrow('Montant invalide.')
+    expect(() => buildRefundBody(p, { amount: -1, description: 'd', externalId: 'FLW-x-RMB' })).toThrow('Montant invalide.')
   })
 })
 
@@ -146,7 +147,7 @@ describe('renvoi après réparation (POST /parcels)', () => {
   it('reprend le colis d’origine, sans originalParcelId, stateId ni hubStockId', async () => {
     const p = await loaded()
     const product = resolveOperationProduct({ original: findClaimedProduct(p, 'SOCK-1'), quantity: 1, flowmercePrice: null })
-    const body = buildResendBody(p, { product, amount: 0, description: 'Flowmerce – réclamation X', weightKg: 1.5 })
+    const body = buildResendBody(p, { product, amount: 0, description: 'Flowmerce – réclamation X', weightKg: 1.5, externalId: 'FLW-clm_1-REN' })
     expect(body).toEqual({
       customer:        { phone: { number1: '+213555123456', number3: '+213661000000' }, name: 'Client Réel' },
       deliveryAddress: { cityTerritoryId: 'city-16', districtTerritoryId: 'district-1601', street: '12 rue des Oliviers' },
@@ -159,7 +160,7 @@ describe('renvoi après réparation (POST /parcels)', () => {
       description:  'Flowmerce – réclamation X',
       amount:       0,
       weight:       { weight: 1.5 },
-      externalId:   'ALM-2026-000250',
+      externalId:   'FLW-clm_1-REN',
     })
     expect(body).not.toHaveProperty('originalParcelId')
     expect(body).not.toHaveProperty('stateId')

@@ -39,8 +39,9 @@ const DEFAULT_RETRY_AFTER_MS = 1_000
 const MAX_PAGES = 5
 
 export class ZimouError extends DeliveryProviderError {
-  constructor(code: DeliveryErrorCode, status?: number, detail?: string) {
-    super(code, `Zimou Express : ${code}${status ? ` (HTTP ${status})` : ''}`, status, detail)
+  /** `refused` : `error` non nul dans une réponse lisible, rien n'a été créé. */
+  constructor(code: DeliveryErrorCode, status?: number, detail?: string, refused = false) {
+    super(code, `Zimou Express : ${code}${status ? ` (HTTP ${status})` : ''}`, status, detail, refused)
     this.name = 'ZimouError'
   }
 }
@@ -492,7 +493,7 @@ export async function createPackage(auth: ZimouAuth, input: ZimouPackageInput): 
   const parsed = CreatedSchema.safeParse(res)
   const errorFlag = parsed.success ? parsed.data.error : undefined
   if (errorFlag !== undefined && errorFlag !== null && errorFlag !== 0 && errorFlag !== '0' && errorFlag !== false) {
-    throw new ZimouError('unexpected', 200, zimouRefusalDetail(res, auth.apiToken))
+    throw new ZimouError('unexpected', 200, zimouRefusalDetail(res, auth.apiToken), true)
   }
   if (!parsed.success) throw new ZimouError('unexpected', 200)
   return { id: parsed.data.data.id, trackingCode: parsed.data.data.tracking_code }

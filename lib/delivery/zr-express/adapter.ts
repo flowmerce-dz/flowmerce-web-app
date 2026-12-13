@@ -19,6 +19,7 @@ import { zrWebhookUrl } from './config'
 import {
   buildZrOperation,
   createZrOperation,
+  findExistingZrOperation,
   previewZrOperation,
   zrErrorMessage,
   type ZrOperationRequest,
@@ -79,6 +80,9 @@ export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials, ZrO
   previewOperation: (credentials, type, target) => previewZrOperation(auth(credentials), type, target),
   buildOperation:   (credentials, type, input) => buildZrOperation(auth(credentials), type, input),
   createOperation:  (credentials, _type, request) => createZrOperation(auth(credentials), request),
+  operationReference: (request) => request.externalId,
+  findExistingOperation: (credentials, type, { reference, signal }) =>
+    findExistingZrOperation(auth(credentials), type, reference, { signal }),
   searchCatalog:    (credentials, keyword) => searchProducts(auth(credentials), keyword),
 
   parcelPhase:       zrStatePhase,

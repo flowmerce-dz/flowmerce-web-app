@@ -185,6 +185,28 @@ describe('webhook ZR', () => {
     expect(h.db.t.webhookEvents).toHaveLength(0)
   })
 
+  it('C9 : même identifiant chez un autre marchand ET chez un autre transporteur → seul le colis ZR de CE marchand est touché', async () => {
+    seedOperation()
+    // Identifiant identique, opération d'un autre marchand (insertion possible :
+    // l'unicité n'est plus globale mais par opération).
+    h.db.t.claims.push({ id: 'clmB', vendorId: 'vendorB' })
+    h.db.t.operations.push({ id: 'opB', claimId: 'clmB', provider: 'ZR_EXPRESS', type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'CREATED', updatedAt: NOW })
+    await h.db.prisma.deliveryParcel.create({ data: { operationId: 'opB', role: 'NEW', externalParcelId: 'zr-new-1', trackingNumber: 'X' } })
+    // Et chez un autre transporteur, même marchand.
+    h.db.t.claims.push({ id: 'clmY', vendorId: VENDOR })
+    h.db.t.operations.push({ id: 'opY', claimId: 'clmY', provider: 'YALIDINE', type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'CREATED', updatedAt: NOW })
+    await h.db.prisma.deliveryParcel.create({ data: { operationId: 'opY', role: 'NEW', externalParcelId: 'zr-new-1', trackingNumber: 'Y' } })
+
+    expect((await deliver(event({ state: 'en_livraison' }))).outcome).toBe('processed')
+    const byOp = (id: string) => h.db.t.parcels.find((p) => p.operationId === id && p.externalParcelId === 'zr-new-1')!
+    expect(byOp('op1').rawStateName).toBe('en_livraison')
+    expect(byOp('opB').rawStateName).toBeNull()
+    expect(byOp('opY').rawStateName).toBeNull()
+    // Unicité par (opération, identifiant) : un doublon dans la MÊME opération reste refusé.
+    await expect(h.db.prisma.deliveryParcel.create({ data: { operationId: 'op1', role: 'NEW', externalParcelId: 'zr-new-1' } }))
+      .rejects.toMatchObject({ code: 'P2002' })
+  })
+
   it('colis connu → état brut, isReturn, lastEventAt mis à jour, historique, statut recalculé', async () => {
     seedOperation()
     const res = await deliver(event({ state: 'en_livraison' }))

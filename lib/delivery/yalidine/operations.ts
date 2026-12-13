@@ -73,7 +73,7 @@ export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create', car
     case 'unreachable':  return `${carrier} est injoignable. Réessayez.`
     case 'timeout':
       return phase === 'create'
-        ? `${carrier} n’a pas répondu à temps. Le colis a peut-être été créé : une nouvelle tentative le retrouvera au lieu d’en créer un second.`
+        ? `${carrier} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${carrier} n’a pas répondu à temps. Réessayez.`
     case 'unexpected':
       if (err.detail) return `${carrier} a refusé la demande : ${err.detail}`
@@ -300,10 +300,28 @@ async function existingParcel(auth: YalidineAuth, orderId: string): Promise<stri
  */
 export async function createYalidineOperation(auth: YalidineAuth, request: YalidineParcelInput): Promise<CreatedOperation> {
   const tracking = (await existingParcel(auth, request.order_id)) ?? (await createParcel(auth, request)).tracking
+  return withReturnParcel(auth, tracking, request.order_id, request.has_exchange)
+}
+
+async function withReturnParcel(auth: YalidineAuth, tracking: string, orderId: string, exchange: boolean): Promise<CreatedOperation> {
   const parcels: CreatedParcel[] = [{ role: 'NEW', externalParcelId: tracking, trackingNumber: tracking }]
-  if (request.has_exchange) {
-    const annex = await findReturnParcel(auth, request.order_id, tracking)
+  if (exchange) {
+    const annex = await findReturnParcel(auth, orderId, tracking)
     if (annex) parcels.push(annex)
   }
   return { parcels, deliveryPrice: null, returnPrice: null }
+}
+
+/**
+ * Opération déjà créée sous cet order_id (`…-ECH` / `…-REN`) : son colis
+ * principal, et pour un échange son colis annexe s'il est retrouvé. `null` :
+ * aucun. Plusieurs colis : `OperationInputError`. Lève un `YalidineError`.
+ */
+export async function findExistingYalidineOperation(
+  auth:    YalidineAuth,
+  type:    DeliveryOperationType,
+  orderId: string,
+): Promise<CreatedOperation | null> {
+  const tracking = await existingParcel(auth, orderId)
+  return tracking ? withReturnParcel(auth, tracking, orderId, type === 'EXCHANGE') : null
 }

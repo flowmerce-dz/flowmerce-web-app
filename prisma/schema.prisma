@@ -681,8 +681,16 @@ enum DeliveryOperationRequestStatus {
   PENDING
   /// Créée chez le transporteur.
   CREATED
-  /// Refusée ou injoignable : une nouvelle tentative est permise.
+  /// Refusée de façon certaine (4xx de validation, refus explicite), ou
+  /// introuvable chez le transporteur après vérification : une nouvelle
+  /// tentative est permise.
   FAILED
+  /// Issue inconnue (délai dépassé, réseau, 5xx, réponse illisible, écriture
+  /// en base échouée après création) : l'opération existe peut-être chez le
+  /// transporteur. Aucune relance libre : elle est recherchée chez lui par sa
+  /// référence (`externalReference`), rattachée si elle existe, sinon passée
+  /// en FAILED (lib/delivery/operations.ts, `reconcileOperation`).
+  UNKNOWN
 }
 
 enum DeliveryFeePayer {
@@ -714,6 +722,10 @@ model DeliveryOperation {
   returnPrice         Float?
   /// Message affiché au marchand en cas d'échec. Jamais de donnée client.
   errorMessage        String?
+  /// Référence déterministe envoyée au transporteur (n° de commande suffixé,
+  /// `externalId` ZR…) : clé de la recherche d'une opération déjà créée avant
+  /// toute nouvelle tentative. Nulle pour une étape manuelle.
+  externalReference   String?
   createdById         String?
   /// Étape à confirmer par le marchand ; null : aucune (tout est suivi par le
   /// transporteur, cas de ZR Express). À faire tant que `manualConfirmedAt` est nul.
@@ -723,6 +735,12 @@ model DeliveryOperation {
   /// Utilisateur qui a confirmé (même convention que `createdById` : sans clé étrangère).
   manualConfirmedById String?
   completedAt         DateTime?
+  /// Notifications déjà parties (lib/services/logistics-notification.ts) :
+  /// chacune est réservée par une mise à jour conditionnelle, donc envoyée une
+  /// seule fois par opération, même si la transition est vue deux fois.
+  createdNotifiedAt   DateTime?
+  completedNotifiedAt DateTime?
+  failedNotifiedAt    DateTime?
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -738,8 +756,10 @@ model DeliveryParcel {
   id               String             @id @default(cuid())
   operationId      String
   role             DeliveryParcelRole
-  /// Identifiant du colis chez le transporteur : clé de rapprochement des webhooks.
-  externalParcelId String             @unique
+  /// Identifiant du colis chez le transporteur : clé de rapprochement des
+  /// webhooks. Unique par opération seulement : deux sociétés d'une même
+  /// plateforme (Ecotrack) peuvent attribuer le même n° de suivi.
+  externalParcelId String
   trackingNumber   String?
   /// Nom brut du dernier état reçu (ex. « en_livraison »), même inconnu.
   rawStateName     String?
@@ -752,7 +772,8 @@ model DeliveryParcel {
   operation DeliveryOperation     @relation(fields: [operationId], references: [id], onDelete: Cascade)
   events    DeliveryParcelEvent[]
 
-  @@index([operationId])
+  @@unique([operationId, externalParcelId])
+  @@index([externalParcelId])
 }
 
 /// Historique des états reçus pour un colis (affiché au marchand).

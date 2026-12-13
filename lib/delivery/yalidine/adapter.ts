@@ -31,6 +31,7 @@ import {
 import {
   buildYalidineOperation,
   createYalidineOperation,
+  findExistingYalidineOperation,
   findYalidineExchangeReturnParcel,
   previewYalidineOperation,
   yalidineErrorMessage,
@@ -121,6 +122,9 @@ export function createYalidineFamilyAdapter<P extends DeliveryProvider>(
     previewOperation: (credentials, type, target) => previewYalidineOperation(auth(credentials), type, target),
     buildOperation:   (credentials, type, input) => buildYalidineOperation(auth(credentials), type, input),
     createOperation:  (credentials, _type, request) => createYalidineOperation(auth(credentials), request),
+    operationReference:    (request) => request.order_id,
+    findExistingOperation: (credentials, type, { reference }) =>
+      findExistingYalidineOperation(auth(credentials), type, reference),
 
     parcelPhase:       yalidineStatusPhase,
     fetchParcelStatus: (credentials, tracking) => fetchYalidineParcelStatus(auth(credentials), tracking),

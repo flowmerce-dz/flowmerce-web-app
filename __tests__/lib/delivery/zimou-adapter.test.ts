@@ -627,7 +627,7 @@ describe('renvoi après réparation : nouveau POST /v3/packages, price 0, même 
     expect(msg(new ZimouError('unauthorized', 401))).toBe('Token Zimou Express refusé. Reconnectez Zimou Express dans Intégration livraison.')
     expect(msg(new ZimouError('rate_limited', 429))).toBe('Quota de requêtes Zimou Express atteint. Réessayez dans une minute.')
     expect(msg(new ZimouError('unreachable'))).toBe('Zimou Express est injoignable. Réessayez.')
-    expect(msg(new ZimouError('timeout'), 'create')).toContain('une nouvelle tentative le retrouvera')
+    expect(msg(new ZimouError('timeout'), 'create')).toContain('Statut incertain, vérification en cours.')
     expect(zimouAdapter.messages.credentialsUnreadable).toBe('Le token Zimou Express enregistré ne peut plus être lu. Reconnectez Zimou Express.')
   })
 
@@ -640,7 +640,7 @@ describe('renvoi après réparation : nouveau POST /v3/packages, price 0, même 
 })
 
 describe('échange : désactivé par défaut (ZIMOU_EXCHANGE_ENABLED)', () => {
-  const exchangeClaim = { status: 'APPROVED', aiDecision: 'Exchange', shipment: { provider: 'ZIMOU', externalParcelId: '1' }, deliveryOperations: [] }
+  const exchangeClaim = { status: 'APPROVED', aiDecision: 'Exchange', shipment: { provider: 'ZIMOU', externalParcelId: '1', verificationStatus: 'VERIFIED' }, deliveryOperations: [] }
 
   it('désactivé (réglage absent ou autre valeur) : jamais proposé, jamais construit', async () => {
     for (const v of [undefined, '', 'false', '0', 'yes']) {
@@ -696,7 +696,7 @@ describe('de bout en bout', () => {
     h.db.t.claims.push({
       id: CLAIM, vendorId: VENDOR, status: 'APPROVED', aiDecision, customerName: 'Ahmed Benali', customerPhone: '0555123456',
       mlInput: { Return_Reason: 'Produit défectueux' }, description: '', prediction: { productPrice: 8900 },
-      shipment: { provider: 'ZIMOU', externalParcelId: String(original.id), matchedProductSku: null },
+      shipment: { provider: 'ZIMOU', externalParcelId: String(original.id), matchedProductSku: null, verificationStatus: 'VERIFIED' },
     })
   }
 
@@ -727,7 +727,7 @@ describe('de bout en bout', () => {
 
   it('remboursement : étape manuelle « Remboursement effectué », aucun appel', async () => {
     seed('Refund')
-    expect(availableActions({ status: 'APPROVED', aiDecision: 'Refund', shipment: { provider: 'ZIMOU', externalParcelId: '1' }, deliveryOperations: [] }, true))
+    expect(availableActions({ status: 'APPROVED', aiDecision: 'Refund', shipment: { provider: 'ZIMOU', externalParcelId: '1', verificationStatus: 'VERIFIED' }, deliveryOperations: [] }, true))
       .toEqual(['REFUND'])
     expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'REFUND', amount: 8900, feePayer: 'VENDOR' }))
       .toEqual({ ok: true, operationId: expect.any(String), manual: true })

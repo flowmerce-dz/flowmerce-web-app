@@ -135,12 +135,17 @@ export async function handleZrWebhook(input: {
     return { status: 200, outcome: 'ignored' }
   }
 
-  // 4. Colis connu de Flowmerce, et de CE marchand.
-  const parcel = await prisma.deliveryParcel.findUnique({
-    where:  { externalParcelId: event.data.id },
-    select: { id: true, operationId: true, operation: { select: { claim: { select: { vendorId: true } } } } },
+  // 4. Colis connu de Flowmerce, d'une opération ZR de CE marchand. L'identifiant
+  // ZR n'est unique que par opération : la recherche est bornée au marchand.
+  const parcel = await prisma.deliveryParcel.findFirst({
+    where: {
+      externalParcelId: event.data.id,
+      operation:        { provider: 'ZR_EXPRESS', claim: { vendorId: integration.vendorId } },
+    },
+    orderBy: { createdAt: 'desc' },
+    select:  { id: true, operationId: true },
   })
-  if (!parcel || parcel.operation.claim.vendorId !== integration.vendorId) {
+  if (!parcel) {
     return { status: 200, outcome: 'unknown_parcel' }
   }
 

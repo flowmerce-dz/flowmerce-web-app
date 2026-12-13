@@ -9,9 +9,16 @@
 // avant tout appel.
 //
 // Repris du colis d'origine : customer, deliveryAddress, hubId, deliveryType,
-// externalId, et originalParcelId (sauf POST /parcels). `stateId` et
-// `hubStockId` ne sont jamais envoyés.
+// et originalParcelId (sauf POST /parcels). `stateId` et `hubStockId` ne sont
+// jamais envoyés.
+//
+// `externalId` : identifiant DÉTERMINISTE de l'opération
+// (`operationExternalId`), et non celui de la commande d'origine. Avant toute
+// nouvelle tentative, et pour lever une issue inconnue (délai dépassé…),
+// l'opération est recherchée chez ZR sous cet identifiant : elle est
+// rattachée si elle existe déjà, au lieu d'être créée une seconde fois.
 
+import type { DeliveryOperationType } from '@prisma/client'
 import { OperationInputError } from '@/lib/delivery/errors'
 import type { ZrCatalogProduct, ZrOperationParcel, ZrOperationProduct } from './client'
 
@@ -35,6 +42,22 @@ export interface OperationProduct {
   height:      number
   weight:      number | null
   stockType:   string | null
+}
+
+const EXTERNAL_ID_SUFFIX: Record<DeliveryOperationType, string> = {
+  EXCHANGE:      'ECH',
+  REFUND:        'RMB',
+  REPAIR_PICKUP: 'PCK',
+  REPAIR_RESEND: 'REN',
+}
+
+/**
+ * `externalId` de l'opération chez ZR : `FLW-<id de réclamation>-<type>`.
+ * Toujours le même pour une réclamation et un type : clé de la recherche
+ * d'une opération déjà créée.
+ */
+export function operationExternalId(claimId: string, type: DeliveryOperationType): string {
+  return `FLW-${claimId}-${EXTERNAL_ID_SUFFIX[type]}`
 }
 
 /** `Flowmerce – réclamation <id court>` : 10 derniers caractères, en majuscules. */
@@ -165,6 +188,8 @@ function checkAmount(amount: number): number {
 }
 
 export interface ExchangeBodyInput {
+  /** Identifiant déterministe de l'opération (`operationExternalId`). */
+  externalId:  string
   product:     OperationProduct
   amount:      number
   description: string
@@ -180,7 +205,7 @@ export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBody
     hubId:            hubOf(parcel),
     deliveryType:     parcel.deliveryType,
     description:      input.description,
-    externalId:       parcel.externalId,
+    externalId:       input.externalId,
     originalParcelId: parcel.id,
     amount:           checkAmount(input.amount),
     weight:           { weight: input.weightKg },
@@ -197,6 +222,8 @@ export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBody
 }
 
 export interface RefundBodyInput {
+  /** Identifiant déterministe de l'opération (`operationExternalId`). */
+  externalId:  string
   amount:      number
   description: string
 }
@@ -214,13 +241,15 @@ export function buildRefundBody(parcel: ZrOperationParcel, input: RefundBodyInpu
     deliveryType:     parcel.deliveryType,
     description:      input.description,
     amount:           checkAmount(input.amount),
-    externalId:       parcel.externalId,
+    externalId:       input.externalId,
     isReturned:       true,
     originalParcelId: parcel.id,
   })
 }
 
 export interface ResendBodyInput {
+  /** Identifiant déterministe de l'opération (`operationExternalId`). */
+  externalId:  string
   product:     OperationProduct
   amount:      number
   description: string
@@ -253,6 +282,6 @@ export function buildResendBody(parcel: ZrOperationParcel, input: ResendBodyInpu
     description:  input.description,
     amount:       checkAmount(input.amount),
     weight:       { weight: input.weightKg },
-    externalId:   parcel.externalId,
+    externalId:   input.externalId,
   })
 }

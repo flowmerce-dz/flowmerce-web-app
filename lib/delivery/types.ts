@@ -382,6 +382,26 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   buildOperation(credentials: C, type: DeliveryOperationType, input: OperationInput): Promise<R>
   /** Crée l'opération chez le transporteur. Lève. */
   createOperation(credentials: C, type: DeliveryOperationType, request: R): Promise<CreatedOperation>
+  /**
+   * Référence DÉTERMINISTE de l'opération chez le transporteur (n° de
+   * commande suffixé, `externalId` ZR…), portée par `request` : la même
+   * réclamation et le même type donnent toujours la même. Enregistrée avant
+   * la création (`DeliveryOperation.externalReference`).
+   */
+  operationReference(request: R): string
+  /**
+   * Opération déjà créée sous cette référence, telle que `createOperation`
+   * l'aurait renvoyée ; `null` si le transporteur n'en a aucune. Appelée avant
+   * toute nouvelle tentative et pour lever une issue inconnue (délai dépassé,
+   * réseau…) : jamais de relance sans elle. Plusieurs opérations sous la même
+   * référence : `OperationInputError` (le marchand vérifie). `since` : date de
+   * la première demande (resserre la recherche). Lève.
+   */
+  findExistingOperation(
+    credentials: C,
+    type:        DeliveryOperationType,
+    lookup:      { reference: string; since: Date; signal?: AbortSignal },
+  ): Promise<CreatedOperation | null>
   /** Recherche dans le catalogue du marchand (échange vers un autre produit). Lève. */
   searchCatalog?(credentials: C, keyword: string): Promise<CatalogProduct[]>
 

@@ -117,6 +117,7 @@ export function withManualStep(
 export type ClaimLogisticsKey =
   | 'REQUEST_PENDING'
   | 'REQUEST_FAILED'
+  | 'REQUEST_UNCERTAIN'
   | 'CREATED'
   | 'IN_PROGRESS'
   | 'REPAIR_RETURNED'
@@ -163,6 +164,7 @@ export function claimLogistics(operations: readonly OperationSummary[]): ClaimLo
 
   if (op.requestStatus === 'PENDING') return { key: 'REQUEST_PENDING', label: 'Création en cours', tone: 'neutral', type }
   if (op.requestStatus === 'FAILED')  return { key: 'REQUEST_FAILED',  label: 'Création échouée',  tone: 'danger',  type }
+  if (op.requestStatus === 'UNKNOWN') return { key: 'REQUEST_UNCERTAIN', label: 'Statut incertain', tone: 'warning', type }
 
   const status = isLogisticStatus(op.logisticStatus) ? op.logisticStatus : 'CREATED'
   if (op.manualStep && status !== 'COMPLETED') {

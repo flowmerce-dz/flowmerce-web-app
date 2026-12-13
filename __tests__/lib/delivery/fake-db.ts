@@ -1,6 +1,7 @@
 // Base en mémoire pour les tests des opérations logistiques : remplace
 // `prisma` sur les seuls modèles utilisés, avec les contraintes d'unicité qui
-// comptent ici (opération par (réclamation, type), colis par identifiant,
+// comptent ici (opération par (réclamation, type), colis par (opération,
+// identifiant transporteur),
 // webhook par svix-id) et des transactions annulées sur erreur.
 //
 // Les `select` / `include` sont ignorés : chaque lecture renvoie la ligne
@@ -43,8 +44,23 @@ export function createFakeDb() {
     })),
   })
 
+  // Unicité (operationId, externalParcelId) : un même n° peut exister sous deux opérations.
+  const parcelTaken = (d: Record<string, unknown>) =>
+    t.parcels.some((p) => p.operationId === d.operationId && p.externalParcelId === d.externalParcelId)
+
+  const withOperation = (p: Row | undefined) => {
+    if (!p) return null
+    const op = t.operations.find((o) => o.id === p.operationId)!
+    const claim = t.claims.find((c) => c.id === op.claimId)!
+    return { ...p, operation: { ...op, claim: { vendorId: claim.vendorId } } }
+  }
+
   const opWithParcels = (o: Row | undefined) =>
-    o ? { ...o, parcels: t.parcels.filter((p) => p.operationId === o.id) } : null
+    o ? {
+      ...o,
+      parcels: t.parcels.filter((p) => p.operationId === o.id),
+      claim:   { vendorId: t.claims.find((c) => c.id === o.claimId)?.vendorId },
+    } : null
 
   const prisma = {
     claim: {
@@ -129,26 +145,32 @@ export function createFakeDb() {
     },
     deliveryParcel: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
-        if (t.parcels.some((p) => p.externalParcelId === data.externalParcelId)) throw uniqueError()
+        if (parcelTaken(data)) throw uniqueError()
         const row = { id: cuid('pc'), rawStateName: null, isReturn: false, lastEventAt: null, createdAt: new Date(), updatedAt: new Date(), ...data }
         t.parcels.push(row)
         return { ...row }
       },
       createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
         for (const d of data) {
-          if (t.parcels.some((p) => p.externalParcelId === d.externalParcelId)) throw uniqueError()
+          if (parcelTaken(d)) throw uniqueError()
           t.parcels.push({ id: cuid('pc'), rawStateName: null, isReturn: false, lastEventAt: null, createdAt: new Date(), ...d })
         }
         return { count: data.length }
       },
-      findUnique: async ({ where }: { where: { id?: string; externalParcelId?: string } }) => {
-        const p = where.id
-          ? t.parcels.find((x) => x.id === where.id)
-          : t.parcels.find((x) => x.externalParcelId === where.externalParcelId)
-        if (!p) return null
-        const op = t.operations.find((o) => o.id === p.operationId)!
-        const claim = t.claims.find((c) => c.id === op.claimId)!
-        return { ...p, operation: { ...op, claim: { vendorId: claim.vendorId } } }
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        withOperation(t.parcels.find((x) => x.id === where.id)),
+      // Filtre plat + `operation: { provider?, claim?: { vendorId } }`.
+      findFirst: async ({ where }: { where: Record<string, unknown> & { operation?: { provider?: string; claim?: { vendorId?: string } } } }) => {
+        const { operation: opFilter, ...rest } = where
+        return withOperation(t.parcels.find((p) => {
+          if (!matches(p, rest)) return false
+          if (!opFilter) return true
+          const op = t.operations.find((o) => o.id === p.operationId)
+          if (!op) return false
+          if (opFilter.provider !== undefined && op.provider !== opFilter.provider) return false
+          const vendorId = opFilter.claim?.vendorId
+          return vendorId === undefined || t.claims.find((c) => c.id === op.claimId)?.vendorId === vendorId
+        }))
       },
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const r = t.parcels.find((x) => x.id === where.id)!

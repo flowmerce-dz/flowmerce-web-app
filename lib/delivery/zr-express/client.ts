@@ -274,14 +274,15 @@ const SEARCH_PAGE_SIZE = 10
 const isOutboundParcel = (p: ZrParcelSummary) => p.type === 'standard' && p.isReturn === false
 
 /**
- * Cherche l'envoi normal d'une commande : POST /parcels/search sur `externalId`.
- * Les colis retour et les autres types sont ignorés. Lève un `ZrExpressError`.
+ * Colis portant EXACTEMENT cet `externalId` (première page) : POST
+ * /parcels/search. `complete` : faux s'il reste des résultats non lus.
+ * Lève un `ZrExpressError`.
  */
-export async function findParcelByExternalId(
+export async function searchParcelsByExternalId(
   auth:       Required<ZrAuth>,
   externalId: string,
   options:    { signal?: AbortSignal } = {},
-): Promise<FindParcelResult> {
+): Promise<{ items: ZrParcelSummary[]; totalCount: number; complete: boolean }> {
   const res = await zrRequest('/parcels/search', auth, ParcelSearchSchema, {
     method: 'POST',
     body: {
@@ -291,13 +292,29 @@ export async function findParcelByExternalId(
     },
     signal: options.signal,
   })
-
   // Le filtre `eq` est appliqué par ZR ; il est revérifié ici, sans tolérance.
-  const outbound = res.items.filter((p) => p.externalId === externalId && isOutboundParcel(p))
+  return {
+    items:      res.items.filter((p) => p.externalId === externalId),
+    totalCount: res.totalCount,
+    complete:   res.totalCount <= res.items.length,
+  }
+}
+
+/**
+ * Cherche l'envoi normal d'une commande : POST /parcels/search sur `externalId`.
+ * Les colis retour et les autres types sont ignorés. Lève un `ZrExpressError`.
+ */
+export async function findParcelByExternalId(
+  auth:       Required<ZrAuth>,
+  externalId: string,
+  options:    { signal?: AbortSignal } = {},
+): Promise<FindParcelResult> {
+  const res = await searchParcelsByExternalId(auth, externalId, options)
+  const outbound = res.items.filter(isOutboundParcel)
 
   // Plus d'une page de résultats : des colis non lus pourraient être d'autres
   // envois de la même commande. Aucun n'est retenu.
-  if (outbound.length > 1 || res.totalCount > res.items.length) {
+  if (outbound.length > 1 || !res.complete) {
     return { status: 'ambiguous', count: Math.max(outbound.length, res.totalCount) }
   }
   if (outbound.length === 0) return { status: 'not_found' }
