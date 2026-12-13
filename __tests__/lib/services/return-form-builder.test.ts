@@ -246,6 +246,7 @@ describe('buildReturnForm', () => {
       'payment_method',
       'shipping_method',
       'shipping_cost',
+      'tracking_number',
     ])
     expect(rendus.some(f => f.source === 'merchant')).toBe(false)
 

@@ -14,7 +14,9 @@
 //      transporteur n'est pas appelé. La soumission fait déjà ce contrôle
 //      avant ses limites de tentatives (lib/delivery/customer-phone) ; il est
 //      gardé ici pour tout autre appelant.
-//   1. Colis d'origine de la commande (`findOriginalShipment`). Introuvable ou
+//   1. Colis d'origine de la commande (`findOriginalShipment`), avec le n° de
+//      suivi transmis par la boutique s'il y en a un (le transporteur qui
+//      sait lire un colis par son n° de suivi l'utilise). Introuvable ou
 //      plusieurs : PARCEL_NOT_FOUND, la réclamation est créée.
 //   2. Colis retourné → refus ; colis pas encore livré → refus. Rien n'est créé.
 //   3. Téléphone et produit comparés, si le transporteur les fournit : écarts
@@ -82,6 +84,10 @@ export interface VerifyClaimShipmentInput {
   customerPhone: string | null
   productSku:    string | null
   productName:   string | null
+  /** N° de suivi du colis d'origine, facultatif (`tracking_number`). */
+  trackingNumber?: string | null
+  /** Date de commande de la réclamation : resserre la recherche par n° de commande. */
+  orderDate?:      Date | null
 }
 
 // ── Comparaisons (pures) ─────────────────────────────────────────────────────
@@ -214,7 +220,11 @@ async function verifyWith(
   const signal = AbortSignal.timeout(VERIFICATION_TIMEOUT_MS)
   let lookup: OriginalShipmentLookup
   try {
-    lookup = await DELIVERY_ADAPTERS[provider].findOriginalShipment(creds.credentials, input.orderId, { signal })
+    lookup = await DELIVERY_ADAPTERS[provider].findOriginalShipment(creds.credentials, input.orderId, {
+      signal,
+      trackingNumber: input.trackingNumber?.trim() || null,
+      orderDate:      input.orderDate && !Number.isNaN(input.orderDate.getTime()) ? input.orderDate : null,
+    })
   } catch {
     // Le contrat dit « ne lève jamais » : filet de sécurité.
     lookup = { status: 'error', code: 'internal', parcel: null }

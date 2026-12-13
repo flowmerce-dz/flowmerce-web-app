@@ -178,6 +178,22 @@ export interface OperationTarget {
   matchedProductSku: string | null
 }
 
+/** Mode de livraison d'un colis créé : à domicile ou au bureau (stop desk). */
+export type DeliveryMode = 'HOME' | 'STOP_DESK'
+export const DELIVERY_MODES: readonly DeliveryMode[] = ['HOME', 'STOP_DESK']
+
+/**
+ * Mode de livraison proposé dans la fenêtre de confirmation, que le marchand
+ * peut changer. `value` : mode du colis d'origine s'il a été lu, sinon
+ * domicile (`detected: false` : « mode non détecté, vérifiez »).
+ */
+export interface DeliveryModeChoice {
+  value:    DeliveryMode
+  detected: boolean
+  /** Frais estimés selon le mode choisi (null : inconnus). */
+  fees:     Record<DeliveryMode, number | null>
+}
+
 /** Données de la fenêtre de confirmation, lues chez le transporteur. */
 export interface OperationPreview {
   products:             DraftProduct[]
@@ -194,6 +210,11 @@ export interface OperationPreview {
    * transporteur la déduit lui-même (point relais). Absent : à saisir.
    */
   recipientAddress?:    boolean
+  /**
+   * Mode de livraison à confirmer par le marchand (domicile / stop desk).
+   * Absent : le transporteur ne le propose pas, rien n'est demandé.
+   */
+  deliveryMode?:        DeliveryModeChoice
 }
 
 /**
@@ -223,6 +244,11 @@ export interface OperationInput extends OperationTarget {
   feePayer:       DeliveryFeePayer
   /** Destinataire saisi par le marchand ; null s'il n'a pas été demandé. */
   recipient:      OperationRecipient | null
+  /**
+   * Mode choisi par le marchand (`OperationPreview.deliveryMode`) ; null :
+   * non transmis, le transporteur reprend celui du colis d'origine.
+   */
+  deliveryMode?:  DeliveryMode | null
 }
 
 /** Colis créé par une opération. */
@@ -230,6 +256,12 @@ export interface CreatedParcel {
   role:             DeliveryParcelRole
   externalParcelId: string
   trackingNumber:   string | null
+  /**
+   * État brut connu dès la création (ex. Ecotrack : `prete_a_expedier`, colis
+   * à valider par le marchand), enregistré comme état courant du colis.
+   * Absent : aucun état tant que le transporteur n'en a pas donné.
+   */
+  initialState?:    string | null
 }
 
 export interface CreatedOperation {
@@ -293,6 +325,19 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   /** Opérations faites par le marchand, sans appel au transporteur. */
   manualSteps?: DeliveryManualSteps
   /**
+   * Opérations qui créent un colis chez le transporteur PUIS laissent une
+   * étape au marchand (ex. Ecotrack, remboursement : le livreur récupère le
+   * produit, le marchand rend l'argent lui-même). L'opération est suivie par
+   * ses colis et ne se termine qu'à la confirmation de l'étape.
+   */
+  parcelManualSteps?: DeliveryManualSteps
+  /**
+   * Plateforme partagée par plusieurs sociétés (Ecotrack) : clé de la société
+   * choisie, enregistrée en clair dans `DeliveryIntegration.carrierKey` pour
+   * afficher son nom (lib/delivery/providers.ts, `deliveryCarrierLabel`).
+   */
+  carrierKey?(credentials: C): string | null
+  /**
    * Les colis créés par Flowmerce partent en point relais (stop desk) : le
    * client va les retirer, aucun livreur ne passe chez lui.
    */
@@ -312,11 +357,20 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   /** Message affichable pour une erreur levée par cet adaptateur. Jamais de secret. */
   errorMessage(err: unknown, phase: 'read' | 'create'): string
 
-  /** Colis d'origine d'une commande (vérification d'une réclamation). Ne lève jamais. */
+  /**
+   * Colis d'origine d'une commande (vérification d'une réclamation). Ne lève jamais.
+   * `trackingNumber` : n° de suivi transmis avec la réclamation, facultatif ;
+   * un transporteur qui sait lire un colis par son n° de suivi l'utilise.
+   */
   findOriginalShipment(
     credentials: C,
     orderId:     string,
-    options?:    { signal?: AbortSignal },
+    options?:    {
+      signal?:         AbortSignal
+      trackingNumber?: string | null
+      /** Date de commande de la réclamation : resserre la recherche par n° de commande. */
+      orderDate?:      Date | null
+    },
   ): Promise<OriginalShipmentLookup>
 
   /** Données de la fenêtre de confirmation. Relit le colis d'origine ; ne crée rien. Lève. */
@@ -331,8 +385,18 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   /** Recherche dans le catalogue du marchand (échange vers un autre produit). Lève. */
   searchCatalog?(credentials: C, keyword: string): Promise<CatalogProduct[]>
 
-  /** Étape d'un colis d'après le nom brut de son état. `null` : aucun événement reçu. */
-  parcelPhase(rawStatus: string | null): ParcelPhase
+  /**
+   * Étape d'un colis d'après le nom brut de son état. `null` : aucun événement
+   * reçu. `role` : sens du colis, pour un transporteur dont le même état n'a
+   * pas le même sens à l'aller et au retour (Ecotrack : un enlèvement « livré »
+   * est arrivé chez le marchand). Absent : rôle inconnu.
+   */
+  parcelPhase(rawStatus: string | null, role?: DeliveryParcelRole): ParcelPhase
+  /**
+   * Libellé propre au transporteur pour un état, à la place du libellé de son
+   * étape (ex. Ecotrack : « À valider dans Ecotrack »). null : libellé commun.
+   */
+  parcelStateLabel?(rawStatus: string | null): string | null
   /** Statut actuel d'un colis, pour le suivi par interrogation (`capabilities.polling`). Lève. */
   fetchParcelStatus?(credentials: C, externalParcelId: string): Promise<ParcelStatus>
   /**
@@ -344,6 +408,19 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
     externalParcelId: string,
     options?:         { signal?: AbortSignal },
   ): Promise<ParcelHistoryEntry[]>
+
+  /**
+   * Historique de plusieurs colis en UN appel (lots de `historyBatchSize` au
+   * plus), à la place de `fetchParcelHistory` pour le suivi par interrogation.
+   * Un colis absent de la réponse n'est pas dans la Map. Lève.
+   */
+  fetchParcelHistories?(
+    credentials:       C,
+    externalParcelIds: readonly string[],
+    options?:          { signal?: AbortSignal },
+  ): Promise<Map<string, ParcelHistoryEntry[]>>
+  /** Taille maximale d'un lot de `fetchParcelHistories`. */
+  historyBatchSize?: number
 
   /**
    * Échange (`exchangeReturnOptional`) : colis retour recherché après coup,

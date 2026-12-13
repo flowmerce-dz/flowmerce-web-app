@@ -16,8 +16,15 @@
 // Un transporteur de la famille Yalidine (même API, autre URL de base, comme
 // Guepex) n'a pas de client propre : son adaptateur est une instance de
 // `createYalidineFamilyAdapter` (lib/delivery/yalidine/adapter.ts).
+//
+// Plateforme partagée par plusieurs sociétés (Ecotrack) : UNE valeur d'enum,
+// un seul adaptateur paramétré par la société que le marchand choisit dans une
+// liste (lib/delivery/ecotrack/companies.ts) ; la clé de la société est
+// enregistrée dans `DeliveryIntegration.carrierKey`. Le nom affiché est celui
+// de la société (`deliveryCarrierLabel`), jamais celui de la plateforme.
 
 import type { DeliveryProvider } from '@prisma/client'
+import { ecotrackCompany } from './ecotrack/companies'
 
 export interface DeliveryProviderInfo {
   label:       string
@@ -47,6 +54,12 @@ export const DELIVERY_PROVIDERS = {
     description: 'Société de livraison en Algérie. Connexion par token API.',
     available:   true,
   },
+  ECOTRACK: {
+    // Titre de la carte ; partout ailleurs, le nom de la société choisie.
+    label:       'Livraison Ecotrack',
+    description: 'Sociétés de livraison sur la plateforme Ecotrack (Anderson, DHD, WorldExpress…). Choisissez votre société, connexion par token API.',
+    available:   true,
+  },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]
@@ -60,6 +73,19 @@ export function isAvailableDeliveryProvider(value: unknown): value is DeliveryPr
 
 export function isDeliveryProvider(value: unknown): value is DeliveryProvider {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DELIVERY_PROVIDERS, value)
+}
+
+/**
+ * Nom du transporteur affiché au marchand et à ses clients. Plateforme
+ * partagée (Ecotrack) : nom de la société choisie (`carrierKey`), à défaut
+ * celui du catalogue.
+ */
+export function deliveryCarrierLabel(provider: DeliveryProvider, carrierKey?: string | null): string {
+  if (provider === 'ECOTRACK') {
+    const company = ecotrackCompany(carrierKey)
+    if (company) return company.name
+  }
+  return DELIVERY_PROVIDERS[provider].label
 }
 
 export type { DeliveryProvider }

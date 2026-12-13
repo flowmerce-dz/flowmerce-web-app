@@ -11,10 +11,10 @@
 // Chaque envoi laisse une ligne `LOGISTICS` dans le journal des notifications.
 // Au mieux : rien ici ne lève, et aucune donnée client n'est journalisée.
 
-import type { DeliveryOperationType, DeliveryProvider } from '@prisma/client'
+import type { DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
-import { DELIVERY_PROVIDERS } from '@/lib/delivery/providers'
+import { carrierLabel } from '@/lib/delivery/carrier-label'
 import { log } from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
@@ -48,9 +48,10 @@ export interface LogisticsTextContext {
   manual?:   boolean
 }
 
-function textContext(op: { provider: DeliveryProvider; manualStep: unknown }): Required<LogisticsTextContext> {
+/** Nom affiché : société Ecotrack choisie par le marchand, sinon nom du catalogue. */
+async function textContext(op: LoadedOperation): Promise<Required<LogisticsTextContext>> {
   return {
-    carrier:  DELIVERY_PROVIDERS[op.provider].label,
+    carrier:  await carrierLabel(op.claim.vendorId, op.provider),
     stopdesk: !!DELIVERY_ADAPTERS[op.provider].stopdeskOnly,
     manual:   op.manualStep != null,
   }
@@ -94,6 +95,20 @@ export function customerLogisticsText(
   }
   if (event === 'completed' && ctx.manual && type === 'REFUND') {
     return { subject: 'Votre remboursement est terminé', lines: ['La boutique a effectué votre remboursement.'] }
+  }
+  // Remboursement avec enlèvement (colis + étape du marchand, ex. Ecotrack) :
+  // le livreur récupère le produit, la boutique rembourse elle-même.
+  if (event === 'created' && ctx.manual && type === 'REFUND') {
+    return {
+      subject: 'Votre remboursement est organisé',
+      lines:   [
+        `Un livreur ${carrier} va passer récupérer le produit.`,
+        '<strong>Remettez-lui le produit.</strong>',
+        due
+          ? `La boutique vous remboursera ${due} elle-même à sa réception.`
+          : 'La boutique vous remboursera elle-même à sa réception.',
+      ],
+    }
   }
   if (event === 'created') {
     switch (type) {
@@ -171,8 +186,7 @@ function emailHtml(p: {
 </body></html>`
 }
 
-async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed'): Promise<void> {
-  const ctx = textContext(op)
+async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed', ctx: Required<LogisticsTextContext>): Promise<void> {
   const { subject, lines } = customerLogisticsText(op.type, event, op.amount, ctx)
   const fullSubject = `${subject} — Commande #${op.claim.orderId}`
   try {
@@ -203,8 +217,9 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
   try {
     const op = await loadOperation(operationId)
     if (!op) return
+    const ctx = await textContext(op)
     await Promise.allSettled([
-      emailCustomer(op, event),
+      emailCustomer(op, event, ctx),
       telegramNotifyCustomerLogistics(op.claim.id, customerLogisticsMessage({
         shop:           op.claim.vendor.companyName,
         orderId:        op.claim.orderId,
@@ -213,8 +228,8 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
         event,
         trackingNumber: event === 'created' ? customerTracking(op) : null,
         amount:         op.amount,
-        stopdesk:       textContext(op).stopdesk,
-        manual:         textContext(op).manual,
+        stopdesk:       ctx.stopdesk,
+        manual:         ctx.manual,
       })),
     ])
   } catch (err) {
@@ -241,7 +256,7 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
     const tracking = op.parcels.find((p) => p.role === 'NEW')?.trackingNumber ?? null
     const url      = appUrl(`/dashboard/claims/${op.claim.id}`)
     const subject  = `Échec de livraison — Commande #${op.claim.orderId}`
-    const carrier  = DELIVERY_PROVIDERS[op.provider].label
+    const carrier  = await carrierLabel(op.claim.vendorId, op.provider)
 
     const email = async () => {
       const to = op.claim.vendor.user.email

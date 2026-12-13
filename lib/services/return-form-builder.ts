@@ -351,6 +351,12 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, option
       // Libellé sans unité : le champ n'est pas saisi, il est restitué en
       // lecture seule avec sa devise (« 500 DA »).
       field({ id: 'shipping_cost', type: 'number', label: 'Frais de livraison', source: 'merchant', required: false, placeholder: '500', validation: { min: 0 } }),
+      // N° de suivi du colis d'origine chez le transporteur, facultatif et
+      // commun à tous les transporteurs : quand il le sait lire, le colis est
+      // vérifié directement au lieu d'être cherché par n° de commande. Fait
+      // de la boutique : un client final ne doit pas pouvoir désigner le
+      // colis (livré) d'une autre commande.
+      field({ id: 'tracking_number', type: 'text', label: 'N° de suivi du colis', source: 'merchant', required: false, placeholder: 'ECQFLD2103047673', validation: { maxLength: 100 } }),
     ],
     meta: {
       shop: {

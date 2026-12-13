@@ -20,6 +20,11 @@
 //   · État inconnu          : compte comme « en cours », ne casse rien.
 //   · Étape manuelle        : « à faire » (CREATED) jusqu'à la confirmation du
 //                             marchand, puis terminée. Aucun colis.
+//   · Colis + étape manuelle (`parcelManualSteps`, ex. remboursement Ecotrack :
+//                             enlèvement, puis argent rendu par le marchand) :
+//                             suivi par ses colis, jamais terminé avant la
+//                             confirmation du marchand ; terminé dès qu'elle
+//                             est faite.
 
 import type {
   DeliveryManualStep,
@@ -45,9 +50,12 @@ export interface ParcelState {
   isReturn:     boolean
 }
 
-/** Étape d'un colis selon son transporteur (table propre à chaque adaptateur). */
-export function parcelPhase(provider: DeliveryProvider, rawStateName: string | null): ParcelPhase {
-  return DELIVERY_ADAPTERS[provider].parcelPhase(rawStateName)
+/**
+ * Étape d'un colis selon son transporteur (table propre à chaque adaptateur).
+ * `role` : sens du colis, pour les transporteurs qui en tiennent compte.
+ */
+export function parcelPhase(provider: DeliveryProvider, rawStateName: string | null, role?: DeliveryParcelRole): ParcelPhase {
+  return DELIVERY_ADAPTERS[provider].parcelPhase(rawStateName, role)
 }
 
 /** Statut logistique d'une opération créée chez le transporteur. */
@@ -56,7 +64,7 @@ export function computeLogisticStatus(
   type:     DeliveryOperationType,
   parcels:  readonly ParcelState[],
 ): LogisticStatus {
-  const withPhase = parcels.map((p) => ({ ...p, phase: parcelPhase(provider, p.rawStateName) }))
+  const withPhase = parcels.map((p) => ({ ...p, phase: parcelPhase(provider, p.rawStateName, p.role) }))
   const outbound  = withPhase.filter((p) => p.role === 'NEW')
   const inbound   = withPhase.filter((p) => p.role === 'RETURN')
 
@@ -87,6 +95,21 @@ export function computeLogisticStatus(
 /** Statut d'une étape manuelle : à faire, ou terminée une fois confirmée par le marchand. */
 export function manualLogisticStatus(confirmedAt: Date | string | null): LogisticStatus {
   return confirmedAt ? 'COMPLETED' : 'CREATED'
+}
+
+/**
+ * Statut d'une opération qui a des colis ET, éventuellement, une étape
+ * manuelle après eux (`parcelManualSteps`) : terminée seulement une fois
+ * l'étape confirmée ; avant, au plus « en cours ». Sans étape : `fromParcels`.
+ */
+export function withManualStep(
+  fromParcels: LogisticStatus,
+  manualStep:  DeliveryManualStep | null | undefined,
+  confirmedAt: Date | string | null | undefined,
+): LogisticStatus {
+  if (!manualStep) return fromParcels
+  if (confirmedAt) return 'COMPLETED'
+  return fromParcels === 'COMPLETED' ? 'IN_PROGRESS' : fromParcels
 }
 
 // ── Statut d'une réclamation ─────────────────────────────────────────────────

@@ -12,6 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import { AVAILABLE_DELIVERY_PROVIDER_KEYS, DELIVERY_PROVIDERS } from "@/lib/delivery/providers";
 import { listDeliveryIntegrations } from "@/lib/delivery/integrations";
+import { selectableEcotrackCompanies } from "@/lib/delivery/ecotrack/companies";
 import { connectDeliveryAction, disconnectDeliveryAction, enableTrackingAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ export default async function DeliveryIntegrationPage() {
     ? await prisma.vendor.findUnique({ where: { userId: session.user.id }, select: { id: true } })
     : null;
   const integrations = vendor ? await listDeliveryIntegrations(vendor.id) : [];
+  // Sociétés Ecotrack proposées : calculées ici (la démo, hors production seulement).
+  const ecotrackChoices = selectableEcotrackCompanies().map((c) => ({ value: c.key, label: c.name }));
 
   return (
     <div className="w-full max-w-3xl space-y-6 p-5 sm:p-10">
@@ -42,6 +45,7 @@ export default async function DeliveryIntegrationPage() {
               connectAction={connectDeliveryAction}
               disconnectAction={disconnectDeliveryAction}
               enableTrackingAction={enableTrackingAction}
+              choices={provider === "ECOTRACK" ? ecotrackChoices : undefined}
             />
           </li>
         ))}

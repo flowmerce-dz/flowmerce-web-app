@@ -15,6 +15,11 @@ export interface DeliveryFieldsProps {
   /** Préfixe des `id` HTML, unique sur la page. */
   idPrefix: string;
   disabled: boolean;
+  /**
+   * Choix calculés par le serveur (ex. sociétés Ecotrack proposées dans cet
+   * environnement). Absent : aucun choix.
+   */
+  choices?: ReadonlyArray<{ value: string; label: string }>;
 }
 
 const LABEL = "mb-1.5 block text-[12px] font-semibold text-body";
@@ -143,9 +148,83 @@ function ZimouFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+/**
+ * Plateforme Ecotrack : la société est CHOISIE dans la liste (jamais d'URL à
+ * saisir), puis le token API. Case « Je valide moi-même dans Ecotrack »
+ * décochée par défaut : Flowmerce valide alors chaque colis qu'il crée.
+ */
+function EcotrackFields({ idPrefix, disabled, choices = [] }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Choisissez votre société de livraison. Dans son espace, ouvrez Configuration API, carte
+        « API STANDARD », puis « Voir Token ». Copiez le token et collez-le ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-company`} className={LABEL}>
+          Société de livraison
+        </label>
+        <select
+          id={`${idPrefix}-company`}
+          name="company"
+          required
+          defaultValue=""
+          disabled={disabled}
+          className={FIELD}
+        >
+          <option value="" disabled>
+            Sélectionnez votre société…
+          </option>
+          {choices.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiToken`} className={LABEL}>
+          Token API
+        </label>
+        <input
+          id={`${idPrefix}-apiToken`}
+          name="apiToken"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+
+      <label htmlFor={`${idPrefix}-selfValidate`} className="flex items-start gap-2 text-[13px] text-ink">
+        <input
+          id={`${idPrefix}-selfValidate`}
+          name="selfValidate"
+          type="checkbox"
+          value="on"
+          disabled={disabled}
+          className="mt-0.5"
+        />
+        <span>
+          Je valide moi-même dans Ecotrack
+          <span className="mt-0.5 block text-[12px] text-body">
+            Les colis créés par Flowmerce restent « Prêt à expédier » jusqu&apos;à votre validation
+            dans l&apos;espace de votre société. Décoché : Flowmerce les valide et demande le ramassage.
+          </span>
+        </span>
+      </label>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
   YALIDINE:   YalidineFields,
   GUEPEX:     GuepexFields,
   ZIMOU:      ZimouFields,
+  ECOTRACK:   EcotrackFields,
 };

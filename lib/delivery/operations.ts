@@ -18,6 +18,10 @@
 // fait pas (ex. remboursement chez Yalidine). Aucun appel au transporteur :
 // elle est enregistrée « à faire » sous le même verrou, puis le marchand la
 // confirme (`confirmManualStep`), une seule fois.
+// Étape manuelle APRÈS un colis (`adapter.parcelManualSteps`, ex. Ecotrack :
+// le livreur récupère le produit, le marchand rembourse lui-même) : le colis
+// est créé chez le transporteur, puis l'étape est enregistrée « à faire » sur
+// la même opération ; elle se termine à la confirmation du marchand.
 //
 // Idempotence : l'opération est enregistrée PENDING sous l'unicité
 // (réclamation, type) AVANT l'appel de création. Un second clic trouve la
@@ -46,9 +50,12 @@ import { DeliveryProviderError, deliveryErrorCode, OperationInputError } from '.
 import { markDeliveryIntegrationUnverified } from './integrations'
 import { isDeliveryProvider } from './providers'
 import {
+  DELIVERY_MODES,
   OPERATION_CAPABILITY,
   type CatalogProduct,
   type CreatedOperation,
+  type DeliveryMode,
+  type DeliveryModeChoice,
   type DeliveryProviderAdapter,
   type DraftProduct,
   type OperationPreview,
@@ -276,6 +283,16 @@ export interface OperationDraft {
   recipient?:           OperationRecipient
   /** Étape faite par le marchand : rien n'est créé chez le transporteur. */
   manualStep?:          DeliveryManualStep
+  /**
+   * Étape que le marchand fera APRÈS le colis créé chez le transporteur
+   * (`parcelManualSteps`) : ex. rembourser le client lui-même.
+   */
+  followUpStep?:        DeliveryManualStep
+  /**
+   * Mode de livraison prérempli (domicile / stop desk), modifiable par le
+   * marchand. Absent : le transporteur ne le propose pas.
+   */
+  deliveryMode?:        DeliveryModeChoice
 }
 
 export type PrepareResult = { ok: true; draft: OperationDraft } | { ok: false; error: string }
@@ -314,6 +331,8 @@ export async function prepareOperation(
     defaultFeePayer:      defaultFeePayer(reason),
     ...(preview.recipientRequired ? { recipient: recipientPrefill(ctx.claim, preview.recipientAddress !== false) } : {}),
     ...(ctx.manualStep ? { manualStep: ctx.manualStep } : {}),
+    ...(!ctx.manualStep && ctx.adapter.parcelManualSteps?.[type] ? { followUpStep: ctx.adapter.parcelManualSteps[type] } : {}),
+    ...(preview.deliveryMode ? { deliveryMode: preview.deliveryMode } : {}),
   }
   const fees = preview.estimatedFees
 
@@ -382,6 +401,8 @@ export interface CreateOperationInput {
   quantity?: number
   /** Destinataire saisi, quand le transporteur le demande (`OperationDraft.recipient`). */
   recipient?: OperationRecipient | null
+  /** Mode de livraison choisi, quand le transporteur le propose (`OperationDraft.deliveryMode`). */
+  deliveryMode?: DeliveryMode | null
 }
 
 export type CreateOperationResult =
@@ -451,6 +472,10 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   if (quantity === null) return { ok: false, code: 'invalid', error: 'Quantité invalide.' }
   const recipient = cleanRecipient(input.recipient)
   if (recipient === 'invalid') return { ok: false, code: 'invalid', error: 'Destinataire invalide.' }
+  const deliveryMode = input.deliveryMode ?? null
+  if (deliveryMode !== null && !DELIVERY_MODES.includes(deliveryMode)) {
+    return { ok: false, code: 'invalid', error: 'Mode de livraison invalide.' }
+  }
 
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return { ok: false, code: 'not_allowed', error: ctx.error }
@@ -472,6 +497,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
       flowmercePrice:    productPriceOf(ctx.claim),
       feePayer:          input.feePayer,
       recipient,
+      deliveryMode,
     })
   } catch (err) {
     if (err instanceof OperationInputError) return { ok: false, code: 'invalid', error: err.message }
@@ -500,8 +526,10 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     return { ok: false, code: 'zr', error: message }
   }
 
-  // 5. Enregistrement de ce que le transporteur a créé.
-  const parcels = result.parcels
+  // 5. Enregistrement de ce que le transporteur a créé, et de l'étape
+  //    éventuelle laissée ensuite au marchand.
+  const parcels  = result.parcels
+  const followUp = adapter.parcelManualSteps?.[type] ?? null
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -513,6 +541,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
           deliveryPrice:  result.deliveryPrice,
           returnPrice:    result.returnPrice,
           errorMessage:   null,
+          ...(followUp ? { manualStep: followUp, manualConfirmedAt: null, manualConfirmedById: null } : {}),
         },
       })
       if (parcels.length > 0) {
@@ -522,6 +551,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
             role:             p.role,
             externalParcelId: p.externalParcelId,
             trackingNumber:   p.trackingNumber,
+            ...(p.initialState ? { rawStateName: p.initialState } : {}),
           })),
         })
       }

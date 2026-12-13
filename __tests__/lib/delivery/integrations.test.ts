@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { randomBytes } from 'node:crypto'
 
 const { mockPrisma, mockEnv, mockVerify, mockLog } = vi.hoisted(() => ({
@@ -129,5 +129,46 @@ describe('lib/delivery/integrations', () => {
     mockPrisma.deliveryIntegration.deleteMany.mockResolvedValue({ count: 1 })
     await deleteDeliveryIntegration('vendorA', 'ZR_EXPRESS')
     expect(mockPrisma.deliveryIntegration.deleteMany).toHaveBeenCalledWith({ where: { vendorId: 'vendorA', provider: 'ZR_EXPRESS' } })
+  })
+})
+
+// ── Ecotrack : société choisie dans la liste, clé enregistrée en clair ───────
+describe('connexion Ecotrack (faux serveur, aucun appel réel)', () => {
+  const ECO_TOKEN = 'eco_' + 'e'.repeat(36)
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockPrisma.deliveryIntegration.findUnique.mockResolvedValue(null)
+    mockEnv.INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString('base64')
+    const { resetEcotrackLimiter } = await import('@/lib/delivery/ecotrack/rate-limit')
+    resetEcotrackLimiter()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('token valide sur l’hôte de la société : carrierKey et identifiants chiffrés enregistrés', async () => {
+    const { createFakeEcotrack } = await import('./fake-ecotrack')
+    const fake = createFakeEcotrack({ 'dhd.ecotrack.dz': ECO_TOKEN })
+    vi.stubGlobal('fetch', vi.fn(fake.fetch))
+
+    const form = { company: 'dhd', apiToken: ECO_TOKEN, selfValidate: 'on', host: 'evil.example' }
+    expect(await connectDeliveryIntegration('vendorA', 'ECOTRACK', form)).toEqual({ ok: true })
+
+    expect(fake.state.requests.map((r) => r.url.host)).toEqual(['dhd.ecotrack.dz'])
+    const arg = mockPrisma.deliveryIntegration.upsert.mock.calls[0][0]
+    expect(arg.create.carrierKey).toBe('dhd')
+    expect(arg.update.carrierKey).toBe('dhd')
+    expect(JSON.stringify(arg)).not.toContain(ECO_TOKEN)
+    expect(JSON.parse(decrypt(arg.create.credentials, 'delivery:vendorA:ECOTRACK')))
+      .toEqual({ company: 'dhd', apiToken: ECO_TOKEN, selfValidate: true })
+    expect(allLogged()).not.toContain(ECO_TOKEN)
+  })
+
+  it('société hors liste : erreur de validation, aucun appel, aucune écriture', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const res = await connectDeliveryIntegration('vendorA', 'ECOTRACK', { company: 'https://evil.example', apiToken: ECO_TOKEN })
+    expect(res.ok).toBe(false)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(mockPrisma.deliveryIntegration.upsert).not.toHaveBeenCalled()
   })
 })

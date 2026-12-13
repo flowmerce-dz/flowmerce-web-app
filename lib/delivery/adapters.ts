@@ -6,6 +6,7 @@
 
 import type { DeliveryProvider } from '@prisma/client'
 import type { DeliveryProviderAdapter } from './types'
+import { ecotrackAdapter } from './ecotrack/adapter'
 import { guepexAdapter } from './guepex/adapter'
 import { yalidineAdapter } from './yalidine/adapter'
 import { zimouAdapter } from './zimou/adapter'
@@ -20,4 +21,7 @@ export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapt
   // Même adaptateur que Yalidine (createYalidineFamilyAdapter), URL Guepex.
   GUEPEX:     guepexAdapter as DeliveryProviderAdapter<unknown>,
   ZIMOU:      zimouAdapter as DeliveryProviderAdapter<unknown>,
+  // Un seul adaptateur pour toutes les sociétés Ecotrack ; l'hôte vient de la
+  // société choisie par le marchand (lib/delivery/ecotrack/companies.ts).
+  ECOTRACK:   ecotrackAdapter as DeliveryProviderAdapter<unknown>,
 }

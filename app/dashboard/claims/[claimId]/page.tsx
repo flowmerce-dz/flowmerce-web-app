@@ -20,7 +20,7 @@ import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
 import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
-import { DELIVERY_PROVIDERS }    from '@/lib/delivery/providers'
+import { carrierLabel }          from '@/lib/delivery/carrier-label'
 import { refreshClaimParcels }   from '@/lib/delivery/parcel-polling'
 import { notifyOperationCompleted, notifyOperationFailed } from '@/lib/services/logistics-notification'
 import { after }                 from 'next/server'
@@ -137,10 +137,15 @@ export default async function ClaimDetailPage({
   const refundEligible = prediction?.refundEligible === true
 
   // Journal des notifications : « Logistique Yalidine », « Logistique ZR Express ».
+  // Nom affiché : celui de la société Ecotrack choisie par le marchand, le cas échéant.
   const carrier = claim.deliveryOperations[0]?.provider ?? claim.shipment?.provider ?? null
+  const carrierName = carrier ? await carrierLabel(claim.vendorId, carrier) : null
+  const shipmentCarrierName = claim.shipment
+    ? (claim.shipment.provider === carrier && carrierName ? carrierName : await carrierLabel(claim.vendorId, claim.shipment.provider))
+    : undefined
   const notificationKindLabel = (kind: keyof typeof NOTIFICATION_KIND): string =>
-    kind === 'LOGISTICS' && carrier
-      ? `${NOTIFICATION_KIND.LOGISTICS} ${DELIVERY_PROVIDERS[carrier].label}`
+    kind === 'LOGISTICS' && carrierName
+      ? `${NOTIFICATION_KIND.LOGISTICS} ${carrierName}`
       : NOTIFICATION_KIND[kind]
   const confidence     = claim.aiScore != null ? Math.round(claim.aiScore * 100) : null
   const fraudScore     = claim.fraudScore != null ? Math.round(claim.fraudScore) : null
@@ -495,6 +500,7 @@ export default async function ClaimDetailPage({
                       status={claim.shipment.verificationStatus}
                       provider={claim.shipment.provider}
                       flags={claim.shipment.flags}
+                      carrierLabel={shipmentCarrierName}
                     />
                   </Field>
                   {claim.shipment.trackingNumber && (

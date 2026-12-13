@@ -270,6 +270,10 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   // SKU : de la session sur la page hébergée, jamais saisi par le client final
   // (il orienterait le rapprochement avec le colis) ; de la boutique via l'API.
   const productSku    = (ctx.prefill.productSku?.trim() || (isMerchant ? str('product_sku') : '')) || null
+  // N° de suivi du colis d'origine (champ boutique `tracking_number`,
+  // facultatif) : transmis par la boutique via l'API, jamais saisi par le
+  // client final (il désignerait lui-même le colis à vérifier).
+  const trackingNumber = (isMerchant ? str('tracking_number') : '') || null
   const reason        = str('reason')
   const description   = str('description')
   const productCategory = str('product_category') || null
@@ -311,11 +315,11 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     return NextResponse.json({ error: 'Email invalide' }, { status: 400 })
   }
   if (orderId.length > 200 || customerName.length > 200 || productName.length > 500 ||
-      (productSku && productSku.length > 200)) {
+      (productSku && productSku.length > 200) || (trackingNumber && trackingNumber.length > 100)) {
     return NextResponse.json({ error: 'Champ trop long' }, { status: 400 })
   }
   if (HTML_RE.test(shopName) || (orderAddress && HTML_RE.test(orderAddress)) ||
-      (productSku && HTML_RE.test(productSku))) {
+      (productSku && HTML_RE.test(productSku)) || (trackingNumber && HTML_RE.test(trackingNumber))) {
     return NextResponse.json({ error: 'Contenu HTML non autorisé' }, { status: 400 })
   }
 
@@ -387,6 +391,8 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     customerPhone,
     productSku,
     productName,
+    trackingNumber,
+    orderDate,
   })
   if (verification.outcome === 'blocked') {
     return NextResponse.json(

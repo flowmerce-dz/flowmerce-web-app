@@ -18,25 +18,32 @@ export const SHIPMENT_FLAG_BADGE: Record<ClaimShipmentFlag, { label: string; cls
   PRODUCT_NOT_MATCHED: { label: 'Produit non retrouvé',   cls: 'bg-warning-soft text-warning' },
 }
 
-/** Libellé du statut : « Vérifiée » porte le nom du transporteur (« Vérifiée Yalidine »). */
-export function shipmentStatusLabel(status: ClaimVerificationStatus, provider: DeliveryProvider): string {
+/**
+ * Libellé du statut : « Vérifiée » porte le nom du transporteur (« Vérifiée
+ * Yalidine »). `carrierLabel` : nom propre au marchand (société Ecotrack
+ * choisie, lib/delivery/carrier-label.ts) ; à défaut, celui du catalogue.
+ */
+export function shipmentStatusLabel(status: ClaimVerificationStatus, provider: DeliveryProvider, carrierLabel?: string): string {
   const label = SHIPMENT_STATUS_BADGE[status].label
-  return status === 'VERIFIED' ? `${label} ${DELIVERY_PROVIDERS[provider].label}` : label
+  return status === 'VERIFIED' ? `${label} ${carrierLabel ?? DELIVERY_PROVIDERS[provider].label}` : label
 }
 
 export function ShipmentBadges({
   status,
   provider,
   flags,
+  carrierLabel,
 }: {
   status:   ClaimVerificationStatus
   provider: DeliveryProvider
   flags:    readonly ClaimShipmentFlag[]
+  /** Nom affiché du transporteur pour ce marchand (société Ecotrack choisie). */
+  carrierLabel?: string
 }) {
   const main = SHIPMENT_STATUS_BADGE[status]
   return (
     <span className="inline-flex flex-wrap gap-1">
-      <span className={`${PILL} ${main.cls}`}>{shipmentStatusLabel(status, provider)}</span>
+      <span className={`${PILL} ${main.cls}`}>{shipmentStatusLabel(status, provider, carrierLabel)}</span>
       {flags.map((f) => (
         <span key={f} className={`${PILL} ${SHIPMENT_FLAG_BADGE[f].cls}`}>
           {SHIPMENT_FLAG_BADGE[f].label}
