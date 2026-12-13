@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { NOINDEX } from "@/lib/seo";
 import { getSessionServer } from "@/lib/getSession";
 import { redirect } from "next/navigation";
-import { VendorBrand, VendorSidebar } from "@/components/layout/VendorSidebar";
+import { VendorSidebar } from "@/components/layout/VendorSidebar";
+import { SidebarLogo } from "@/components/layout/SidebarChrome";
 import { SidebarShell } from "@/components/layout/SidebarShell";
 import { SessionProvider } from "next-auth/react";
 
@@ -20,7 +21,7 @@ export default async function DashboardLayout({
 
   return (
     <SessionProvider session={session}>
-      <SidebarShell sidebar={<VendorSidebar user={session.user} />} brand={<VendorBrand />}>{children}</SidebarShell>
+      <SidebarShell sidebar={<VendorSidebar user={session.user} />} brand={<SidebarLogo />}>{children}</SidebarShell>
     </SessionProvider>
   );
 }
