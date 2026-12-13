@@ -37,9 +37,12 @@ export function DeliveryProviderCard({
   connectAction,
   disconnectAction,
   enableTrackingAction,
+  choices,
 }: {
   provider: DeliveryProvider;
   info: DeliveryProviderInfo;
+  /** Choix du formulaire calculés par le serveur (ex. sociétés Ecotrack). */
+  choices?: ReadonlyArray<{ value: string; label: string }>;
   integration: DeliveryIntegrationSummary | null;
   connectAction: (provider: string, formData: FormData) => Promise<DeliveryActionResult>;
   disconnectAction: (provider: string) => Promise<DeliveryActionResult>;
@@ -242,7 +245,7 @@ export function DeliveryProviderCard({
 
       {formOpen && (
         <form onSubmit={onSubmit} className="mt-5 space-y-4" autoComplete="off">
-          <Fields idPrefix={idPrefix} disabled={pending} />
+          <Fields idPrefix={idPrefix} disabled={pending} choices={choices} />
 
           {error && (
             <p role="alert" className="text-[13px] font-medium text-error">

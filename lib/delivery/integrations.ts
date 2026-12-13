@@ -138,6 +138,9 @@ export async function connectDeliveryIntegration(
 
   const credentials = encrypt(JSON.stringify(parsed.data), encryptionContext(vendorId, provider))
   const now         = new Date()
+  // Plateforme partagée (Ecotrack) : clé de la société choisie, en clair pour
+  // l'affichage. L'URL appelée n'en dépend que via la liste côté serveur.
+  const carrierKey  = adapter.carrierKey?.(parsed.data) ?? null
 
   // Modification de la clé : l'endpoint déclaré avec l'ancienne est supprimé
   // avant d'être oublié. Ancienne clé d'abord ; si elle est révoquée, la
@@ -169,12 +172,14 @@ export async function connectDeliveryIntegration(
       provider,
       credentials,
       externalAccountName: verified.accountName,
+      carrierKey,
       isActive:            true,
       verifiedAt:          now,
     },
     update: {
       credentials,
       externalAccountName: verified.accountName,
+      carrierKey,
       isActive:            true,
       verifiedAt:          now,
       webhookEndpointId:   null,

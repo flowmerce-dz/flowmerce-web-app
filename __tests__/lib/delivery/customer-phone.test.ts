@@ -23,7 +23,7 @@ describe('customerPhoneRequired', () => {
   it('aucune intégration active : non exigé', async () => {
     expect(await customerPhoneRequired('v_1')).toBe(false)
     expect(mockFindMany).toHaveBeenCalledWith({
-      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU'] } },
+      where:  { vendorId: 'v_1', isActive: true, provider: { in: ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU', 'ECOTRACK'] } },
       select: { provider: true },
     })
   })

@@ -36,7 +36,10 @@ export function createFakeDb() {
     ...claim,
     deliveryOperations: t.operations.filter((o) => o.claimId === claim.id).map((o) => ({
       ...o,
-      parcels: t.parcels.filter((p) => p.operationId === o.id),
+      parcels: t.parcels.filter((p) => p.operationId === o.id).map((p) => ({
+        ...p,
+        events: t.parcelEvents.filter((e) => e.parcelId === p.id),
+      })),
     })),
   })
 
@@ -91,8 +94,11 @@ export function createFakeDb() {
         return { ...row }
       },
       // `select` ignoré ; `orderBy: { updatedAt }` et `take` respectés ; relations claim et parcels jointes.
+      // `parcels: { some: {} }` : opérations qui ont au moins un colis.
       findMany: async ({ where, orderBy, take }: { where: Record<string, unknown>; orderBy?: { updatedAt?: 'asc' | 'desc' }; take?: number }) => {
-        let rows = t.operations.filter((r) => matches(r, where))
+        const { parcels: parcelFilter, ...rest } = where
+        let rows = t.operations.filter((r) => matches(r, rest)
+          && (!parcelFilter || t.parcels.some((p) => p.operationId === r.id)))
         if (orderBy?.updatedAt) {
           const dir = orderBy.updatedAt === 'asc' ? 1 : -1
           rows = [...rows].sort((a, b) => dir * ((a.updatedAt as Date).getTime() - (b.updatedAt as Date).getTime()))

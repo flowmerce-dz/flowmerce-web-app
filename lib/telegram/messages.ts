@@ -279,6 +279,14 @@ const LOGISTICS_CREATED_STOPDESK_TEXT: Record<'EXCHANGE' | 'REPAIR_RESEND', (amo
   }),
 }
 
+// Remboursement avec enlèvement : le livreur récupère le produit, la boutique
+// rembourse elle-même (colis + étape du marchand, ex. Ecotrack).
+const LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT = (amount: string | null): Label => ({
+  ar: `💸 سيمر عون التوصيل لاسترجاع المنتج. سلّموه المنتج. سيعيد لكم المتجر${amount ? ` <b>${amount}</b>` : ' المبلغ'} بنفسه عند استلامه.`,
+  en: `💸 A courier will come to collect the product. Hand it over. The shop will refund you${amount ? ` <b>${amount}</b>` : ''} itself once it receives it.`,
+  fr: `💸 Un livreur va passer récupérer le produit. Remettez-le-lui. La boutique vous remboursera${amount ? ` <b>${amount}</b>` : ''} elle-même à sa réception.`,
+})
+
 // Remboursement fait par le marchand lui-même (étape manuelle).
 const LOGISTICS_REFUND_PAID_TEXT: Label = {
   ar: '✅ قام المتجر بإرجاع المبلغ لكم.',
@@ -311,6 +319,7 @@ export function customerLogisticsMessage(c: {
   }
   const body = (lang: Lang) => {
     if (c.event === 'created') {
+      if (c.manual && c.type === 'REFUND') return LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT(amount)[lang]
       return c.stopdesk && (c.type === 'EXCHANGE' || c.type === 'REPAIR_RESEND')
         ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount)[lang]
         : LOGISTICS_CREATED_TEXT[c.type](amount)[lang]

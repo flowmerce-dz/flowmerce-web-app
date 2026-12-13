@@ -208,6 +208,13 @@ describe('POST /api/return/[token]', () => {
     }))
   })
 
+  it('ignore le n° de suivi envoyé par le client (champ réservé à la boutique)', async () => {
+    const res = await callPost({ answers: { ...CLIENT_ANSWERS, tracking_number: 'ECQ-AUTRE-COLIS' } })
+
+    expect(res.status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ trackingNumber: null }))
+  })
+
   it("reprend l'âge et le genre transmis par la boutique", async () => {
     mockFindUnique.mockResolvedValue(makeSession({
       customerAge:    34,

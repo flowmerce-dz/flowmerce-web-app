@@ -549,6 +549,10 @@ enum DeliveryProvider {
   GUEPEX
   /// Zimou Express : API propre (lib/delivery/zimou).
   ZIMOU
+  /// Plateforme Ecotrack, partagée par plusieurs sociétés de livraison (une
+  /// URL par société) : un seul adaptateur (lib/delivery/ecotrack). La société
+  /// choisie par le marchand est dans `DeliveryIntegration.carrierKey`.
+  ECOTRACK
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.
@@ -561,6 +565,11 @@ model DeliveryIntegration {
   credentials         String
   /// Nom du compte chez le transporteur (ZR Express : `tenantName`), affiché au marchand.
   externalAccountName String?
+  /// Société choisie sur une plateforme partagée par plusieurs transporteurs
+  /// (ECOTRACK : clé de lib/delivery/ecotrack/companies.ts). Pas un secret :
+  /// sert à afficher le nom de la société sans déchiffrer les identifiants.
+  /// Null pour les autres transporteurs. L'URL appelée n'est jamais lue ici.
+  carrierKey          String?
   isActive            Boolean               @default(true)
   /// Dernière vérification réussie des identifiants auprès du transporteur.
   verifiedAt          DateTime?

@@ -13,6 +13,7 @@ import { AutoApproveToggle }                      from '@/components/claims/Auto
 import { ShipmentBadges }                         from '@/components/claims/ShipmentBadges'
 import { LogisticsBadge }                         from '@/components/claims/ClaimLogistics'
 import { claimLogistics }                         from '@/lib/delivery/logistic-status'
+import { carrierLabels }                          from '@/lib/delivery/carrier-label'
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
@@ -128,6 +129,10 @@ export default async function ClaimsPage({
     }),
     prisma.claim.findMany({ where: scopeWhere, select: { id: true, status: true, type: true, aiDecision: true, fraudScore: true, apiKeyId: true } }),
   ])
+  // Nom affiché du transporteur de chaque colis (société Ecotrack choisie par le marchand).
+  const carrierOf = await carrierLabels(
+    claims.flatMap((c) => (c.shipment ? [{ vendorId: c.vendorId, provider: c.shipment.provider }] : [])),
+  )
 
   // Lire le validationMode du vendeur (pour le toggle auto-approve)
   const returnPolicy = vendorId
@@ -478,6 +483,7 @@ export default async function ClaimsPage({
                             status={claim.shipment.verificationStatus}
                             provider={claim.shipment.provider}
                             flags={claim.shipment.flags}
+                            carrierLabel={carrierOf(claim.vendorId, claim.shipment.provider)}
                           />
                         </span>
                       )}

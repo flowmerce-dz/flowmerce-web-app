@@ -60,6 +60,8 @@ const CreateSchema = z.object({
       address:   z.string().max(255).optional(),
     })
     .nullish(),
+  // Mode de livraison choisi, quand le transporteur le propose.
+  deliveryMode: z.enum(["HOME", "STOP_DESK"]).nullish(),
 });
 
 export type CreateLogisticsInput = z.input<typeof CreateSchema>;
@@ -125,6 +127,7 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
       quantity:       parsed.data.quantity,
       catalogProduct: parsed.data.catalogProduct ?? null,
       recipient:      parsed.data.recipient ?? null,
+      deliveryMode:   parsed.data.deliveryMode ?? null,
     });
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };

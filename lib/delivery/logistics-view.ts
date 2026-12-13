@@ -7,8 +7,9 @@
 import type { DeliveryManualStep, DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from './adapters'
+import { carrierLabel } from './carrier-label'
 import { availableActions, isDeliveryIntegrationActive, isRetryable } from './operations'
-import { DELIVERY_PROVIDERS, isDeliveryProvider } from './providers'
+import { isDeliveryProvider } from './providers'
 import {
   claimLogistics,
   computeLogisticStatus,
@@ -16,6 +17,7 @@ import {
   manualLogisticStatus,
   OPERATION_TYPE_LABELS,
   parcelPhase,
+  withManualStep,
   type ClaimLogistics,
   type LogisticStatus,
 } from './logistic-status'
@@ -136,10 +138,16 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
   const operations: OperationView[] = [...claim.deliveryOperations]
     .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
     .map((op) => {
+      // Étape manuelle seule : à faire / faite. Colis (+ étape éventuelle
+      // après eux) : statut des colis, terminé seulement une fois l'étape confirmée.
       const logistic = op.requestStatus !== 'CREATED' ? null
-        : op.manualStep ? manualLogisticStatus(op.manualConfirmedAt)
-        : isLogisticStatus(op.logisticStatus) ? op.logisticStatus
-        : computeLogisticStatus(op.provider, op.type, op.parcels)
+        : op.manualStep && op.parcels.length === 0 ? manualLogisticStatus(op.manualConfirmedAt)
+        : withManualStep(
+            isLogisticStatus(op.logisticStatus) ? op.logisticStatus : computeLogisticStatus(op.provider, op.type, op.parcels),
+            op.manualStep,
+            op.manualConfirmedAt,
+          )
+      const opAdapter = DELIVERY_ADAPTERS[op.provider]
       return {
         id:             op.id,
         type:           op.type,
@@ -158,18 +166,19 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         manualConfirmedAt: op.manualConfirmedAt?.toISOString() ?? null,
         canConfirm:        canAct && op.requestStatus === 'CREATED' && !!op.manualStep && !op.manualConfirmedAt,
         parcels:        op.parcels.map((p) => {
-          const phase = parcelPhase(op.provider, p.rawStateName)
+          const phase = parcelPhase(op.provider, p.rawStateName, p.role)
           return {
             role:           p.role,
             roleLabel:      ROLE_LABELS[op.type][p.role],
             trackingNumber: p.trackingNumber,
-            stateLabel:     phase === 'UNKNOWN' ? (p.rawStateName ?? '') : PARCEL_PHASE_LABELS[phase],
+            stateLabel:     opAdapter.parcelStateLabel?.(p.rawStateName)
+              ?? (phase === 'UNKNOWN' ? (p.rawStateName ?? '') : PARCEL_PHASE_LABELS[phase]),
             rawStateName:   p.rawStateName,
             unknownState:   phase === 'UNKNOWN',
             isReturn:       p.isReturn,
             lastEventAt:    p.lastEventAt?.toISOString() ?? null,
             events:         p.events.map((e) => {
-              const ph = parcelPhase(op.provider, e.stateName)
+              const ph = parcelPhase(op.provider, e.stateName, p.role)
               return {
                 label:      e.stateName
                   ? (ph === 'UNKNOWN' ? e.stateName : `${PARCEL_PHASE_LABELS[ph]} (${e.stateName})`)
@@ -191,7 +200,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
     canAct,
     actions,
     catalogSearch: !!adapter?.searchCatalog,
-    providerName:  provider ? DELIVERY_PROVIDERS[provider].label : null,
+    providerName:  provider ? await carrierLabel(claim.vendorId, provider) : null,
     manualActions: actions.filter((t) => !!adapter?.manualSteps?.[t]),
     stopdeskOnly:  !!adapter?.stopdeskOnly,
     status,

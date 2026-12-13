@@ -360,6 +360,42 @@ describe('POST /api/v1/returns', () => {
     }))
   })
 
+  // ── N° de suivi du colis d'origine (champ boutique facultatif) ─────────────
+  describe('tracking_number', () => {
+    it('transmis à la vérification du colis d’origine, sans espaces', async () => {
+      authOk()
+      const res = await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: ' ECQFLD2103047673 ' } }))
+      expect(res.status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'ord_1', trackingNumber: 'ECQFLD2103047673' }))
+    })
+
+    it('date de commande transmise à la vérification (fenêtre de recherche)', async () => {
+      authOk()
+      expect((await callPost(validBody())).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderDate: new Date('2026-07-01') }))
+    })
+
+    it('date de commande absente : null', async () => {
+      authOk()
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, order_date: '' } }))).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderDate: null }))
+    })
+
+    it('absent : null (recherche par n° de commande)', async () => {
+      authOk()
+      expect((await callPost(validBody())).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ trackingNumber: null }))
+    })
+
+    it('trop long ou HTML : 400, rien n’est créé', async () => {
+      authOk()
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: 'E'.repeat(101) } }))).status).toBe(400)
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: '<b>ECQ1</b>' } }))).status).toBe(400)
+      expect(mockIngestClaim).not.toHaveBeenCalled()
+      expect(mockVerifyShipment).not.toHaveBeenCalled()
+    })
+  })
+
   // ── Consentement au traitement des données ─────────────────────────────────
   // Même règle que sur le portail hébergé : la boutique rend la section
   // `consent` du formulaire et transmet la réponse de son client.

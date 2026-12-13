@@ -774,6 +774,7 @@ if (![1].includes(form.version)) {
                         <FieldRow name="payment_method"   type="enum"   desc="Cash on Delivery | Card | CCP | Bank Transfer. Feature du modèle." />
                         <FieldRow name="shipping_method"  type="string" desc="Mode de livraison." />
                         <FieldRow name="shipping_cost"    type="number" desc="Frais de livraison en DA. Feature du modèle." />
+                        <FieldRow name="tracking_number"  type="string" desc="N° de suivi du colis d'origine chez votre transporteur (max 100). Facultatif : quand le transporteur le permet, le colis est vérifié directement au lieu d'être cherché par n° de commande." />
                       </tbody>
                     </table>
                   </div>

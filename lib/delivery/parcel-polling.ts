@@ -19,6 +19,14 @@
 //   · le statut logistique de l'opération est recalculé sous verrou de
 //     l'opération (aucune transition perdue ou doublée).
 //
+// Transporteur qui lit plusieurs colis en un appel (`fetchParcelHistories`,
+// ex. Ecotrack : get/trackings/info par lots de 100) : un appel par lot de
+// `historyBatchSize` colis du même compte, au lieu d'un appel par colis.
+//
+// Opération avec colis ET étape manuelle après eux (`parcelManualSteps`) :
+// ses colis sont suivis, mais elle n'est jamais terminée ici — seulement à la
+// confirmation du marchand (lib/delivery/operations.ts, `confirmManualStep`).
+//
 // Échange dont le colis retour n'a pas été trouvé à la création
 // (`exchangeReturnOptional`) : il est recherché à nouveau à chaque passage
 // (`adapter.findExchangeReturnParcel`, même règle qu'à la création), rattaché
@@ -34,7 +42,7 @@ import { DELIVERY_ADAPTERS } from './adapters'
 import { getActiveDeliveryCredentials } from './credentials'
 import { deliveryErrorCode } from './errors'
 import { markDeliveryIntegrationUnverified } from './integrations'
-import { computeLogisticStatus, type LogisticStatus } from './logistic-status'
+import { computeLogisticStatus, withManualStep, type LogisticStatus } from './logistic-status'
 import { DELIVERY_PROVIDER_KEYS } from './providers'
 import type { CreatedParcel, ParcelHistoryEntry, ParcelPhase } from './types'
 
@@ -142,7 +150,7 @@ interface PollTarget {
 function pollingProviders(): DeliveryProvider[] {
   return DELIVERY_PROVIDER_KEYS.filter((p) => {
     const a = DELIVERY_ADAPTERS[p]
-    return a.capabilities.polling && !!a.fetchParcelHistory
+    return a.capabilities.polling && (!!a.fetchParcelHistory || !!a.fetchParcelHistories)
   })
 }
 
@@ -161,8 +169,9 @@ interface Targets {
 
 /**
  * Colis non terminés d'opérations créées chez un transporteur suivi par
- * interrogation (hors étapes manuelles, hors opérations terminées), et
- * échanges dont le colis retour reste à trouver.
+ * interrogation (opérations avec au moins un colis : les étapes manuelles
+ * seules n'en ont pas ; hors opérations terminées), et échanges dont le colis
+ * retour reste à trouver.
  */
 async function pollTargets(claimId?: string): Promise<Targets> {
   const providers = pollingProviders()
@@ -172,7 +181,7 @@ async function pollTargets(claimId?: string): Promise<Targets> {
       ...(claimId ? { claimId } : {}),
       provider:      { in: providers },
       requestStatus: 'CREATED',
-      manualStep:    null,
+      parcels:       { some: {} },
     },
     select: {
       id: true, provider: true, type: true, logisticStatus: true,
@@ -188,7 +197,7 @@ async function pollTargets(claimId?: string): Promise<Targets> {
     if (op.logisticStatus === 'COMPLETED') continue
     const adapter = DELIVERY_ADAPTERS[op.provider]
     for (const p of op.parcels) {
-      if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName))) continue
+      if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName, p.role))) continue
       targets.parcels.push({
         parcelId:         p.id,
         externalParcelId: p.externalParcelId,
@@ -201,7 +210,7 @@ async function pollTargets(claimId?: string): Promise<Targets> {
     const main = op.parcels.find((p) => p.role === 'NEW')
     // Colis principal terminé (livré, revenu, échec) : plus rien à attendre du retour.
     if (op.type === 'EXCHANGE' && op.logisticStatus !== 'FAILED' && main
-        && !TERMINAL_PHASES.has(adapter.parcelPhase(main.rawStateName))
+        && !TERMINAL_PHASES.has(adapter.parcelPhase(main.rawStateName, main.role))
         && adapter.exchangeReturnOptional && adapter.findExchangeReturnParcel
         && !op.parcels.some((p) => p.role === 'RETURN')) {
       targets.returnSearches.push({
@@ -235,6 +244,7 @@ async function attachReturnParcel(
         where:  { id: target.operationId },
         select: {
           type: true, provider: true, requestStatus: true, logisticStatus: true,
+          manualStep: true, manualConfirmedAt: true,
           parcels: { select: { role: true, rawStateName: true, isReturn: true } },
         },
       })
@@ -245,7 +255,7 @@ async function attachReturnParcel(
         select: { id: true },
       })
       const parcels = [...op.parcels, { role: 'RETURN' as const, rawStateName: null, isReturn: false }]
-      const next    = computeLogisticStatus(op.provider, op.type, parcels)
+      const next    = withManualStep(computeLogisticStatus(op.provider, op.type, parcels), op.manualStep, op.manualConfirmedAt)
       if (next === op.logisticStatus) return { parcelId: created.id, transition: null }
       await tx.deliveryOperation.update({
         where: { id: target.operationId },
@@ -324,11 +334,13 @@ export async function applyParcelHistory(
       where:  { id: target.operationId },
       select: {
         type: true, provider: true, requestStatus: true, logisticStatus: true,
+        manualStep: true, manualConfirmedAt: true,
         parcels: { select: { role: true, rawStateName: true, isReturn: true } },
       },
     })
     if (!op || op.requestStatus !== 'CREATED') return { newEvents: fresh.length, transition: null }
-    const next = computeLogisticStatus(op.provider, op.type, op.parcels)
+    // Étape manuelle après les colis : terminée par le marchand seulement.
+    const next = withManualStep(computeLogisticStatus(op.provider, op.type, op.parcels), op.manualStep, op.manualConfirmedAt)
     if (next === op.logisticStatus) return { newEvents: fresh.length, transition: null }
     await tx.deliveryOperation.update({
       where: { id: target.operationId },
@@ -388,7 +400,7 @@ async function pollTargetsWith(targets: Targets, options: PollOptions): Promise<
     if (outOfTime()) break
     const { vendorId, provider } = group.returnSearches[0] ?? group.parcels[0]
     const adapter = DELIVERY_ADAPTERS[provider]
-    if (!adapter.fetchParcelHistory) continue
+    if (!adapter.fetchParcelHistory && !adapter.fetchParcelHistories) continue
 
     let creds: Awaited<ReturnType<typeof getActiveDeliveryCredentials>>
     try {
@@ -439,12 +451,48 @@ async function pollTargetsWith(targets: Targets, options: PollOptions): Promise<
     }
     if (stopped) continue
 
-    // 2. Historique des colis non terminés.
+    // 2. Historique des colis non terminés : par lots (un appel par lot) si
+    //    le transporteur le permet, sinon colis par colis.
+    if (adapter.fetchParcelHistories) {
+      const size = Math.max(1, adapter.historyBatchSize ?? 1)
+      for (let i = 0; i < group.parcels.length; i += size) {
+        const batch = group.parcels.slice(i, i + size)
+        await pace()
+        if (outOfTime()) break
+        let histories: Map<string, ParcelHistoryEntry[]>
+        try {
+          histories = await adapter.fetchParcelHistories(
+            creds.credentials, batch.map((t) => t.externalParcelId), { signal: options.signal },
+          )
+        } catch (err) {
+          summary.errors += batch.length
+          if (await stopAccountOn(err, { vendorId, provider, operationId: batch[0].operationId, step: 'history' })) break
+          continue
+        }
+        for (const target of batch) {
+          const entries = histories.get(target.externalParcelId)
+          // Absent de la réponse : rien à appliquer, le colis sera relu au prochain passage.
+          if (!entries) continue
+          summary.polled++
+          try {
+            const res = await applyParcelHistory(target, entries)
+            summary.newEvents += res.newEvents
+            if (res.transition) summary.transitions.push(res.transition)
+          } catch (err) {
+            summary.errors++
+            log.warn('delivery.poll_failed', { vendorId, provider, operationId: target.operationId, step: 'apply', err: deliveryErrorCode(err) })
+          }
+        }
+      }
+      continue
+    }
+    const fetchHistory = adapter.fetchParcelHistory
+    if (!fetchHistory) continue
     for (const target of group.parcels) {
       await pace()
       if (outOfTime()) break
       try {
-        const entries = await adapter.fetchParcelHistory(creds.credentials, target.externalParcelId, { signal: options.signal })
+        const entries = await fetchHistory(creds.credentials, target.externalParcelId, { signal: options.signal })
         summary.polled++
         const res = await applyParcelHistory(target, entries)
         summary.newEvents += res.newEvents

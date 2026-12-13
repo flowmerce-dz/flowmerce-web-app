@@ -235,7 +235,7 @@ function OperationItem({ claimId, op, provider }: { claimId: string; op: Operati
       <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
         <dt className="text-body">{op.type === "REFUND" ? "Rendu au client" : "Encaissé"}</dt>
         <dd className="m-0 tabular-nums text-ink">{fmtDa(op.amount)}</dd>
-        {!manual && (
+        {(!manual || op.parcels.length > 0) && (
           <>
             <dt className="text-body">Frais</dt>
             <dd className="m-0 text-ink">
@@ -333,6 +333,7 @@ function ConfirmDialog({
   const [amount, setAmount] = useState("0");
   const [quantity, setQuantity] = useState("1");
   const [recipient, setRecipient] = useState<OperationRecipient | null>(null);
+  const [mode, setMode] = useState<"HOME" | "STOP_DESK" | null>(null);
   const [choice, setChoice] = useState<ProductChoice | null>(null);
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<CatalogProduct[] | null>(null);
@@ -358,14 +359,27 @@ function ConfirmDialog({
         setAmount(String(res.draft.amounts[res.draft.defaultFeePayer]));
         if (res.draft.preselectedProductId) setChoice({ kind: "original", productId: res.draft.preselectedProductId });
         if (res.draft.recipient) setRecipient(res.draft.recipient);
+        if (res.draft.deliveryMode) setMode(res.draft.deliveryMode.value);
       })
       .catch(() => setLoadError("Une erreur est survenue. Réessayez."))
       .finally(() => setLoading(false));
   }, [claimId, type]);
 
+  // Frais estimés selon le mode choisi, quand le transporteur le propose.
+  const feesFor = (m: "HOME" | "STOP_DESK" | null) =>
+    draft?.deliveryMode && m ? draft.deliveryMode.fees[m] : draft?.estimatedFees ?? null;
+  const estimatedFees = feesFor(mode);
+
   const changePayer = (payer: "VENDOR" | "CUSTOMER") => {
     setFeePayer(payer);
-    if (draft) setAmount(String(draft.amounts[payer]));
+    if (!draft) return;
+    // Échange payé par le client : montant prérempli = frais du mode choisi.
+    setAmount(String(type === "EXCHANGE" && payer === "CUSTOMER" ? feesFor(mode) ?? 0 : draft.amounts[payer]));
+  };
+
+  const changeMode = (next: "HOME" | "STOP_DESK") => {
+    setMode(next);
+    if (type === "EXCHANGE" && feePayer === "CUSTOMER") setAmount(String(feesFor(next) ?? 0));
   };
 
   const runSearch = async () => {
@@ -382,6 +396,8 @@ function ConfirmDialog({
   const quantityValue = Number(quantity);
   const productOk = type !== "EXCHANGE" || choice !== null;
   const manual = draft?.manualStep ?? null;
+  // Étape du marchand APRÈS le colis (ex. Ecotrack : enlèvement, puis remboursement par vous).
+  const followUp = draft?.followUpStep ?? null;
   const recipientOk = !recipient || Object.values(recipient).every((v) => typeof v === "string" && v.trim() !== "");
   const canSubmit =
     !!draft && !submitting && productOk && recipientOk && Number.isFinite(amountValue) && amountValue >= 0
@@ -400,6 +416,7 @@ function ConfirmDialog({
       catalogProduct: choice?.kind === "catalog" ? choice.product : null,
       quantity:       type === "EXCHANGE" ? quantityValue : undefined,
       recipient:      manual ? null : recipient,
+      deliveryMode:   manual ? null : mode,
     }).catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
     setSubmitting(false);
     inFlight.current = false;
@@ -449,6 +466,14 @@ function ConfirmDialog({
             <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
               L’étape sera enregistrée « à faire ». Une fois {manual === "REFUND_PAID" ? "le client remboursé" : "le produit reçu"},
               confirmez-la avec le bouton « {MANUAL_CONFIRM_LABELS[manual]} ».
+            </p>
+          )}
+
+          {draft && followUp === "REFUND_PAID" && (
+            <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
+              Le livreur {provider} récupère le produit chez le client ; il ne rend aucun argent.
+              Remboursez ensuite le client vous-même, puis confirmez avec le bouton
+              « {MANUAL_CONFIRM_LABELS.REFUND_PAID} ».
             </p>
           )}
 
@@ -574,6 +599,30 @@ function ConfirmDialog({
                 </fieldset>
               )}
 
+              {draft.deliveryMode && mode && !manual && (
+                <fieldset>
+                  <legend className="mb-2 block text-xs font-semibold text-ink">Mode de livraison</legend>
+                  <div className="flex flex-wrap gap-4 text-[13px] text-ink">
+                    {(["HOME", "STOP_DESK"] as const).map((m) => (
+                      <label key={m} className="flex items-center gap-2">
+                        <input type="radio" name="logistics-mode" checked={mode === m} onChange={() => changeMode(m)} />
+                        {m === "HOME" ? "À domicile" : "Stop desk (bureau)"}
+                      </label>
+                    ))}
+                  </div>
+                  {draft.deliveryMode.detected ? (
+                    <p className="mt-1.5 text-[12px] text-body">
+                      Prérempli avec le mode du colis d’origine ({draft.deliveryMode.value === "HOME" ? "à domicile" : "stop desk"}).
+                    </p>
+                  ) : (
+                    <p role="status" className="mt-1.5 flex items-start gap-2 text-[12px] font-medium text-warning">
+                      <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
+                      Mode non détecté, vérifiez : « À domicile » est prérempli par défaut.
+                    </p>
+                  )}
+                </fieldset>
+              )}
+
               {!manual && (
               <fieldset>
                 <legend className="mb-2 block text-xs font-semibold text-ink">Frais de l’opération</legend>
@@ -586,14 +635,14 @@ function ConfirmDialog({
                   ))}
                 </div>
                 <p className="mt-1.5 text-[12px] text-body">
-                  Frais estimés : {draft.estimatedFees != null ? fmtDa(draft.estimatedFees) : "estimation indisponible"}
+                  Frais estimés : {estimatedFees != null ? fmtDa(estimatedFees) : "estimation indisponible"}
                 </p>
               </fieldset>
               )}
 
               <div>
                 <label htmlFor="logistics-amount" className="mb-1.5 block text-xs font-semibold text-ink">
-                  {manual === "REFUND_PAID" ? "Montant à rendre au client" : AMOUNT_LABELS[type]}
+                  {manual === "REFUND_PAID" || followUp === "REFUND_PAID" ? "Montant à rendre au client" : AMOUNT_LABELS[type]}
                 </label>
                 {draft.amountEditable ? (
                   <input
@@ -607,7 +656,7 @@ function ConfirmDialog({
                   <p id="logistics-amount" className="text-[13px] text-ink">0 DA</p>
                 )}
                 <p className="mt-1 text-[12px] text-faint">
-                  {manual === "REFUND_PAID" ? "Montant que vous rendez vous-même au client, pour votre suivi."
+                  {manual === "REFUND_PAID" || followUp === "REFUND_PAID" ? "Montant que vous rendez vous-même au client, pour votre suivi."
                     : manual === "PRODUCT_RECEIVED" ? "Le client vous envoie le produit : aucun montant."
                     : amountHint(type, provider)}
                 </p>
