@@ -31,6 +31,12 @@ export interface DeliveryProviderInfo {
   description: string
   /** false : intégration pas encore prête, transporteur masqué et connexion refusée. */
   available:   boolean
+  /**
+   * Logo du transporteur (public/logos/carriers). `bleed` : le logo a son
+   * propre fond carré et remplit la vignette, sans marge ni bordure.
+   * `tight` : l'image a déjà ses propres marges transparentes, marge réduite.
+   */
+  logo:        { src: string; bleed?: boolean; tight?: boolean }
 }
 
 export const DELIVERY_PROVIDERS = {
@@ -38,27 +44,32 @@ export const DELIVERY_PROVIDERS = {
     label:       'ZR Express',
     description: 'Société de livraison en Algérie. Connexion par jeton API (secretKey + tenantId).',
     available:   true,
+    logo:        { src: '/logos/carriers/zr-express.svg', bleed: true },
   },
   YALIDINE: {
     label:       'Yalidine',
     description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
     available:   true,
+    logo:        { src: '/logos/carriers/yalidine.png' },
   },
   GUEPEX: {
     label:       'Guepex',
     description: 'Société de livraison en Algérie. Connexion par API ID et API token.',
     available:   true,
+    logo:        { src: '/logos/carriers/guepex.png', tight: true },
   },
   ZIMOU: {
     label:       'Zimou Express',
     description: 'Société de livraison en Algérie. Connexion par token API.',
     available:   true,
+    logo:        { src: '/logos/carriers/zimou.png' },
   },
   ECOTRACK: {
     // Titre de la carte ; partout ailleurs, le nom de la société choisie.
     label:       'Livraison Ecotrack',
     description: 'Sociétés de livraison sur la plateforme Ecotrack (Anderson, DHD, WorldExpress…). Choisissez votre société, connexion par token API.',
     available:   true,
+    logo:        { src: '/logos/carriers/ecotrack.png' },
   },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 

@@ -1,15 +1,20 @@
 "use client";
 
-// Carte d'une société de livraison (dashboard vendeur) : statut, compte
+// Ligne d'une société de livraison (dashboard vendeur) : logo, statut, compte
 // connecté (identifiants masqués), formulaire de connexion ou de
 // modification, déconnexion après confirmation.
+//
+// Rendue dans la liste de la page /dashboard/delivery : un <li> par
+// transporteur, séparés par un trait. Le détail et le formulaire s'ouvrent
+// dans la ligne, alignés sous le nom (après la vignette du logo).
 //
 // Les identifiants saisis partent vers l'action serveur et ne reviennent
 // jamais : la réponse ne contient qu'un succès ou un message d'erreur.
 
 import { useState, useTransition } from "react";
-import { AlertTriangle, ChevronRight, Loader2, Truck } from "lucide-react";
-import { BTN_GHOST, BTN_PRIMARY, Card, FOCUS } from "@/components/dashboard/ui";
+import Image from "next/image";
+import { AlertTriangle, Loader2 } from "lucide-react";
+import { BTN_GHOST, BTN_PRIMARY } from "@/components/dashboard/ui";
 import type { DeliveryProvider, DeliveryProviderInfo } from "@/lib/delivery/providers";
 import type { DeliveryDisplayField } from "@/lib/delivery/types";
 import { DELIVERY_FORM_FIELDS } from "./forms";
@@ -29,6 +34,36 @@ export interface DeliveryIntegrationSummary {
 
 const fmtDateTime = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Algiers" });
+
+const SPIN = "animate-spin motion-reduce:animate-none";
+
+const BADGE = "inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold";
+const BADGE_SUCCESS = `${BADGE} bg-success-soft text-success`;
+const BADGE_WARNING = `${BADGE} bg-warning-soft text-warning`;
+const BADGE_NEUTRAL = `${BADGE} bg-page text-body`;
+
+/** Retrait du détail sous le nom : vignette (44px) + espace (16px). */
+const INDENT = "sm:pl-15";
+
+/** Vignette du logo, même taille pour tous les transporteurs. */
+function CarrierLogo({ logo }: { logo: DeliveryProviderInfo["logo"] }) {
+  return (
+    <span
+      aria-hidden
+      className={`relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-control bg-surface ${
+        logo.bleed ? "" : `border border-line ${logo.tight ? "p-0.5" : "p-1.5"}`
+      }`}
+    >
+      <Image
+        src={logo.src}
+        alt=""
+        width={44}
+        height={44}
+        className="size-full object-contain"
+      />
+    </span>
+  );
+}
 
 export function DeliveryProviderCard({
   provider,
@@ -57,6 +92,8 @@ export function DeliveryProviderCard({
   const needsReconnect = connected && (integration.needsReconnect || integration.unreadable);
   const Fields = DELIVERY_FORM_FIELDS[provider];
   const idPrefix = `delivery-${provider.toLowerCase()}`;
+  const formId = `${idPrefix}-form`;
+  const titleId = `${idPrefix}-title`;
 
   const openForm = () => {
     setError(null);
@@ -118,57 +155,39 @@ export function DeliveryProviderCard({
     });
   };
 
-  const header = (
-    <span className="flex items-center gap-3.5">
-      <span
-        aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand-ink"
-      >
-        <Truck size={18} strokeWidth={1.75} />
-      </span>
-      <span className="min-w-0 flex-1 text-left">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-[14px] font-semibold text-ink">{info.label}</span>
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              needsReconnect
-                ? "bg-warning-soft text-warning"
-                : connected
-                  ? "bg-success-soft text-success"
-                  : "bg-page text-body"
-            }`}
-          >
-            {needsReconnect ? "À reconnecter" : connected ? "Connecté" : "Non connecté"}
-          </span>
-        </span>
-        <span className="mt-0.5 block text-[12px] text-body">{info.description}</span>
-      </span>
-    </span>
-  );
-
   return (
-    <Card>
-      {/* Non connecté et formulaire fermé : toute la carte ouvre le formulaire. */}
-      {!connected && !formOpen ? (
-        <button
-          type="button"
-          onClick={openForm}
-          aria-expanded={false}
-          className={`group flex w-full items-center gap-3 rounded-control ${FOCUS}`}
-        >
-          <span className="min-w-0 flex-1">{header}</span>
-          <ChevronRight
-            size={16}
-            aria-hidden
-            className="shrink-0 text-faint transition-colors group-hover:text-brand-ink"
-          />
-        </button>
-      ) : (
-        header
-      )}
+    <div className="px-5 py-5 sm:px-6">
+      {/* En-tête : logo, nom, statut ; « Connecter » à droite tant que rien n'est ouvert. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
+        <CarrierLogo logo={info.logo} />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 id={titleId} className="text-[15px] font-semibold text-ink">
+              {info.label}
+            </h2>
+            <span
+              className={needsReconnect ? BADGE_WARNING : connected ? BADGE_SUCCESS : BADGE_NEUTRAL}
+            >
+              {needsReconnect ? "À reconnecter" : connected ? "Connecté" : "Non connecté"}
+            </span>
+          </div>
+          <p className="mt-1 text-[13px] leading-snug text-body">{info.description}</p>
+        </div>
+        {!connected && !formOpen && (
+          <button
+            type="button"
+            onClick={openForm}
+            aria-expanded={false}
+            aria-controls={formId}
+            className={`${BTN_GHOST} col-start-2 mt-3 justify-self-start whitespace-nowrap sm:col-start-3 sm:mt-0`}
+          >
+            Connecter
+          </button>
+        )}
+      </div>
 
       {connected && !formOpen && (
-        <div className="mt-5">
+        <div className={`mt-4 ${INDENT}`}>
           {integration.unreadable ? (
             <p role="alert" className="flex items-start gap-2 text-[13px] text-warning">
               <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
@@ -177,66 +196,79 @@ export function DeliveryProviderCard({
             </p>
           ) : (
             <>
-            {integration.needsReconnect && (
-              <p role="alert" className="mb-3 flex items-start gap-2 text-[13px] text-warning">
-                <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
-                Reconnectez {info.label} : la clé API a été refusée lors de la vérification d&apos;une
-                réclamation. Les nouvelles réclamations ne sont plus vérifiées. Saisissez une nouvelle
-                clé avec « Modifier ».
-              </p>
-            )}
-            <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-control border border-line px-4 py-3 text-[13px]">
-              <dt className="text-body">Compte</dt>
-              <dd dir="auto" className="m-0 min-w-0 truncate font-semibold text-ink">
-                {integration.accountName ?? "—"}
-              </dd>
-              {integration.fields.map((f) => (
-                <div key={f.label} className="contents">
-                  <dt className="text-body">{f.label}</dt>
-                  <dd className="m-0 min-w-0 break-all font-mono text-[12px] text-ink">{f.value}</dd>
-                </div>
-              ))}
-              {integration.verifiedAt && (
-                <>
-                  <dt className="text-body">Vérifié le</dt>
-                  <dd className="m-0 text-ink">{fmtDateTime(integration.verifiedAt)}</dd>
-                </>
+              {integration.needsReconnect && (
+                <p
+                  role="alert"
+                  className="mb-3 flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-[13px] leading-relaxed text-warning"
+                >
+                  <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
+                  <span>
+                    Reconnectez {info.label} : la clé API a été refusée lors de la vérification
+                    d&apos;une réclamation. Les nouvelles réclamations ne sont plus vérifiées.
+                    Saisissez une nouvelle clé avec « Modifier ».
+                  </span>
+                </p>
               )}
-            </dl>
+              <dl className="m-0 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] text-[13px] sm:grid-cols-[minmax(6rem,auto)_minmax(0,1fr)]">
+                <dt className="border-b border-line py-2 pr-6 text-body">Compte</dt>
+                <dd
+                  dir="auto"
+                  className="m-0 min-w-0 truncate border-b border-line py-2 font-semibold text-ink"
+                >
+                  {integration.accountName ?? "—"}
+                </dd>
+                {integration.fields.map((f) => (
+                  <div key={f.label} className="contents">
+                    <dt className="border-b border-line py-2 pr-6 text-body">{f.label}</dt>
+                    <dd className="m-0 min-w-0 break-all border-b border-line py-2 font-mono text-[12px] text-ink">
+                      {f.value}
+                    </dd>
+                  </div>
+                ))}
+                {integration.verifiedAt && (
+                  <>
+                    <dt className="border-b border-line py-2 pr-6 text-body">Vérifié le</dt>
+                    <dd className="m-0 border-b border-line py-2 tabular-nums text-ink">
+                      {fmtDateTime(integration.verifiedAt)}
+                    </dd>
+                  </>
+                )}
+                {integration.tracking !== "unsupported" && (
+                  <>
+                    <dt className="py-2 pr-6 text-body">Suivi automatique des colis</dt>
+                    <dd className="m-0 py-2">
+                      {integration.tracking === "active" ? (
+                        <span className={BADGE_SUCCESS}>Actif</span>
+                      ) : integration.tracking === "outdated" ? (
+                        <span className={BADGE_WARNING}>À réactiver : adresse de suivi mise à jour</span>
+                      ) : (
+                        <span className={BADGE_WARNING}>Suivi automatique indisponible</span>
+                      )}
+                    </dd>
+                  </>
+                )}
+              </dl>
             </>
           )}
 
-          {!integration.unreadable && integration.tracking !== "unsupported" && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
-              <span className="text-body">Suivi automatique des colis :</span>
-              {integration.tracking === "active" ? (
-                <span className="inline-flex items-center rounded-full bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success">
-                  Actif
-                </span>
-              ) : integration.tracking === "outdated" ? (
-                <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning">
-                  À réactiver : adresse de suivi mise à jour
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning">
-                  Suivi automatique indisponible
-                </span>
-              )}
-            </div>
-          )}
-
           <div className="mt-4 flex flex-wrap gap-2">
-            {!integration.unreadable && (integration.tracking === "unavailable" || integration.tracking === "outdated") && (
-              <button type="button" onClick={onEnableTracking} disabled={pending} className={BTN_PRIMARY}>
-                {pending && <Loader2 size={14} className="animate-spin" aria-hidden />}
-                Activer le suivi automatique
-              </button>
-            )}
+            {!integration.unreadable &&
+              (integration.tracking === "unavailable" || integration.tracking === "outdated") && (
+                <button
+                  type="button"
+                  onClick={onEnableTracking}
+                  disabled={pending}
+                  className={`${BTN_PRIMARY} whitespace-nowrap`}
+                >
+                  {pending && <Loader2 size={14} className={SPIN} aria-hidden />}
+                  Activer le suivi automatique
+                </button>
+              )}
             <button type="button" onClick={openForm} disabled={pending} className={BTN_GHOST}>
               Modifier
             </button>
             <button type="button" onClick={onDisconnect} disabled={pending} className={BTN_GHOST}>
-              {pending && <Loader2 size={14} className="animate-spin" aria-hidden />}
+              {pending && <Loader2 size={14} className={SPIN} aria-hidden />}
               Déconnecter
             </button>
           </div>
@@ -244,7 +276,12 @@ export function DeliveryProviderCard({
       )}
 
       {formOpen && (
-        <form onSubmit={onSubmit} className="mt-5 space-y-4" autoComplete="off">
+        <form
+          id={formId}
+          onSubmit={onSubmit}
+          className={`mt-4 max-w-xl space-y-4 ${INDENT}`}
+          autoComplete="off"
+        >
           <Fields idPrefix={idPrefix} disabled={pending} choices={choices} />
 
           {error && (
@@ -255,7 +292,7 @@ export function DeliveryProviderCard({
 
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={pending} className={BTN_PRIMARY}>
-              {pending && <Loader2 size={14} className="animate-spin" aria-hidden />}
+              {pending && <Loader2 size={14} className={SPIN} aria-hidden />}
               {pending ? "Vérification…" : "Enregistrer"}
             </button>
             <button
@@ -274,15 +311,16 @@ export function DeliveryProviderCard({
       )}
 
       {error && !formOpen && (
-        <p role="alert" className="mt-3 text-[13px] font-medium text-error">
+        <p role="alert" className={`mt-3 text-[13px] font-medium text-error ${INDENT}`}>
           {error}
         </p>
       )}
       {notice && (
-        <p role="status" className="mt-3 text-[13px] font-medium text-success">
+        <p role="status" className={`mt-3 text-[13px] font-medium text-success ${INDENT}`}>
           {notice}
         </p>
       )}
-    </Card>
+    </div>
   );
 }
+

@@ -29,13 +29,15 @@ export default async function DeliveryIntegrationPage() {
   const ecotrackChoices = selectableEcotrackCompanies().map((c) => ({ value: c.key, label: c.name }));
 
   return (
-    <div className="w-full max-w-3xl space-y-6 p-5 sm:p-10">
+    <div className="w-full max-w-3xl p-5 sm:p-10">
       <PageHeader
         title="Intégration livraison"
         subtitle="Connectez votre compte chez votre société de livraison."
       />
 
-      <ul className="m-0 list-none space-y-4 p-0">
+      {/* Une liste de réglages : une ligne par transporteur, ordre fixe (une
+          connexion ne déplace pas la ligne ni son message de confirmation). */}
+      <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-card border border-line bg-surface p-0">
         {AVAILABLE_DELIVERY_PROVIDER_KEYS.map((provider) => (
           <li key={provider}>
             <DeliveryProviderCard
