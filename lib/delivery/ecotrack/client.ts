@@ -578,17 +578,6 @@ export async function getFees(
   return { home: null, stopDesk: null }
 }
 
-/** Tarif d'une prestation vers une wilaya ; null si introuvable. Lève sur une erreur Ecotrack. */
-export async function getFee(
-  auth:     EcotrackAuth,
-  kind:     EcotrackFeeKind,
-  wilayaId: number,
-  stopDesk: boolean,
-): Promise<number | null> {
-  const fees = await getFees(auth, kind, wilayaId)
-  return stopDesk ? fees.stopDesk : fees.home
-}
-
 // ── Création et validation ───────────────────────────────────────────────────
 
 /** Type d'opération Ecotrack (doc §4). */

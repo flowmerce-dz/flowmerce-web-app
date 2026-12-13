@@ -58,8 +58,6 @@ export const ECOTRACK_COMPANIES = [
 
 export type EcotrackCompanyKey = (typeof ECOTRACK_COMPANIES)[number]['key']
 
-export const ECOTRACK_COMPANY_KEYS = ECOTRACK_COMPANIES.map((c) => c.key) as [EcotrackCompanyKey, ...EcotrackCompanyKey[]]
-
 const BY_KEY: ReadonlyMap<string, EcotrackCompany> = new Map(ECOTRACK_COMPANIES.map((c) => [c.key, c]))
 
 /** Société connue de la liste ; undefined sinon. */
