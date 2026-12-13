@@ -44,3 +44,7 @@ AUDIT_app.md
 
 # Claude Code : réglages locaux propres à chaque poste (peuvent contenir des secrets)
 .claude/settings.local.json
+
+# Documents de sécurité confidentiels : ne jamais versionner ni déployer
+/docs/securite/
+/audit.md
