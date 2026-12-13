@@ -6,6 +6,19 @@
   "shape": "app screen",
   "theme": "brand",
   "genre": "modern-minimal",
+  "nav": "sidebar grouped",
+  "signature": "navigation groupée par usage",
+  "waived": [],
+  "prompt": "Flowmerce dashboard: sidebar du vendeur",
+  "date": "2026-12-13"
+ },
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "genre": "modern-minimal",
   "signature": "les logos des transporteurs dans une liste de réglages",
   "sections": [
    "settings-list"

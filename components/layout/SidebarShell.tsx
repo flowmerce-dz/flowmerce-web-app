@@ -8,9 +8,12 @@ const FOCUS =
 
 export function SidebarShell({
   sidebar,
+  brand,
   children,
 }: {
   sidebar: React.ReactNode;
+  /** Marque affichée dans la barre du haut sur mobile, à côté du bouton menu. */
+  brand?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -75,6 +78,7 @@ export function SidebarShell({
           >
             <Menu size={20} aria-hidden />
           </button>
+          {brand}
         </div>
 
         {/* `min-h-0` est indispensable : un élément flex garde `min-height: auto`
