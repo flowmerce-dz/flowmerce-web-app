@@ -225,7 +225,7 @@ describe('de bout en bout', () => {
     h.db.t.claims.push({
       id: CLAIM, vendorId: VENDOR, status: 'APPROVED', aiDecision, customerName: 'Ahmed Ben Ali', customerPhone: '0555123456',
       mlInput: { Return_Reason: 'Produit défectueux' }, description: '', prediction: { productPrice: 8900 },
-      shipment: { provider: 'GUEPEX', externalParcelId: 'gpx-AAA111', matchedProductSku: null },
+      shipment: { provider: 'GUEPEX', externalParcelId: 'gpx-AAA111', matchedProductSku: null, verificationStatus: 'VERIFIED' },
     })
   }
 

@@ -24,10 +24,18 @@
 // la même opération ; elle se termine à la confirmation du marchand.
 //
 // Idempotence : l'opération est enregistrée PENDING sous l'unicité
-// (réclamation, type) AVANT l'appel de création. Un second clic trouve la
-// ligne et n'appelle pas le transporteur. Un échec passe la ligne en FAILED et
-// autorise une nouvelle tentative ; une ligne PENDING abandonnée (processus
-// interrompu) est reprenable après PENDING_STALE_MS.
+// (réclamation, type) AVANT l'appel de création, avec sa référence
+// déterministe chez le transporteur (`externalReference`). Un second clic
+// trouve la ligne et n'appelle pas le transporteur.
+//   · Échec certain (refus explicite, 4xx de validation) : FAILED, une
+//     nouvelle tentative est permise.
+//   · Issue inconnue (délai dépassé, réseau, 5xx, écriture en base échouée
+//     après création) : UNKNOWN, aucune relance libre. Une ligne PENDING
+//     abandonnée (PENDING_STALE_MS) est traitée de même.
+// Avant toute nouvelle tentative, et pour résoudre une issue inconnue
+// (`reconcileOperation`), l'opération est cherchée chez le transporteur par
+// sa référence : trouvée, elle est rattachée au lieu d'être recréée ;
+// introuvable après UNCERTAIN_RECHECK_MS, elle passe en FAILED.
 //
 // Données client : le client, l'adresse et les téléphones du colis d'origine
 // ne font que transiter vers le transporteur. Rien n'est journalisé hormis
@@ -46,9 +54,11 @@ import { log } from '@/lib/logger'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { DELIVERY_ADAPTERS } from './adapters'
 import { getActiveDeliveryCredentials } from './credentials'
-import { DeliveryProviderError, deliveryErrorCode, OperationInputError } from './errors'
+import { createOutcome, DeliveryProviderError, deliveryErrorCode, OperationInputError } from './errors'
 import { markDeliveryIntegrationUnverified } from './integrations'
+import { carrierLabel } from './carrier-label'
 import { isDeliveryProvider } from './providers'
+import { checkRateLimit } from '@/lib/rate-limit'
 import {
   DELIVERY_MODES,
   OPERATION_CAPABILITY,
@@ -64,8 +74,18 @@ import {
 
 export type { DraftProduct, OperationRecipient }
 
-/** Délai au-delà duquel une opération PENDING est tenue pour abandonnée. */
+/** Délai au-delà duquel une opération PENDING est tenue pour abandonnée (issue inconnue). */
 export const PENDING_STALE_MS = 5 * 60_000
+
+/**
+ * Délai minimal entre la dernière tentative et le passage en FAILED d'une
+ * opération incertaine introuvable chez le transporteur : laisse le temps à
+ * une création encore en cours (ou à l'indexation de sa recherche) d'aboutir.
+ */
+export const UNCERTAIN_RECHECK_MS = 10 * 60_000
+
+/** Message au marchand pour une issue inconnue. Jamais « Réessayez ». */
+export const UNCERTAIN_MESSAGE = 'Statut incertain, vérification en cours.'
 
 export const MAX_AMOUNT   = 10_000_000
 export const MAX_QUANTITY = 20
@@ -100,16 +120,29 @@ export interface OperationRow {
   updatedAt:      Date
 }
 
-/** Une opération peut être (re)lancée : échouée, ou PENDING abandonnée. */
-export function isRetryable(op: Pick<OperationRow, 'requestStatus' | 'updatedAt'>, now: Date): boolean {
-  if (op.requestStatus === 'FAILED') return true
+/**
+ * Une opération peut être relancée : échec certain uniquement. Une issue
+ * inconnue (UNKNOWN, PENDING abandonnée) passe d'abord par la vérification
+ * chez le transporteur (`reconcileOperation`).
+ */
+export function isRetryable(op: Pick<OperationRow, 'requestStatus'>): boolean {
+  return op.requestStatus === 'FAILED'
+}
+
+/** Issue inconnue chez le transporteur : UNKNOWN, ou PENDING abandonnée. */
+export function isUncertain(op: Pick<OperationRow, 'requestStatus' | 'updatedAt'>, now: Date): boolean {
+  if (op.requestStatus === 'UNKNOWN') return true
   return op.requestStatus === 'PENDING' && now.getTime() - op.updatedAt.getTime() > PENDING_STALE_MS
 }
 
 export interface EligibilityClaim {
   status:     string
   aiDecision: string | null
-  shipment:   { provider: string; externalParcelId: string | null } | null
+  /**
+   * Colis d'origine. Seul un colis VERIFIED (appartenance à la commande
+   * confirmée chez le transporteur) ouvre les opérations logistiques.
+   */
+  shipment:   { provider: string; externalParcelId: string | null; verificationStatus: string } | null
   deliveryOperations: readonly OperationRow[]
 }
 
@@ -122,18 +155,19 @@ function shipmentProvider(claim: Pick<EligibilityClaim, 'shipment'>): DeliveryPr
 /**
  * Actions proposables sur cette réclamation, dans l'ordre. Vide pour un
  * marchand sans intégration active chez le transporteur du colis, une
- * réclamation non approuvée ou sans colis connu. Une opération que le
+ * réclamation non approuvée, sans colis connu ou dont le colis n'est pas
+ * VERIFIED. Une opération que le
  * transporteur ne prend pas en charge (`capabilities`) n'est jamais proposée.
  * `integrationActive` : intégration du transporteur du colis.
  */
 export function availableActions(
   claim:             EligibilityClaim,
   integrationActive: boolean,
-  now:               Date = new Date(),
 ): DeliveryOperationType[] {
   if (!integrationActive || claim.status !== 'APPROVED') return []
   const provider = shipmentProvider(claim)
   if (!provider || !claim.shipment?.externalParcelId) return []
+  if (claim.shipment.verificationStatus !== 'VERIFIED') return []
   const base = claim.aiDecision ? OPERATION_FOR_DECISION[claim.aiDecision] : undefined
   if (!base) return []
   const { capabilities, manualSteps } = DELIVERY_ADAPTERS[provider]
@@ -147,7 +181,7 @@ export function availableActions(
   return candidates.filter((type) => {
     if (!capabilities[OPERATION_CAPABILITY[type]] && !manualSteps?.[type]) return false
     const op = ops.find((o) => o.type === type)
-    return !op || isRetryable(op, now)
+    return !op || isRetryable(op)
   })
 }
 
@@ -156,7 +190,7 @@ export function availableActions(
 const CLAIM_SELECT = {
   id: true, vendorId: true, status: true, aiDecision: true, mlInput: true, description: true, prediction: true,
   customerName: true, customerPhone: true,
-  shipment: { select: { provider: true, externalParcelId: true, matchedProductSku: true } },
+  shipment: { select: { provider: true, externalParcelId: true, matchedProductSku: true, verificationStatus: true } },
   deliveryOperations: { select: { id: true, type: true, requestStatus: true, logisticStatus: true, updatedAt: true } },
 } satisfies Prisma.ClaimSelect
 
@@ -193,7 +227,7 @@ type Ctx =
       credentials: unknown
       parcelId:    string
     }
-  | { ok: false; error: string }
+  | { ok: false; error: string; uncertain?: true }
 
 const NOT_ALLOWED = 'Cette action n’est pas disponible pour cette réclamation.'
 
@@ -202,7 +236,12 @@ async function context(vendorId: string, claimId: string, type: DeliveryOperatio
   if (!claim) return { ok: false, error: 'Réclamation introuvable.' }
   const provider = shipmentProvider(claim)
   const active   = provider ? await isDeliveryIntegrationActive(vendorId, provider) : false
-  if (!provider || !availableActions(claim, active).includes(type)) return { ok: false, error: NOT_ALLOWED }
+  if (!provider || !availableActions(claim, active).includes(type)) {
+    // Issue inconnue : le marchand voit pourquoi rien n'est relancé.
+    const op = claim.deliveryOperations.find((o) => o.type === type)
+    if (op && isUncertain(op, new Date())) return { ok: false, error: UNCERTAIN_MESSAGE, uncertain: true }
+    return { ok: false, error: NOT_ALLOWED }
+  }
 
   const adapter    = DELIVERY_ADAPTERS[provider]
   const manualStep = adapter.manualSteps?.[type] ?? null
@@ -408,44 +447,136 @@ export interface CreateOperationInput {
 export type CreateOperationResult =
   /** `manual` : étape enregistrée « à faire », rien n'a été créé chez le transporteur. */
   | { ok: true; operationId: string; manual?: true }
-  /** `zr` : erreur du transporteur (code historique, conservé pour les appelants). */
-  | { ok: false; error: string; code: 'not_allowed' | 'invalid' | 'busy' | 'zr' }
+  /**
+   * `zr` : erreur du transporteur (code historique, conservé pour les appelants).
+   * `uncertain` : issue inconnue, l'opération sera vérifiée chez le transporteur.
+   */
+  | { ok: false; error: string; code: 'not_allowed' | 'invalid' | 'busy' | 'zr' | 'uncertain' }
 
 function isUniqueViolation(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === 'P2002'
 }
 
+type Slot =
+  | { ok: true; id: string; createdAt: Date; /** Reprise d'une ligne FAILED : chercher l'existant d'abord. */ retry: boolean }
+  | { ok: false; uncertain: boolean }
+
 /**
  * Prend le verrou (réclamation, type) : crée la ligne PENDING, ou reprend une
- * ligne FAILED / PENDING abandonnée par une mise à jour conditionnelle. Deux
- * soumissions simultanées : une seule obtient le verrou.
+ * ligne FAILED par une mise à jour conditionnelle. Deux soumissions
+ * simultanées : une seule obtient le verrou. Une ligne à l'issue inconnue
+ * n'est jamais reprise ici (`uncertain`).
  */
 async function acquireSlot(
   provider: DeliveryProvider,
   claimId:  string,
   type:     DeliveryOperationType,
-  data:    { amount: number; feePayer: DeliveryFeePayer; createdById: string | null },
+  data:    { amount: number; feePayer: DeliveryFeePayer; createdById: string | null; externalReference: string | null },
   now:     Date,
-): Promise<{ id: string } | null> {
+): Promise<Slot> {
   try {
     const row = await prisma.deliveryOperation.create({
       data:   { claimId, provider, type, requestStatus: 'PENDING', ...data },
-      select: { id: true },
+      select: { id: true, createdAt: true },
     })
-    return row
+    return { ok: true, id: row.id, createdAt: row.createdAt, retry: false }
   } catch (err) {
     if (!isUniqueViolation(err)) throw err
   }
   const existing = await prisma.deliveryOperation.findUnique({
     where:  { claimId_type: { claimId, type } },
-    select: { id: true, requestStatus: true, updatedAt: true },
+    select: { id: true, requestStatus: true, updatedAt: true, createdAt: true },
   })
-  if (!existing || !isRetryable(existing, now)) return null
+  if (!existing) return { ok: false, uncertain: false }
+  if (!isRetryable(existing)) return { ok: false, uncertain: isUncertain(existing, now) }
   const { count } = await prisma.deliveryOperation.updateMany({
     where: { id: existing.id, requestStatus: existing.requestStatus, updatedAt: existing.updatedAt },
     data:  { ...data, requestStatus: 'PENDING', errorMessage: null, logisticStatus: null },
   })
-  return count === 1 ? { id: existing.id } : null
+  return count === 1
+    ? { ok: true, id: existing.id, createdAt: existing.createdAt, retry: true }
+    : { ok: false, uncertain: false }
+}
+
+const BUSY_MESSAGE = 'Cette opération est déjà en cours de création ou déjà créée.'
+
+function busy(vendorId: string, claimId: string, type: DeliveryOperationType, uncertain: boolean): CreateOperationResult {
+  log.info('delivery.operation_busy', { vendorId, claimId, type, uncertain })
+  return uncertain
+    ? { ok: false, code: 'uncertain', error: UNCERTAIN_MESSAGE }
+    : { ok: false, code: 'busy', error: BUSY_MESSAGE }
+}
+
+/**
+ * Rattache ce que le transporteur a créé à la ligne `operationId`, si elle est
+ * toujours dans l'état attendu (`from`, et `updatedAt` s'il est donné) : passe
+ * en CREATED, colis enregistrés, étape manuelle éventuelle « à faire ». false :
+ * la ligne a changé entre-temps (déjà rattachée par un autre processus).
+ * Lève sur une erreur de base de données.
+ */
+async function attachOperation(
+  operationId: string,
+  from:        { requestStatus: DeliveryOperationRequestStatus; updatedAt?: Date },
+  result:      CreatedOperation,
+  followUp:    DeliveryManualStep | null,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.deliveryOperation.updateMany({
+      where: { id: operationId, requestStatus: from.requestStatus, ...(from.updatedAt ? { updatedAt: from.updatedAt } : {}) },
+      data:  {
+        requestStatus:  'CREATED',
+        logisticStatus: 'CREATED',
+        deliveryPrice:  result.deliveryPrice,
+        returnPrice:    result.returnPrice,
+        errorMessage:   null,
+        ...(followUp ? { manualStep: followUp, manualConfirmedAt: null, manualConfirmedById: null } : {}),
+      },
+    })
+    if (count !== 1) return false
+    if (result.parcels.length > 0) {
+      await tx.deliveryParcel.createMany({
+        data: result.parcels.map((p) => ({
+          operationId,
+          role:             p.role,
+          externalParcelId: p.externalParcelId,
+          trackingNumber:   p.trackingNumber,
+          ...(p.initialState ? { rawStateName: p.initialState } : {}),
+        })),
+      })
+    }
+    return true
+  })
+}
+
+/**
+ * Un colis retrouvé est déjà suivi par une AUTRE opération de ce marchand chez
+ * ce transporteur : ce n'est pas la nôtre (ex. Ecotrack, dont la référence
+ * dépend de la commande : deux réclamations d'une même commande la partagent).
+ * Jamais rattaché deux fois.
+ */
+async function trackedElsewhere(
+  operationId: string,
+  provider:    DeliveryProvider,
+  vendorId:    string,
+  result:      CreatedOperation,
+): Promise<boolean> {
+  for (const p of result.parcels) {
+    const other = await prisma.deliveryParcel.findFirst({
+      where:  { externalParcelId: p.externalParcelId, operationId: { not: operationId }, operation: { provider, claim: { vendorId } } },
+      select: { id: true },
+    })
+    if (other) return true
+  }
+  return false
+}
+
+/** Passe la ligne en UNKNOWN, au mieux (n'échoue jamais). */
+async function markUncertain(operationId: string, from: DeliveryOperationRequestStatus): Promise<void> {
+  await prisma.deliveryOperation
+    .updateMany({ where: { id: operationId, requestStatus: from }, data: { requestStatus: 'UNKNOWN', errorMessage: UNCERTAIN_MESSAGE } })
+    .catch((err: unknown) => {
+      log.error('delivery.operation_mark_uncertain_failed', { operationId, err: err instanceof Error ? err.name : 'unknown' })
+    })
 }
 
 function validQuantity(q: number | undefined): number | null {
@@ -478,7 +609,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   }
 
   const ctx = await context(vendorId, claimId, type)
-  if (!ctx.ok) return { ok: false, code: 'not_allowed', error: ctx.error }
+  if (!ctx.ok) return { ok: false, code: ctx.uncertain ? 'uncertain' : 'not_allowed', error: ctx.error }
   const { adapter, provider } = ctx
 
   if (ctx.manualStep) return createManualOperation(input, provider, ctx.manualStep, amount, now)
@@ -505,20 +636,56 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     return { ok: false, code: 'zr', error: adapter.errorMessage(err, 'read') }
   }
 
-  // 3. Verrou anti double soumission, AVANT l'appel de création.
-  const slot = await acquireSlot(provider, claimId, type, { amount, feePayer: input.feePayer, createdById: input.userId }, now)
-  if (!slot) {
-    log.info('delivery.operation_busy', { vendorId, claimId, type })
-    return { ok: false, code: 'busy', error: 'Cette opération est déjà en cours de création ou déjà créée.' }
+  // 3. Verrou anti double soumission, AVANT l'appel de création, avec la
+  //    référence qui permettra de retrouver l'opération chez le transporteur.
+  const reference = adapter.operationReference(request)
+  const slot = await acquireSlot(
+    provider, claimId, type,
+    { amount, feePayer: input.feePayer, createdById: input.userId, externalReference: reference },
+    now,
+  )
+  if (!slot.ok) return busy(vendorId, claimId, type, slot.uncertain)
+
+  const followUp = adapter.parcelManualSteps?.[type] ?? null
+  const logCtx   = { vendorId, claimId, type, operationId: slot.id }
+
+  // 4. Nouvelle tentative : l'opération existe peut-être déjà chez le
+  //    transporteur (tentative précédente aboutie à son insu). Trouvée, elle
+  //    est rattachée au lieu d'être recréée.
+  if (slot.retry) {
+    let existing: CreatedOperation | null
+    try {
+      existing = await adapter.findExistingOperation(ctx.credentials, type, { reference, since: slot.createdAt })
+    } catch (err) {
+      await onProviderError(vendorId, provider, err, 'delivery.operation_lookup_failed', logCtx)
+      const message = err instanceof OperationInputError ? err.message : adapter.errorMessage(err, 'read')
+      await prisma.deliveryOperation.update({ where: { id: slot.id }, data: { requestStatus: 'FAILED', errorMessage: message } })
+      return { ok: false, code: 'zr', error: message }
+    }
+    if (existing && (await trackedElsewhere(slot.id, provider, vendorId, existing))) {
+      // Celle d'une autre réclamation : la nôtre n'existe pas, elle est créée.
+      log.warn('delivery.operation_lookup_foreign', logCtx)
+    } else if (existing) {
+      return persistCreated(slot.id, existing, followUp, logCtx, 'delivery.operation_attached')
+    }
   }
 
-  // 4. Création chez le transporteur.
+  // 5. Création chez le transporteur.
   let result: CreatedOperation
   try {
     result = await adapter.createOperation(ctx.credentials, type, request)
   } catch (err) {
-    await onProviderError(vendorId, provider, err, 'delivery.operation_create_failed', { claimId, type, operationId: slot.id })
-    const message = adapter.errorMessage(err, 'create')
+    await onProviderError(vendorId, provider, err, 'delivery.operation_create_failed', logCtx)
+    if (createOutcome(err) === 'unknown') {
+      // Peut-être créée chez le transporteur : aucune relance libre.
+      await prisma.deliveryOperation.update({
+        where: { id: slot.id },
+        data:  { requestStatus: 'UNKNOWN', errorMessage: UNCERTAIN_MESSAGE },
+      })
+      log.warn('delivery.operation_uncertain', logCtx)
+      return { ok: false, code: 'uncertain', error: UNCERTAIN_MESSAGE }
+    }
+    const message = err instanceof OperationInputError ? err.message : adapter.errorMessage(err, 'create')
     await prisma.deliveryOperation.update({
       where: { id: slot.id },
       data:  { requestStatus: 'FAILED', errorMessage: message },
@@ -526,50 +693,44 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     return { ok: false, code: 'zr', error: message }
   }
 
-  // 5. Enregistrement de ce que le transporteur a créé, et de l'étape
+  // 6. Enregistrement de ce que le transporteur a créé, et de l'étape
   //    éventuelle laissée ensuite au marchand.
-  const parcels  = result.parcels
-  const followUp = adapter.parcelManualSteps?.[type] ?? null
+  return persistCreated(slot.id, result, followUp, logCtx, 'delivery.operation_created')
+}
 
+/**
+ * Enregistre l'opération créée (ou retrouvée) chez le transporteur sur la
+ * ligne PENDING détenue. Écriture échouée : la ligne passe en UNKNOWN (elle
+ * existe chez le transporteur) et sera rattachée par la vérification.
+ */
+async function persistCreated(
+  operationId: string,
+  result:      CreatedOperation,
+  followUp:    DeliveryManualStep | null,
+  logCtx:      { vendorId: string; claimId: string; type: DeliveryOperationType; operationId: string },
+  event:       'delivery.operation_created' | 'delivery.operation_attached',
+): Promise<CreateOperationResult> {
+  let attached: boolean
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.deliveryOperation.update({
-        where: { id: slot.id },
-        data:  {
-          requestStatus:  'CREATED',
-          logisticStatus: 'CREATED',
-          deliveryPrice:  result.deliveryPrice,
-          returnPrice:    result.returnPrice,
-          errorMessage:   null,
-          ...(followUp ? { manualStep: followUp, manualConfirmedAt: null, manualConfirmedById: null } : {}),
-        },
-      })
-      if (parcels.length > 0) {
-        await tx.deliveryParcel.createMany({
-          data: parcels.map((p) => ({
-            operationId:      slot.id,
-            role:             p.role,
-            externalParcelId: p.externalParcelId,
-            trackingNumber:   p.trackingNumber,
-            ...(p.initialState ? { rawStateName: p.initialState } : {}),
-          })),
-        })
-      }
-    })
+    attached = await attachOperation(operationId, { requestStatus: 'PENDING' }, result, followUp)
   } catch (err) {
-    // Créée chez le transporteur, mais pas enregistrée : la ligne reste PENDING. Les
-    // identifiants de colis (pas des données client) permettent de la rattacher.
+    // Les identifiants de colis (pas des données client) permettent de la rattacher.
     log.error('delivery.operation_persist_failed', {
-      vendorId, claimId, type, operationId: slot.id,
-      parcels: parcels.map((p) => p.externalParcelId),
+      ...logCtx,
+      parcels: result.parcels.map((p) => p.externalParcelId),
       err: err instanceof Error ? err.name : 'unknown',
     })
-    throw err
+    await markUncertain(operationId, 'PENDING')
+    return { ok: false, code: 'uncertain', error: UNCERTAIN_MESSAGE }
   }
-
-  if (parcels.length === 0) log.warn('delivery.operation_untracked', { vendorId, claimId, type, operationId: slot.id })
-  log.info('delivery.operation_created', { vendorId, claimId, type, operationId: slot.id })
-  return { ok: true, operationId: slot.id }
+  if (!attached) {
+    // Ligne reprise entre-temps (ex. vérification concurrente) : rien à écrire.
+    log.warn('delivery.operation_attach_skipped', logCtx)
+    return { ok: false, code: 'busy', error: BUSY_MESSAGE }
+  }
+  if (result.parcels.length === 0) log.warn('delivery.operation_untracked', logCtx)
+  log.info(event, logCtx)
+  return { ok: true, operationId }
 }
 
 /** Étape manuelle enregistrée « à faire », sous le même verrou (réclamation, type). */
@@ -581,11 +742,12 @@ async function createManualOperation(
   now:        Date,
 ): Promise<CreateOperationResult> {
   const { vendorId, claimId, type } = input
-  const slot = await acquireSlot(provider, claimId, type, { amount, feePayer: input.feePayer, createdById: input.userId }, now)
-  if (!slot) {
-    log.info('delivery.operation_busy', { vendorId, claimId, type })
-    return { ok: false, code: 'busy', error: 'Cette opération est déjà en cours de création ou déjà créée.' }
-  }
+  const slot = await acquireSlot(
+    provider, claimId, type,
+    { amount, feePayer: input.feePayer, createdById: input.userId, externalReference: null },
+    now,
+  )
+  if (!slot.ok) return busy(vendorId, claimId, type, slot.uncertain)
   await prisma.deliveryOperation.update({
     where: { id: slot.id },
     data:  {
@@ -595,6 +757,130 @@ async function createManualOperation(
   })
   log.info('delivery.manual_step_created', { vendorId, claimId, type, operationId: slot.id, manualStep })
   return { ok: true, operationId: slot.id, manual: true }
+}
+
+// ── Vérification des issues inconnues ───────────────────────────────────────
+
+const UNCERTAIN_SELECT = {
+  id: true, claimId: true, type: true, provider: true, requestStatus: true,
+  createdAt: true, updatedAt: true, externalReference: true,
+  claim: { select: { vendorId: true } },
+} satisfies Prisma.DeliveryOperationSelect
+
+type UncertainRow = Prisma.DeliveryOperationGetPayload<{ select: typeof UNCERTAIN_SELECT }>
+
+/**
+ * `attached` : retrouvée chez le transporteur et rattachée (CREATED) ;
+ * `failed` : introuvable après UNCERTAIN_RECHECK_MS, passée en FAILED (une
+ * nouvelle tentative cherchera encore l'existant avant de créer) ;
+ * `pending` : toujours incertaine (trop tôt, transporteur injoignable,
+ * intégration inactive, ou ligne modifiée entre-temps).
+ */
+export type ReconcileOutcome = 'attached' | 'failed' | 'pending'
+
+/**
+ * Résout une opération à l'issue inconnue en la cherchant chez le
+ * transporteur par sa référence. Ne crée jamais rien chez lui. Les écritures
+ * sont conditionnées à l'état lu : deux vérifications simultanées n'en
+ * appliquent qu'une. Lève sur une erreur de base de données.
+ */
+async function reconcileOperation(op: UncertainRow, now: Date): Promise<ReconcileOutcome> {
+  const vendorId = op.claim.vendorId
+  const from     = { requestStatus: op.requestStatus, updatedAt: op.updatedAt }
+  const logCtx   = { vendorId, claimId: op.claimId, type: op.type, operationId: op.id }
+  const settled  = now.getTime() - op.updatedAt.getTime() >= UNCERTAIN_RECHECK_MS
+
+  if (op.externalReference) {
+    const adapter = DELIVERY_ADAPTERS[op.provider]
+    const creds   = await getActiveDeliveryCredentials(vendorId, op.provider)
+    if (!creds.ok) return 'pending'
+    let found: CreatedOperation | null
+    try {
+      found = await adapter.findExistingOperation(creds.credentials, op.type, {
+        reference: op.externalReference,
+        since:     op.createdAt,
+      })
+    } catch (err) {
+      await onProviderError(vendorId, op.provider, err, 'delivery.operation_reconcile_failed', logCtx)
+      return 'pending'
+    }
+    if (found && (await trackedElsewhere(op.id, op.provider, vendorId, found))) {
+      log.warn('delivery.operation_lookup_foreign', logCtx)
+      found = null
+    }
+    if (found) {
+      const attached = await attachOperation(op.id, from, found, adapter.parcelManualSteps?.[op.type] ?? null)
+      if (attached) log.info('delivery.operation_reconciled', { ...logCtx, outcome: 'attached' })
+      return attached ? 'attached' : 'pending'
+    }
+  }
+  // Sans référence (ligne antérieure, ou étape manuelle) : rien à chercher ;
+  // la nouvelle tentative cherchera l'existant avant de créer.
+  if (!settled) return 'pending'
+
+  const carrier = await carrierLabel(vendorId, op.provider)
+  const { count } = await prisma.deliveryOperation.updateMany({
+    where: { id: op.id, ...from },
+    data:  { requestStatus: 'FAILED', errorMessage: `Opération introuvable chez ${carrier} : vous pouvez la relancer.` },
+  })
+  if (count === 1) log.info('delivery.operation_reconciled', { ...logCtx, outcome: 'failed' })
+  return count === 1 ? 'failed' : 'pending'
+}
+
+/**
+ * Vérifie les opérations incertaines d'une réclamation du marchand (ouverture
+ * de la réclamation). Bornée par réclamation. Renvoie les opérations
+ * rattachées, à notifier par l'appelant. N'échoue jamais.
+ */
+export async function reconcileClaimOperations(vendorId: string, claimId: string): Promise<string[]> {
+  try {
+    const now  = new Date()
+    const rows = await prisma.deliveryOperation.findMany({
+      where:  { claimId, requestStatus: { in: ['UNKNOWN', 'PENDING'] } },
+      select: UNCERTAIN_SELECT,
+    })
+    // Isolation : le vendorId vient de la session.
+    const uncertain = rows.filter((op) => op.claim.vendorId === vendorId && isUncertain(op, now))
+    if (uncertain.length === 0) return []
+    if (!(await checkRateLimit(`delivery-reconcile:${claimId}`, 10, 10 * 60_000))) return []
+    const attached: string[] = []
+    for (const op of uncertain) {
+      if ((await reconcileOperation(op, now)) === 'attached') attached.push(op.id)
+    }
+    return attached
+  } catch (err) {
+    log.error('delivery.reconcile_claim_error', { vendorId, claimId, err: err instanceof Error ? err.name : 'unknown' })
+    return []
+  }
+}
+
+/**
+ * Tâche planifiée : vérifie les opérations incertaines, les plus anciennes
+ * d'abord, une à une. Renvoie les opérations rattachées, à notifier.
+ */
+export async function reconcileUncertainOperations(limit = 50): Promise<{ checked: number; attached: string[]; failed: number }> {
+  const now  = new Date()
+  const rows = await prisma.deliveryOperation.findMany({
+    where:   { requestStatus: { in: ['UNKNOWN', 'PENDING'] } },
+    orderBy: { updatedAt: 'asc' },
+    take:    limit,
+    select:  UNCERTAIN_SELECT,
+  })
+  const attached: string[] = []
+  let checked = 0
+  let failed  = 0
+  for (const op of rows) {
+    if (!isUncertain(op, now)) continue
+    checked++
+    try {
+      const outcome = await reconcileOperation(op, now)
+      if (outcome === 'attached') attached.push(op.id)
+      if (outcome === 'failed') failed++
+    } catch (err) {
+      log.error('delivery.reconcile_error', { operationId: op.id, err: err instanceof Error ? err.name : 'unknown' })
+    }
+  }
+  return { checked, attached, failed }
 }
 
 // ── Confirmation d'une étape manuelle ────────────────────────────────────────

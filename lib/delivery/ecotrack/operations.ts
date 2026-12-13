@@ -58,7 +58,7 @@ import {
   type EcotrackOrderInput,
 } from './client'
 import { ECOTRACK_PENDING_VALIDATION_STATUS } from './states'
-import { orderProductsText } from './shipments'
+import { ECOTRACK_ORDER_WINDOW, findOrdersByReference, orderProductsText } from './shipments'
 
 /** Demande préparée par `buildEcotrackOperation`, opaque pour le code métier. */
 export interface EcotrackOperationRequest {
@@ -80,7 +80,7 @@ export function ecotrackErrorMessage(err: unknown, phase: 'read' | 'create', fal
     case 'unreachable':  return `${carrier} est injoignable. Réessayez.`
     case 'timeout':
       return phase === 'create'
-        ? `${carrier} n’a pas répondu à temps. Le colis a peut-être été créé : vérifiez dans votre espace ${carrier} avant de réessayer.`
+        ? `${carrier} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${carrier} n’a pas répondu à temps. Réessayez.`
     case 'unexpected':
       if (err.detail) return `${carrier} a refusé la demande : ${err.detail}`
@@ -265,6 +265,45 @@ export async function createEcotrackOperation(auth: EcotrackAuth, request: Ecotr
       externalParcelId: tracking,
       trackingNumber:   tracking,
       ...(validated ? {} : { initialState: ECOTRACK_PENDING_VALIDATION_STATUS }),
+    }],
+    deliveryPrice: null,
+    returnPrice:   null,
+  }
+}
+
+/**
+ * Commande déjà créée sous cette `reference` (`…-ECH`, `-REN`, `-PCK`) :
+ * parcours de get/orders (`findOrdersByReference`) autour de la première
+ * demande (`since`), ou sur les 90 derniers jours si elle est plus ancienne
+ * que la fenêtre. `null` : aucune. Plusieurs : `OperationInputError`. L'état
+ * lu (`status`) est repris comme état courant du colis. Lève.
+ */
+export async function findExistingEcotrackOperation(
+  auth:      EcotrackAuth,
+  type:      DeliveryOperationType,
+  reference: string,
+  options:   { since: Date; signal?: AbortSignal; now?: Date },
+): Promise<CreatedOperation | null> {
+  const now = options.now ?? new Date()
+  const recent = now.getTime() - options.since.getTime() < ECOTRACK_ORDER_WINDOW.after * 86_400_000
+  const orders = await findOrdersByReference(auth, reference, {
+    signal:    options.signal,
+    now,
+    orderDate: recent ? options.since : null,
+  })
+  if (orders.length === 0) return null
+  if (orders.length > 1) {
+    throw new OperationInputError(
+      `Plusieurs commandes portent déjà la référence ${reference} chez ${auth.company.name}. Vérifiez dans votre espace ${auth.company.name}.`,
+    )
+  }
+  const order = orders[0]
+  return {
+    parcels: [{
+      role:             PLAN[type].role,
+      externalParcelId: order.tracking,
+      trackingNumber:   order.tracking,
+      ...(order.status ? { initialState: order.status } : {}),
     }],
     deliveryPrice: null,
     returnPrice:   null,

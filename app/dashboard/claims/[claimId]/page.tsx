@@ -21,8 +21,7 @@ import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
 import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
 import { carrierLabel }          from '@/lib/delivery/carrier-label'
-import { refreshClaimParcels }   from '@/lib/delivery/parcel-polling'
-import { notifyOperationCompleted, notifyOperationFailed } from '@/lib/services/logistics-notification'
+import { refreshClaimLogistics } from '@/lib/delivery/claim-refresh'
 import { after }                 from 'next/server'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
@@ -180,14 +179,11 @@ export default async function ClaimDetailPage({
   const decision  = displayDecision ? RESOLUTION_CONFIG[displayDecision] : null
   const lastEvent = claim.decisionEvents.at(-1)
 
-  // Colis des transporteurs sans webhook (Yalidine, Guepex) : nouveaux états relus à
-  // l'ouverture, au plus toutes les 5 minutes. Ne lève jamais : une erreur du
-  // transporteur laisse l'affichage tel quel.
-  const polled = await refreshClaimParcels(claim.id).catch(() => null)
-  for (const t of polled?.transitions ?? []) {
-    if (t.to === 'COMPLETED') after(() => notifyOperationCompleted(t.operationId, t.type))
-    if (t.to === 'FAILED')    after(() => notifyOperationFailed(t.operationId))
-  }
+  // Marchand seulement : colis des transporteurs sans webhook (Yalidine, Guepex)
+  // relus à l'ouverture, au plus toutes les 5 minutes, et opérations à l'issue
+  // inconnue vérifiées chez le transporteur. Admin : aucun appel au
+  // transporteur. Ne lève jamais : une erreur laisse l'affichage tel quel.
+  await refreshClaimLogistics(claim.id, { isAdmin, vendorId: vendorId ?? null }, after)
 
   // Logistique : affichée seulement si une action est possible ou qu'une
   // opération existe (marchands sans transporteur : rien ne change). Admin : lecture seule.

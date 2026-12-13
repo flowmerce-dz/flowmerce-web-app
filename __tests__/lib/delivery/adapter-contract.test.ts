@@ -23,7 +23,7 @@ const ALL: DeliveryCapabilities = {
 const claim = (aiDecision: string, deliveryOperations: Parameters<typeof availableActions>[0]['deliveryOperations'] = []) => ({
   status:   'APPROVED',
   aiDecision,
-  shipment: { provider: 'ZR_EXPRESS', externalParcelId: 'p1' },
+  shipment: { provider: 'ZR_EXPRESS', externalParcelId: 'p1', verificationStatus: 'VERIFIED' },
   deliveryOperations,
 })
 
@@ -50,7 +50,7 @@ describe('availableActions — capacités du transporteur', () => {
   })
 
   it('transporteur inconnu de Flowmerce : rien', () => {
-    expect(availableActions({ ...claim('Exchange'), shipment: { provider: 'AUTRE', externalParcelId: 'p1' } }, true)).toEqual([])
+    expect(availableActions({ ...claim('Exchange'), shipment: { provider: 'AUTRE', externalParcelId: 'p1', verificationStatus: 'VERIFIED' } }, true)).toEqual([])
   })
 })
 

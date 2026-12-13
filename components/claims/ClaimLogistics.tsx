@@ -201,7 +201,8 @@ function ManualConfirm({ claimId, op }: { claimId: string; op: OperationView & {
 function OperationItem({ claimId, op, provider }: { claimId: string; op: OperationView; provider: string }) {
   const manual = op.manualStep;
   const status =
-    op.requestStatus === "PENDING" ? { label: op.stalePending ? "Création non confirmée" : "Création en cours", cls: TONE.neutral }
+    op.uncertain ? { label: "Statut incertain", cls: TONE.warning }
+    : op.requestStatus === "PENDING" ? { label: "Création en cours", cls: TONE.neutral }
     : op.requestStatus === "FAILED" ? { label: "Création échouée", cls: TONE.danger }
     : manual ? (op.manualConfirmedAt ? { label: MANUAL_DONE[manual], cls: TONE.success } : { label: "À faire par vous", cls: TONE.warning })
     : LOGISTIC_LABEL[op.logisticStatus ?? "CREATED"];
@@ -222,9 +223,10 @@ function OperationItem({ claimId, op, provider }: { claimId: string; op: Operati
           {op.errorMessage}
         </p>
       )}
-      {op.stalePending && (
-        <p className="mt-2 text-[12px] text-warning">
-          La création n’a pas été confirmée. Vérifiez dans votre espace {provider} avant de réessayer.
+      {op.uncertain && (
+        <p role="status" className="mt-2 text-[12px] text-warning">
+          Statut incertain, vérification en cours. L’opération est recherchée chez {provider} : elle
+          sera rattachée si elle y existe, sans être recréée.
         </p>
       )}
       {manual && op.requestStatus === "CREATED" && !op.manualConfirmedAt && (

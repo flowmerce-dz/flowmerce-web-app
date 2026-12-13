@@ -242,7 +242,7 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
   // Opération logistique créée chez le transporteur : statut et n° de suivi.
   // Une création en cours ou échouée reste interne au marchand.
   const logistics = claimLogistics(claim.deliveryOperations)
-  if (logistics && logistics.key !== 'REQUEST_PENDING' && logistics.key !== 'REQUEST_FAILED') {
+  if (logistics && logistics.key !== 'REQUEST_PENDING' && logistics.key !== 'REQUEST_FAILED' && logistics.key !== 'REQUEST_UNCERTAIN') {
     const op       = claim.deliveryOperations.find((o) => o.type === logistics.type)
     const tracking = op?.parcels.find((p) => p.role === 'NEW')?.trackingNumber
       ?? op?.parcels.find((p) => p.role === 'RETURN')?.trackingNumber

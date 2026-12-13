@@ -44,7 +44,7 @@ import { parseEcotrackActivityDate, parseEcotrackDate } from '@/lib/delivery/eco
 import { ECOTRACK_SEARCH_MAX_PAGES, ecotrackSearchRange } from '@/lib/delivery/ecotrack/shipments'
 import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
 import { AVAILABLE_DELIVERY_PROVIDER_KEYS, DELIVERY_PROVIDERS, deliveryCarrierLabel } from '@/lib/delivery/providers'
-import { availableActions, confirmManualStep, createOperation, prepareOperation } from '@/lib/delivery/operations'
+import { availableActions, confirmManualStep, createOperation, prepareOperation, reconcileClaimOperations } from '@/lib/delivery/operations'
 import { verifyClaimShipment } from '@/lib/delivery/claim-verification'
 import { computeLogisticStatus, withManualStep } from '@/lib/delivery/logistic-status'
 import { pollAllParcels, refreshClaimParcels, type Clock } from '@/lib/delivery/parcel-polling'
@@ -419,8 +419,9 @@ const verify = (o: { orderId?: string; trackingNumber?: string | null; phone?: s
     productSku: null, productName: 'Nike Air Max 42', trackingNumber: o.trackingNumber, orderDate: o.orderDate,
   })
 
-describe('vérification par n° de suivi : get/tracking/info, lecture directe', () => {
-  it('livré (activité livred) : VERIFIED, date de livraison = date de livred, aucune recherche get/orders', async () => {
+describe('vérification par n° de suivi : commande relue (reference === n° de commande), puis historique', () => {
+  it('livré (activité livred) : VERIFIED, date de livraison = date de livred, aucun parcours de get/orders', async () => {
+    fake.state.orders.push(ecotrackOrder({ tracking: 'ECQ777', reference: 'CMD-1' }))
     fake.state.activity.ECQ777 = [
       act('order_information_received_by_carrier', '2026-12-01'),
       act('livred', '2026-12-06', '15:00'),
@@ -434,23 +435,63 @@ describe('vérification par n° de suivi : get/tracking/info, lecture directe', 
         deliveredAt: new Date('2026-12-06T14:00:00Z'), flags: [],
       },
     })
-    expect(paths()).toEqual(['GET /api/v1/get/tracking/info'])
+    // Lecture ciblée de la commande par n° de suivi (une seule page), puis son historique.
+    expect(paths()).toEqual(['GET /api/v1/get/orders', 'GET /api/v1/get/tracking/info'])
     expect(fake.state.requests[0].url.searchParams.get('tracking')).toBe('ECQ777')
+    expect(fake.state.requests[1].url.searchParams.get('tracking')).toBe('ECQ777')
     expectOnlyHost(ANDERSON)
   })
 
+  it('n° de suivi d’une AUTRE commande du marchand : PARCEL_NOT_FOUND, colis jamais retenu', async () => {
+    fake.state.orders.push(ecotrackOrder({ tracking: 'ECQ888', reference: 'CMD-2' }))
+    fake.state.activity.ECQ888 = [act('livred', '2026-12-06')]
+    const res = await verify({ orderId: 'CMD-1', trackingNumber: 'ECQ888' })
+    expect(res).toMatchObject({ outcome: 'recorded', shipment: { verificationStatus: 'PARCEL_NOT_FOUND', externalParcelId: null } })
+    // Historique jamais lu : la commande ne correspond pas.
+    expect(paths()).toEqual(['GET /api/v1/get/orders'])
+  })
+
+  it('commande sans reference, ou reference voisine (CMD-10, cmd-1) : refusée', async () => {
+    fake.state.orders.push(
+      ecotrackOrder({ tracking: 'ECQ1A', reference: null }),
+      ecotrackOrder({ tracking: 'ECQ1B', reference: 'CMD-10' }),
+      ecotrackOrder({ tracking: 'ECQ1C', reference: 'cmd-1' }),
+    )
+    for (const t of ['ECQ1A', 'ECQ1B', 'ECQ1C']) {
+      fake.state.activity[t] = [act('livred', '2026-12-06')]
+      expect(await verify({ trackingNumber: t })).toMatchObject({ shipment: { verificationStatus: 'PARCEL_NOT_FOUND', externalParcelId: null } })
+    }
+  })
+
   it('pas encore livré : refus PARCEL_NOT_DELIVERED ; retour sans livraison : PARCEL_RETURNED', async () => {
+    fake.state.orders.push(ecotrackOrder({ tracking: 'ECQ1', status: 'en_livraison' }), ecotrackOrder({ tracking: 'ECQ2', status: 'en_livraison' }))
     fake.state.activity.ECQ1 = [act('dispatched_to_driver', '2026-12-06')]
     expect(await verify({ trackingNumber: 'ECQ1' })).toMatchObject({ outcome: 'blocked', code: 'PARCEL_NOT_DELIVERED' })
     fake.state.activity.ECQ2 = [act('attempt_delivery', '2026-12-06'), act('return_asked', '2026-12-07')]
     expect(await verify({ trackingNumber: 'ECQ2' })).toMatchObject({ outcome: 'blocked', code: 'PARCEL_RETURNED' })
   })
 
-  it('n° inconnu (404) : PARCEL_NOT_FOUND ; Ecotrack injoignable : UNVERIFIED, colis gardé', async () => {
+  it('n° inconnu : PARCEL_NOT_FOUND ; Ecotrack injoignable : UNVERIFIED, n° fourni JAMAIS retenu comme colis', async () => {
     expect(await verify({ trackingNumber: 'ECQ404' })).toMatchObject({ outcome: 'recorded', shipment: { verificationStatus: 'PARCEL_NOT_FOUND' } })
     fake.networkError()
     expect(await verify({ trackingNumber: 'ECQ9' })).toMatchObject({
-      outcome: 'recorded', shipment: { verificationStatus: 'UNVERIFIED', externalParcelId: 'ECQ9', deliveredAt: null },
+      outcome: 'recorded', shipment: { verificationStatus: 'UNVERIFIED', externalParcelId: null, trackingNumber: null, deliveredAt: null },
+    })
+  })
+
+  it('erreur APRÈS la lecture de la commande (historique) : seul le colis de CETTE commande est gardé', async () => {
+    fake.state.orders.push(ecotrackOrder({ tracking: 'ECQ55', reference: 'CMD-1', status: 'en_livraison' }))
+    // get/orders répond (commande de CMD-1), puis get/tracking/info échoue.
+    fake.respond({
+      status: 200,
+      body:   {
+        current_page: 1, data: [ecotrackOrder({ tracking: 'ECQ55', reference: 'CMD-1', status: 'en_livraison' })],
+        last_page: 1, next_page_url: null, per_page: 50, total: 1,
+      },
+    })
+    fake.networkError()
+    expect(await verify({ trackingNumber: 'ECQ55' })).toMatchObject({
+      shipment: { verificationStatus: 'UNVERIFIED', externalParcelId: 'ECQ55' },
     })
   })
 
@@ -585,8 +626,9 @@ describe('vérification par parcours : get/orders paginé, correspondance exacte
     const signal = AbortSignal.timeout(20)
     expect(await ecotrackAdapter.findOriginalShipment(CREDS, 'CMD-1', { signal })).toEqual({ status: 'error', code: 'timeout', parcel: null })
     fake.hang()
+    // N° de suivi fourni par le client, commande non relue : rien n'est retenu.
     expect(await ecotrackAdapter.findOriginalShipment(CREDS, 'CMD-1', { signal: AbortSignal.timeout(20), trackingNumber: 'ECQ9' }))
-      .toEqual({ status: 'error', code: 'timeout', parcel: { externalParcelId: 'ECQ9', trackingNumber: 'ECQ9' } })
+      .toEqual({ status: 'error', code: 'timeout', parcel: null })
   })
 
   it('token refusé (401) : UNVERIFIED et intégration « à reconnecter »', async () => {
@@ -791,7 +833,7 @@ describe('opérations : création et validation', () => {
   it('messages d’erreur au nom de la société', () => {
     const err = (code: 'unauthorized' | 'rate_limited' | 'unreachable' | 'timeout') => new EcotrackError(code, 'Anderson Delivery')
     expect(ecotrackAdapter.errorMessage(err('unauthorized'), 'read')).toBe('Token Anderson Delivery refusé. Reconnectez Anderson Delivery dans Intégration livraison.')
-    expect(ecotrackAdapter.errorMessage(err('timeout'), 'create')).toContain('vérifiez dans votre espace Anderson Delivery avant de réessayer')
+    expect(ecotrackAdapter.errorMessage(err('timeout'), 'create')).toBe('Anderson Delivery n’a pas répondu à temps. Statut incertain, vérification en cours.')
     expect(ecotrackAdapter.messages.credentialsUnreadable).toContain('Reconnectez-la')
   })
 })
@@ -807,7 +849,7 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
     h.db.t.claims.push({
       id: CLAIM, vendorId: VENDOR, status: 'APPROVED', aiDecision, customerName: 'Ahmed Benali', customerPhone: '0555123456',
       mlInput: { Return_Reason: 'Produit défectueux' }, description: '', prediction: { productPrice: 8900 },
-      shipment: { provider: 'ECOTRACK', externalParcelId: original.tracking, matchedProductSku: null },
+      shipment: { provider: 'ECOTRACK', externalParcelId: original.tracking, matchedProductSku: null, verificationStatus: 'VERIFIED' },
     })
   }
   const claimRow = async () => (await h.db.prisma.claim.findUnique({ where: { id: CLAIM } }))! as never
@@ -888,6 +930,68 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
     expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED' })
     expect(h.db.t.parcels).toHaveLength(0)
     expect(availableActions(await claimRow(), true)).toEqual(['EXCHANGE'])
+  })
+
+  it('refus certain puis relance : get/orders cherché AVANT create/order (référence CMD-1-ECH)', async () => {
+    seed('Exchange')
+    fake.state.createResult['CMD-1-ECH'] = { status: 200, body: { success: false, error: 10002, message: 'Wilaya fermée' } }
+    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED', externalReference: 'CMD-1-ECH' })
+    delete fake.state.createResult['CMD-1-ECH']
+    fake.state.requests.length = 0
+
+    expect((await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })).ok).toBe(true)
+    const order = fake.state.requests.map((r) => `${r.method} ${r.url.pathname}`)
+    expect(order.indexOf('GET /api/v1/get/orders')).toBeLessThan(order.indexOf('POST /api/v1/create/order'))
+  })
+
+  it('issue inconnue (5xx) : UNKNOWN « Statut incertain », second clic sans nouvel appel create/order', async () => {
+    seed('Exchange')
+    fake.state.createResult['CMD-1-ECH'] = { status: 503, body: {} }
+    const first = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(first).toEqual({ ok: false, code: 'uncertain', error: 'Statut incertain, vérification en cours.' })
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'UNKNOWN' })
+    expect(availableActions(await claimRow(), true)).toEqual([])
+
+    delete fake.state.createResult['CMD-1-ECH']
+    const again = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(again).toMatchObject({ ok: false, code: 'uncertain' })
+    expect(fake.state.created).toHaveLength(1)
+  })
+
+  it('créée chez Ecotrack mais réponse perdue : la vérification la retrouve par référence et la rattache', async () => {
+    seed('Exchange')
+    // La commande existe chez Ecotrack (traitée), mais la réponse est un 504.
+    const lost = ecotrackOrder({ reference: 'CMD-1-ECH', tracking: 'ECQLOST1', status: 'prete_a_expedier' })
+    fake.state.orders.push(lost)
+    fake.state.createResult['CMD-1-ECH'] = { status: 504, body: {} }
+    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(h.db.t.operations[0].requestStatus).toBe('UNKNOWN')
+    delete fake.state.createResult['CMD-1-ECH']
+
+    const opId = h.db.t.operations[0].id
+    expect(await reconcileClaimOperations(VENDOR, CLAIM)).toEqual([opId])
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'CREATED', errorMessage: null })
+    expect(h.db.t.parcels).toMatchObject([{ operationId: opId, role: 'NEW', externalParcelId: 'ECQLOST1', rawStateName: 'prete_a_expedier' }])
+    expect(fake.state.created).toHaveLength(1)
+  })
+
+  it('référence partagée avec une autre réclamation de la même commande : jamais rattachée à la mauvaise', async () => {
+    seed('Exchange')
+    // Opération d'une autre réclamation (même commande, même type), déjà suivie.
+    const foreign = ecotrackOrder({ reference: 'CMD-1-ECH', tracking: 'ECQOTHER' })
+    fake.state.orders.push(foreign)
+    h.db.t.claims.push({ id: 'clm_other', vendorId: VENDOR })
+    h.db.t.operations.push({ id: 'op-other', claimId: 'clm_other', provider: 'ECOTRACK', type: 'EXCHANGE', requestStatus: 'CREATED', updatedAt: new Date(), createdAt: new Date() })
+    h.db.t.parcels.push({ id: 'pc-other', operationId: 'op-other', role: 'NEW', externalParcelId: 'ECQOTHER', trackingNumber: 'ECQOTHER' })
+
+    fake.state.createResult['CMD-1-ECH'] = { status: 503, body: {} }
+    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    const mine = h.db.t.operations.find((o) => o.claimId === CLAIM)!
+    expect(mine.requestStatus).toBe('UNKNOWN')
+    expect(await reconcileClaimOperations(VENDOR, CLAIM)).toEqual([])
+    expect(h.db.t.parcels.filter((p) => p.operationId === mine.id)).toHaveLength(0)
+    expect(h.mockLog.warn).toHaveBeenCalledWith('delivery.operation_lookup_foreign', expect.objectContaining({ operationId: mine.id }))
   })
 
   it('mode de livraison : prérempli dans le brouillon, choix du marchand envoyé à la création', async () => {

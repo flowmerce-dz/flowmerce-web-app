@@ -54,8 +54,10 @@ export class EcotrackError extends DeliveryProviderError {
     detail?: string,
     /** Code métier Ecotrack (`error`) d'une réponse `success: false`. */
     readonly apiCode?: number,
+    /** Réponse `success: false` : refus explicite, rien n'a été créé. */
+    refused = false,
   ) {
-    super(code, `${carrier} (Ecotrack) : ${code}${status ? ` (HTTP ${status})` : ''}${apiCode ? ` [${apiCode}]` : ''}`, status, detail)
+    super(code, `${carrier} (Ecotrack) : ${code}${status ? ` (HTTP ${status})` : ''}${apiCode ? ` [${apiCode}]` : ''}`, status, detail, refused)
     this.name = 'EcotrackError'
   }
 }
@@ -236,7 +238,7 @@ export async function ecotrackRequest<T>(
       ? (ECOTRACK_BUSINESS_ERRORS as Record<number, string>)[business.code]
       : undefined
     const detail = ecotrackRefusalDetail({ message: business.message }, auth.apiToken) ?? known
-    throw new EcotrackError('unexpected', carrier, res.status, detail, business.code)
+    throw new EcotrackError('unexpected', carrier, res.status, detail, business.code, true)
   }
 
   const parsed = schema.safeParse(json)

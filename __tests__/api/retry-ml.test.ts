@@ -71,6 +71,32 @@ describe('GET /api/cron/retry-ml', () => {
     expect((await GET(requete('mauvais'))).status).toBe(401)
   })
 
+  it('refuse un en-tête absent, un préfixe ou une longueur différents ; aucune lecture en base', async () => {
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    const sans = new NextRequest('http://localhost:3000/api/cron/retry-ml')
+    expect((await GET(sans)).status).toBe(401)
+    expect((await GET(requete('cron-secret-tes'))).status).toBe(401)
+    expect((await GET(requete('cron-secret-tesT'))).status).toBe(401)
+    expect(mockPrisma.claim.findMany).not.toHaveBeenCalled()
+  })
+
+  it('secret absent de la configuration : tout est refusé, même « Bearer undefined »', async () => {
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    const saved = mockEnv.CRON_SECRET
+    delete (mockEnv as { CRON_SECRET?: string }).CRON_SECRET
+    try {
+      expect((await GET(requete('undefined'))).status).toBe(401)
+    } finally {
+      mockEnv.CRON_SECRET = saved
+    }
+  })
+
+  it('comparaison en temps constant (safeEqual), pas ===', async () => {
+    const source = await import('node:fs').then((fs) => fs.readFileSync('app/api/cron/retry-ml/route.ts', 'utf8'))
+    expect(source).toMatch(/safeEqual\(auth \?\? "", `Bearer \$\{env\.CRON_SECRET\}`\)/)
+    expect(source).not.toMatch(/auth !== `Bearer/)
+  })
+
   it("ne rejoue rien quand ML_ENABLED n'est pas \"true\"", async () => {
     mockEnv.ML_ENABLED = 'false'
     mockPrisma.claim.findMany.mockResolvedValue([claimBloquee])

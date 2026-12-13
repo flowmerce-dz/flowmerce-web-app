@@ -15,6 +15,7 @@
 import type { DeliveryProvider } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
+import { checkRateLimit } from '@/lib/rate-limit'
 import { assertEncryptionKey, decrypt, encrypt, EncryptionKeyError } from '@/lib/crypto/encryption'
 import { DELIVERY_ADAPTERS } from './adapters'
 import type { DeliveryDisplayField } from './types'
@@ -108,6 +109,10 @@ export type ConnectDeliveryResult =
  * supprimé (au mieux), puis un nouvel endpoint est déclaré. Son échec laisse
  * l'intégration connectée, avec le suivi « indisponible ».
  */
+/** Tentatives de connexion d'un transporteur par marchand et par fenêtre. */
+export const CONNECT_MAX_ATTEMPTS = 5
+export const CONNECT_WINDOW_MS    = 15 * 60_000
+
 export async function connectDeliveryIntegration(
   vendorId: string,
   provider: DeliveryProvider,
@@ -128,6 +133,14 @@ export async function connectDeliveryIntegration(
     if (!(err instanceof EncryptionKeyError)) throw err
     log.error('delivery.encryption_key_missing', { provider, err: err.message })
     return { ok: false, message: 'Configuration du serveur incomplète. Contactez le support Flowmerce.' }
+  }
+
+  // Limite de débit AVANT l'appel au transporteur : la connexion ne sert pas
+  // d'oracle pour tester des identifiants en série, ni à faire bannir l'IP
+  // du serveur chez lui. Par marchand, tous transporteurs confondus.
+  if (!(await checkRateLimit(`delivery-connect:${vendorId}`, CONNECT_MAX_ATTEMPTS, CONNECT_WINDOW_MS))) {
+    log.warn('delivery.connect_rate_limited', { provider, vendorId })
+    return { ok: false, message: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.' }
   }
 
   const verified = await adapter.verify(parsed.data)

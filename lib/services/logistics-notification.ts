@@ -10,6 +10,13 @@
 // l'interrupteur des envois au client) et Telegram (bots client et marchand).
 // Chaque envoi laisse une ligne `LOGISTICS` dans le journal des notifications.
 // Au mieux : rien ici ne lève, et aucune donnée client n'est journalisée.
+//
+// Une fois par opération et par événement : l'envoi est réservé par une mise
+// à jour conditionnelle (`createdNotifiedAt` / `completedNotifiedAt` /
+// `failedNotifiedAt` encore nuls). Deux déclencheurs concurrents (webhook,
+// relevé planifié, ouverture de la réclamation, vérification d'une issue
+// inconnue) n'envoient donc jamais deux fois la même notification. Un envoi
+// échoué après réservation n'est pas rejoué (au plus une fois).
 
 import type { DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -32,6 +39,17 @@ const OPERATION_SELECT = {
     },
   },
 } as const
+
+type NotifiedField = 'createdNotifiedAt' | 'completedNotifiedAt' | 'failedNotifiedAt'
+
+/** Réserve l'envoi : true pour le seul appelant qui pose la date. */
+async function reserve(operationId: string, field: NotifiedField): Promise<boolean> {
+  const { count } = await prisma.deliveryOperation.updateMany({
+    where: { id: operationId, [field]: null },
+    data:  { [field]: new Date() },
+  })
+  return count === 1
+}
 
 async function loadOperation(operationId: string) {
   return prisma.deliveryOperation.findUnique({ where: { id: operationId }, select: OPERATION_SELECT })
@@ -215,6 +233,7 @@ async function emailCustomer(op: LoadedOperation, event: 'created' | 'completed'
 
 async function notifyCustomer(operationId: string, event: 'created' | 'completed'): Promise<void> {
   try {
+    if (!(await reserve(operationId, event === 'created' ? 'createdNotifiedAt' : 'completedNotifiedAt'))) return
     const op = await loadOperation(operationId)
     if (!op) return
     const ctx = await textContext(op)
@@ -251,6 +270,7 @@ export async function notifyOperationCompleted(operationId: string, type: Delive
 /** Marchand : échec de livraison (colis passé en retour). */
 export async function notifyOperationFailed(operationId: string): Promise<void> {
   try {
+    if (!(await reserve(operationId, 'failedNotifiedAt'))) return
     const op = await loadOperation(operationId)
     if (!op) return
     const tracking = op.parcels.find((p) => p.role === 'NEW')?.trackingNumber ?? null

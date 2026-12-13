@@ -42,8 +42,9 @@ const DEFAULT_RETRY_AFTER_MS = 1_000
 const MAX_PAGES = 20
 
 export class YalidineError extends DeliveryProviderError {
-  constructor(code: DeliveryErrorCode, status?: number, detail?: string) {
-    super(code, `Yalidine : ${code}${status ? ` (HTTP ${status})` : ''}`, status, detail)
+  /** `refused` : refus explicite du transporteur (rien n'a été créé). */
+  constructor(code: DeliveryErrorCode, status?: number, detail?: string, refused = false) {
+    super(code, `Yalidine : ${code}${status ? ` (HTTP ${status})` : ''}`, status, detail, refused)
     this.name = 'YalidineError'
   }
 }
@@ -504,8 +505,9 @@ const CreateEntrySchema = z.object({
 /**
  * POST /parcels avec un seul colis. Le corps est un tableau ; la réponse est
  * indexée par `order_id`, avec un succès possible pour certains colis
- * seulement (doc §3.1) : l'entrée de CE colis fait foi. Refus → `YalidineError`
- * `unexpected` avec son motif.
+ * seulement (doc §3.1) : l'entrée de CE colis fait foi. Refus explicite
+ * (`success: false`) → `YalidineError` `unexpected` avec son motif, `refused`.
+ * Entrée absente ou sans n° de suivi : issue inconnue (non `refused`).
  */
 export async function createParcel(auth: YalidineAuth, parcel: YalidineParcelInput): Promise<YalidineCreated> {
   const res = await yalidineRequest('parcels', auth, z.record(z.unknown()), {
@@ -513,6 +515,9 @@ export async function createParcel(auth: YalidineAuth, parcel: YalidineParcelInp
   })
   const entry = CreateEntrySchema.safeParse(res[parcel.order_id])
   if (!entry.success) throw new YalidineError('unexpected', 200)
+  if (entry.data.success === false) {
+    throw new YalidineError('unexpected', 200, cleanDetail(entry.data.message, auth.apiToken), true)
+  }
   if (entry.data.success !== true || !entry.data.tracking) {
     throw new YalidineError('unexpected', 200, cleanDetail(entry.data.message, auth.apiToken))
   }

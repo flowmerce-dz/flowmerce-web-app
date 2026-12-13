@@ -8,7 +8,7 @@ import type { DeliveryManualStep, DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from './adapters'
 import { carrierLabel } from './carrier-label'
-import { availableActions, isDeliveryIntegrationActive, isRetryable } from './operations'
+import { availableActions, isDeliveryIntegrationActive, isUncertain } from './operations'
 import { isDeliveryProvider } from './providers'
 import {
   claimLogistics,
@@ -47,7 +47,7 @@ export interface OperationView {
   id:             string
   type:           DeliveryOperationType
   typeLabel:      string
-  requestStatus:  'PENDING' | 'CREATED' | 'FAILED'
+  requestStatus:  'PENDING' | 'CREATED' | 'FAILED' | 'UNKNOWN'
   logisticStatus: LogisticStatus | null
   amount:         number
   feePayer:       'VENDOR' | 'CUSTOMER'
@@ -56,8 +56,11 @@ export interface OperationView {
   errorMessage:   string | null
   createdAt:      string
   completedAt:    string | null
-  /** PENDING depuis trop longtemps : issue inconnue chez le transporteur. */
-  stalePending:   boolean
+  /**
+   * Issue inconnue chez le transporteur (UNKNOWN, ou PENDING abandonnée) :
+   * vérification en cours, aucune relance possible.
+   */
+  uncertain:      boolean
   /** Étape faite par le marchand ; null : suivie chez le transporteur. */
   manualStep:        DeliveryManualStep | null
   manualConfirmedAt: string | null
@@ -101,7 +104,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
     where:  { id: claimId },
     select: {
       vendorId: true, status: true, aiDecision: true,
-      shipment: { select: { provider: true, externalParcelId: true } },
+      shipment: { select: { provider: true, externalParcelId: true, verificationStatus: true } },
       deliveryOperations: {
         select: {
           id: true, type: true, provider: true, requestStatus: true, logisticStatus: true, amount: true,
@@ -133,7 +136,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
   const canAct   = vendorId !== null && claim.vendorId === vendorId
   const provider = isDeliveryProvider(claim.shipment?.provider) ? claim.shipment.provider : null
   const active   = canAct && provider ? await isDeliveryIntegrationActive(vendorId, provider) : false
-  const actions  = canAct ? availableActions(claim, active, now) : []
+  const actions  = canAct ? availableActions(claim, active) : []
 
   const operations: OperationView[] = [...claim.deliveryOperations]
     .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
@@ -161,7 +164,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         errorMessage:   op.errorMessage,
         createdAt:      op.createdAt.toISOString(),
         completedAt:    op.completedAt?.toISOString() ?? null,
-        stalePending:   op.requestStatus === 'PENDING' && isRetryable(op, now),
+        uncertain:      isUncertain(op, now),
         manualStep:        op.manualStep,
         manualConfirmedAt: op.manualConfirmedAt?.toISOString() ?? null,
         canConfirm:        canAct && op.requestStatus === 'CREATED' && !!op.manualStep && !op.manualConfirmedAt,

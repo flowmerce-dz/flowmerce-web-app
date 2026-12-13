@@ -5,9 +5,11 @@
 // lib/delivery/parcel-polling.ts. Serveur uniquement.
 //
 // Vérification :
-//   1. N° de suivi transmis avec la réclamation (`tracking_number`) : lecture
-//      directe, GET get/tracking/info?tracking=. Réponse sans aucun champ
-//      documenté, ou 404 : not_found.
+//   1. N° de suivi transmis avec la réclamation (`tracking_number`) : la
+//      commande est lue (GET get/orders?tracking=) et sa `reference` doit être
+//      EXACTEMENT le n° de commande de la réclamation ; sinon, ou commande
+//      absente (archivée) : not_found. Puis comme en 2, à partir de la commande.
+//      Une erreur de lecture ne conserve jamais le n° fourni comme colis.
 //   2. Sinon, aucun filtre `reference` n'est documenté : parcours de
 //      GET get/orders (40 par page), ECOTRACK_SEARCH_MAX_PAGES pages au plus,
 //      sur la fenêtre `start_date` / `end_date` : date de commande de la
@@ -17,8 +19,7 @@
 //      Commande trouvée : son historique est lu (get/tracking/info) pour la
 //      date de livraison. Commandes archivées : exclues de get/orders (doc) ;
 //      au-delà des pages lues ou de la fenêtre, la commande est introuvable.
-//   3. Retourné : statut `retour_*` ; par n° de suivi (pas de statut), une
-//      activité de retour sans livraison.
+//   3. Retourné : statut `retour_*`.
 //      Livré : activité `livred` dans l'historique, ou statut
 //      livre_non_encaisse / encaisse_non_paye / paiements_prets /
 //      paye_et_archive. Date de livraison : celle de l'activité `livred` la
@@ -35,6 +36,7 @@
 import type { OriginalShipment, OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
 import {
   EcotrackError,
+  getOrderByTracking,
   getOrdersPage,
   getTrackingInfo,
   getTrackingsInfo,
@@ -106,26 +108,29 @@ function shipment(
   }
 }
 
-/** 1. Lecture directe par n° de suivi. */
-async function byTracking(auth: EcotrackAuth, tracking: string, signal?: AbortSignal): Promise<OriginalShipmentLookup> {
-  let info
+/**
+ * 1. N° de suivi transmis par la boutique : la commande est lue
+ * (get/orders?tracking=) et doit porter EXACTEMENT le n° de commande de la
+ * réclamation. Sinon not_found : une boutique ne peut pas désigner le colis
+ * d'une autre commande (livré, lui) pour passer le contrôle de livraison.
+ */
+async function byTracking(
+  auth:     EcotrackAuth,
+  orderId:  string,
+  tracking: string,
+  signal:   AbortSignal | undefined,
+  found:    { order: EcotrackOrder | null },
+): Promise<OriginalShipmentLookup> {
+  let order: EcotrackOrder | null
   try {
-    info = await getTrackingInfo(auth, tracking, { signal })
+    order = await getOrderByTracking(auth, tracking, { signal })
   } catch (err) {
     if (err instanceof EcotrackError && err.status === 404) return { status: 'not_found' }
     throw err
   }
-  if (!info.known) return { status: 'not_found' }
-  const delivery = deliveryInActivity(info.activity)
-  const returned = !delivery.delivered && info.activity.some((a) => isEcotrackReturnStatus(a.status))
-  return shipment(tracking, {
-    returned,
-    delivered:      delivery.delivered,
-    deliveredAt:    delivery.at,
-    // get/tracking/info ne renvoie ni produit ni téléphone : rien à comparer.
-    products:       null,
-    customerPhones: null,
-  })
+  if (!order || order.reference?.trim() !== orderId.trim()) return { status: 'not_found' }
+  found.order = order
+  return fromOrder(auth, order, signal)
 }
 
 /**
@@ -148,7 +153,7 @@ export async function findOrdersByReference(
   return matches
 }
 
-/** 2. Parcours de get/orders puis historique de la commande trouvée. */
+/** 2. Parcours de get/orders, puis la commande trouvée (`fromOrder`). */
 async function byReference(
   auth:    EcotrackAuth,
   orderId: string,
@@ -160,7 +165,15 @@ async function byReference(
   if (orders.length > 1) return { status: 'multiple', count: orders.length }
   if (orders.length === 0) return { status: 'not_found' }
   const order = found.order = orders[0]
+  return fromOrder(auth, order, signal)
+}
 
+/** Commande d'origine identifiée : retour, livraison (historique), téléphones, produits. */
+async function fromOrder(
+  auth:   EcotrackAuth,
+  order:  EcotrackOrder,
+  signal: AbortSignal | undefined,
+): Promise<OriginalShipmentLookup> {
   const phones = [order.phone, order.phone_2].filter((p): p is string => !!p)
   const products = orderProductsText(order)
   const common = {
@@ -182,11 +195,13 @@ async function byReference(
     if (!deliveredByStatus) throw err
     return shipment(order.tracking, { ...common, returned: false, delivered: true, deliveredAt: null })
   }
-  const delivery = deliveryInActivity(activity)
+  const delivery  = deliveryInActivity(activity)
+  const delivered = deliveredByStatus || delivery.delivered
   return shipment(order.tracking, {
     ...common,
-    returned:    false,
-    delivered:   deliveredByStatus || delivery.delivered,
+    // Statut pas encore à jour : un retour déjà visible dans l'historique compte.
+    returned:    !delivered && activity.some((a) => isEcotrackReturnStatus(a.status)),
+    delivered,
     deliveredAt: delivery.at,
   })
 }
@@ -201,10 +216,12 @@ export async function findEcotrackOriginalShipment(
   const found: { order: EcotrackOrder | null } = { order: null }
   try {
     return tracking
-      ? await byTracking(auth, tracking, options.signal)
+      ? await byTracking(auth, orderId, tracking, options.signal, found)
       : await byReference(auth, orderId, options.signal, found, options.orderDate)
   } catch (err) {
-    const parcel = found.order ?? (tracking ? { tracking } : null)
+    // Seule une commande lue ET rattachée à ce n° de commande est gardée : un
+    // n° de suivi fourni mais non vérifié ne devient jamais le colis identifié.
+    const parcel = found.order
     return {
       status: 'error',
       code:   err instanceof EcotrackError ? err.code : 'internal',

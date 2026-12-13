@@ -25,7 +25,13 @@ import { DELIVERY_PROVIDERS } from '@/lib/delivery/providers'
 import { maskSecret, type DeliveryProviderAdapter } from '@/lib/delivery/types'
 import { verifyZimouCredentials, type ZimouAuth, type ZimouPackageInput } from './client'
 import { zimouExchangeEnabled } from './config'
-import { buildZimouOperation, createZimouOperation, previewZimouOperation, zimouErrorMessage } from './operations'
+import {
+  buildZimouOperation,
+  createZimouOperation,
+  findExistingZimouOperation,
+  previewZimouOperation,
+  zimouErrorMessage,
+} from './operations'
 import { fetchZimouParcelHistory, fetchZimouParcelStatus, findZimouOriginalShipment } from './shipments'
 import { zimouStatusPhase } from './states'
 
@@ -88,6 +94,8 @@ export const zimouAdapter: DeliveryProviderAdapter<ZimouCredentials, ZimouPackag
   previewOperation: (credentials, type, target) => previewZimouOperation(auth(credentials), type, target),
   buildOperation:   (credentials, type, input) => buildZimouOperation(auth(credentials), type, input),
   createOperation:  (credentials, _type, request) => createZimouOperation(auth(credentials), request),
+  operationReference:    (request) => request.order_id,
+  findExistingOperation: (credentials, _type, { reference }) => findExistingZimouOperation(auth(credentials), reference),
 
   parcelPhase:        zimouStatusPhase,
   fetchParcelStatus:  (credentials, id) => fetchZimouParcelStatus(auth(credentials), id),

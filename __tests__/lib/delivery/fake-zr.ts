@@ -5,7 +5,12 @@
 //   GET  /api/v1/parcels/{id}    → colis complet, avec orderedProducts
 //   en-têtes X-Api-Key et X-Tenant exigés ; clé inconnue → 401 ;
 //   filtre de recherche autre que externalId/eq → 400.
-// Une panne peut être programmée : statut HTTP, erreur réseau ou délai dépassé.
+// Une panne peut être programmée : statut HTTP, erreur réseau ou délai dépassé,
+// avant traitement, ou APRÈS traitement (`afterProcessing` : la demande est
+// appliquée chez ZR, mais la réponse est perdue — issue inconnue).
+// Les colis créés par les opérations sont ajoutés à `parcels` avec l'externalId
+// envoyé, donc retrouvables par /parcels/search (hypothèse : ZR indexe
+// l'externalId fourni ; pour un échange, le colis retour porte le même).
 //
 // Opérations logistiques (formes du contrat vérifié manuellement) :
 //   POST   /api/v1/parcels/exchange            → 201 { newParcelId, returnParcelId, … }
@@ -83,10 +88,11 @@ export type FakeEndpoint =
   | 'search' | 'detail' | 'exchange' | 'refund' | 'create' | 'products' | 'rate'
   | 'webhook-create' | 'webhook-secret' | 'webhook-delete' | 'other'
 
-export type FakeFailure =
+export type FakeFailure = (
   | { kind: 'status'; status: number; on?: FakeEndpoint; body?: unknown }
   | { kind: 'network'; on?: FakeEndpoint }
   | { kind: 'hang'; on?: FakeEndpoint }
+) & { afterProcessing?: boolean }
 
 export const FAKE_WEBHOOK_SECRET = 'whsec_' + Buffer.from('fake-zr-webhook-signing-key-0001').toString('base64')
 
@@ -141,16 +147,27 @@ export function createFakeZr() {
     if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
 
     const endpoint = endpointOf(method, path)
-    if (failure && (!failure.on || failure.on === endpoint)) {
-      if (failure.kind === 'network') throw new TypeError('fetch failed')
-      if (failure.kind === 'hang') {
+    const failing  = failure && (!failure.on || failure.on === endpoint) ? failure : null
+    const fail = (f: FakeFailure): Promise<Response> => {
+      if (f.kind === 'network') return Promise.reject(new TypeError('fetch failed'))
+      if (f.kind === 'hang') {
         return new Promise<Response>((_, reject) => {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
         })
       }
-      return json(failure.status, failure.body ?? { title: 'Erreur simulée' })
+      return Promise.resolve(json(f.status, f.body ?? { title: 'Erreur simulée' }))
     }
+    if (failing && !failing.afterProcessing) return fail(failing)
+    const res = route(url, method, path, headers, body, endpoint)
+    return failing ? fail(failing) : res
+  }
 
+  function record(id: string, trackingNumber: string, externalId: unknown, isReturn: boolean) {
+    if (typeof externalId !== 'string') return
+    parcels.push(parcel({ id, trackingNumber, externalId, isReturn, deliveredAt: null, state: { name: 'commande_recue' } }))
+  }
+
+  function route(url: URL, method: string, path: string, headers: Record<string, string>, body: any, endpoint: FakeEndpoint): Response {
     if (url.origin !== 'https://api.zrexpress.app') return json(404, {})
     if (headers['x-api-key'] !== FAKE_SECRET) return json(401, { title: 'Unauthorized' })
     if (headers['x-tenant'] !== FAKE_TENANT) return json(403, { title: 'Forbidden' })
@@ -186,6 +203,8 @@ export function createFakeZr() {
       }
       const newParcelId = nextId()
       const returnParcelId = nextId()
+      record(newParcelId, `NEW-${created}`, body.externalId, false)
+      record(returnParcelId, `RET-${created}`, body.externalId, true)
       return json(201, {
         newParcelId, returnParcelId, originalParcelId: body.originalParcelId,
         newParcelTrackingNumber: `NEW-${created}`, returnParcelTrackingNumber: `RET-${created}`,
@@ -194,11 +213,13 @@ export function createFakeZr() {
     }
     if (endpoint === 'refund') {
       const id = nextId()
+      record(id, `RFD-${created}`, body?.externalId, true)
       return json(201, { id, trackingNumber: `RFD-${created}`, deliveryPrice: 0, returnPrice: 400, amount: body?.amount })
     }
     if (endpoint === 'create') {
       if (body?.stateId !== undefined || body?.hubStockId !== undefined) return json(400, { title: 'Invalid stateId' })
       const id = nextId()
+      record(id, `SND-${created}`, body?.externalId, false)
       return json(201, { id, trackingNumber: `SND-${created}`, externalId: body?.externalId ?? null, deliveryPrice: 600, returnPrice: 400, amount: body?.amount })
     }
     if (endpoint === 'products') {

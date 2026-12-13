@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/env', () => ({ env: h.mockEnv }))
 vi.mock('@/lib/prisma', () => ({ get prisma() { return h.db.prisma } }))
 vi.mock('@/lib/logger', () => ({ log: h.mockLog }))
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => true }))
 vi.mock('@/lib/delivery/zr-express/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/delivery/zr-express/client')>()),
   verifyCredentials: h.mockVerify,
