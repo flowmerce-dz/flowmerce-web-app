@@ -12,21 +12,40 @@ import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import type { VendorCategory } from '@/lib/constants'
 
 export const BCRYPT_ROUNDS = 12
 
-export const vendorAccountSchema = z.object({
-  name:        z.string().trim().min(2),
-  email:       z.string().trim().email(),
-  companyName: z.string().trim().min(2),
-  phone:       z.string().trim().min(8),
-  address:     z.string().trim().min(3),
-  website:     z.preprocess(
-    (val) => (val === '' ? undefined : val),
-    z.string().url().optional(),
-  ),
-  // Tableau de catégories choisies à l'inscription
-  categories:  z.array(z.string()).min(1, 'Sélectionnez au moins une catégorie'),
+/** Site web facultatif : vide → absent ; seuls http:// et https:// sont acceptés. */
+export const websiteSchema = z.preprocess(
+  (val) => {
+    if (val === null) return undefined
+    if (typeof val !== 'string') return val
+    return val.trim() === '' ? undefined : val.trim()
+  },
+  z
+    .string()
+    .url('Adresse web invalide.')
+    .refine((url) => /^https?:\/\//i.test(url), 'L’adresse doit commencer par http:// ou https://.')
+    .optional(),
+)
+
+/**
+ * Informations de boutique, mêmes règles à la création du compte (admin) et
+ * dans le profil du marchand.
+ */
+export const vendorShopSchema = z.object({
+  companyName: z.string().trim().min(2, '2 caractères minimum.'),
+  phone:       z.string().trim().min(8, '8 caractères minimum.'),
+  address:     z.string().trim().min(3, '3 caractères minimum.'),
+  website:     websiteSchema,
+})
+
+// Les catégories n'en font plus partie : le marchand les choisit en activant
+// son compte (app/invite/[token]). Une clé `categories` envoyée est ignorée.
+export const vendorAccountSchema = vendorShopSchema.extend({
+  name:  z.string().trim().min(2, '2 caractères minimum.'),
+  email: z.string().trim().email('Adresse email invalide.'),
 })
 
 export type VendorAccountInput = z.infer<typeof vendorAccountSchema>
@@ -45,7 +64,7 @@ type Db = PrismaClient | Prisma.TransactionClient
  * Lève `EmailAlreadyUsedError` si l'adresse appartient déjà à un compte.
  */
 export async function createVendorAccount(
-  data: VendorAccountInput,
+  data: VendorAccountInput & { categories?: VendorCategory[] },
   passwordHash: string,
   db: Db = prisma,
 ) {
@@ -65,9 +84,9 @@ export async function createVendorAccount(
           address:     data.address,
           website:     data.website || null,
           status:      'PENDING',
-          // Stocker les catégories choisies à l'inscription
-          // Elles seront disponibles dans la page de politique de retours
-          vendorCategories: data.categories,
+          // Vide pour un compte créé par l'admin : le marchand les choisit à
+          // l'activation. Fournies seulement par l'inscription publique (fermée).
+          vendorCategories: data.categories ?? [],
         },
       },
     },

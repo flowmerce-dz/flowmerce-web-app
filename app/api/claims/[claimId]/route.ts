@@ -20,7 +20,9 @@ import { notifyCustomer }            from '@/lib/services/notification'
 import { log }                       from '@/lib/logger'
 import { VENDOR_DECISIONS, isVendorDecision, type VendorDecision } from '@/lib/constants'
 import { checkVendorDecision }       from '@/lib/claim-transitions'
+import { categoryRestriction }       from '@/lib/category-rules'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
+import { claimCategoryCorrection, claimProductCategory } from '@/lib/claim-category'
 
 const ALLOWED_STATUSES = ['APPROVED', 'REJECTED', 'IN_PROGRESS'] as const
 type AllowedStatus = (typeof ALLOWED_STATUSES)[number]
@@ -99,8 +101,14 @@ export async function PATCH(
 
   const returnPolicy = await prisma.returnPolicy.findUnique({
     where:  { vendorId: claim.vendorId },
-    select: { acceptedTypes: true },
+    select: { acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
   })
+
+  // Catégorie en vigueur (déclarée, ou corrigée par le marchand). Absente
+  // (ancienne réclamation) ou en règle générale : `categoryTypes` est nul et
+  // rien ne change.
+  const storedPrediction = claim.prediction as Prisma.JsonObject | null
+  const productCategory  = claimProductCategory(storedPrediction)
 
   const rejection = checkVendorDecision({
     from:            claim.status,
@@ -109,6 +117,7 @@ export async function PATCH(
     currentDecision: claim.aiDecision,
     requestedType:   claim.type,
     acceptedTypes:   returnPolicy?.acceptedTypes,
+    categoryTypes:   categoryRestriction(returnPolicy, productCategory),
   })
   if (rejection) {
     log.warn('claims.decision_refused', {
@@ -228,6 +237,8 @@ export async function PATCH(
       aiDecision:    inProgress ? null : finalDecision,
       claimType:     claim.type,
       note:          inProgress ? null : note,
+      // Mention « catégorie déclarée : X, corrigée : Y » de l'e-mail de décision.
+      categoryCorrection: inProgress ? null : claimCategoryCorrection(storedPrediction),
     }).catch(err => log.error('claims.notification_error', { err: String(err) })),
   )
 

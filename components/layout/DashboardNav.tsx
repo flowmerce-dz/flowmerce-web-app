@@ -13,6 +13,7 @@ import {
   Key,
   LayoutDashboard,
   ShieldCheck,
+  Store,
   Truck,
   Users,
 } from "lucide-react";
@@ -41,6 +42,7 @@ const NAV_GROUPS: { id: string; title: string | null; links: SidebarLink[] }[] =
       { href: "/dashboard/delivery", label: "Intégration livraison", Icon: Truck },
       { href: "/dashboard/notifications", label: "Notifications", Icon: Bell },
       { href: "/dashboard/api-keys", label: "Clés API", Icon: Key },
+      { href: "/dashboard/profile", label: "Profil", Icon: Store },
     ],
   },
 ];

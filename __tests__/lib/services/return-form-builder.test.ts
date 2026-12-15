@@ -90,8 +90,12 @@ describe('contrat de version', () => {
   // reste compatible v1 (une case à cocher se rend partout, d'où un
   // `min_compatible_version` inchangé), mais une intégration qui code ses
   // champs en dur verra ses envois refusés jusqu'à ce qu'elle le transmette.
-  it('est en v2 — la section consent est exigée à la soumission', () => {
-    expect(RETURN_FORM_VERSION).toBe(2)
+  //
+  // v3 : un vendeur multi-catégories ajoute la section `category` et son champ
+  // `product_category`, exigé à la soumission. Même raisonnement : rendu v1
+  // toujours possible (un select), envoi refusé sans le champ.
+  it('est en v3 — la catégorie du produit est exigée pour un vendeur multi-catégories', () => {
+    expect(RETURN_FORM_VERSION).toBe(3)
   })
 
   it('le contrat de compatibilité est au premier niveau, pas dans meta', () => {

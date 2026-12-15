@@ -33,7 +33,7 @@ const vendor = { user: { id: 'user-9',  role: 'VENDOR', email: 'vendeur@example.
 
 const ACCOUNT = {
   name: 'Amina Benali', email: 'amina@example.com', companyName: 'Boutique Lumière',
-  phone: '0555123456', address: 'Alger centre', categories: ['Clothing'],
+  phone: '0555123456', address: 'Alger centre',
 }
 
 function post(url: string, body?: unknown) {
@@ -108,7 +108,8 @@ describe('POST /api/admin/accounts', () => {
     const created = mockPrisma.user.create.mock.calls[0][0].data
     expect(created).toMatchObject({
       email: ACCOUNT.email, role: 'VENDOR',
-      vendor: { create: { companyName: 'Boutique Lumière', status: 'PENDING', vendorCategories: ['Clothing'] } },
+      // Les catégories sont choisies par le marchand à l'activation.
+      vendor: { create: { companyName: 'Boutique Lumière', status: 'PENDING', vendorCategories: [] } },
     })
     // Hash bcrypt d'un secret aléatoire : aucun mot de passe connu de l'admin.
     expect(created.password).toMatch(/^\$2[aby]\$12\$/)
@@ -137,6 +138,19 @@ describe('POST /api/admin/accounts', () => {
     expect(res.status).toBe(201)
     expect(mockPrisma.waitlistEntry.updateMany).not.toHaveBeenCalled()
     expect(mockSendEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('crée le compte sans catégorie et ignore celles qu’on lui enverrait', async () => {
+    const res = await createAccount({ ...ACCOUNT, categories: ['Clothing', 'Shoes'] })
+
+    expect(res.status).toBe(201)
+    expect(mockPrisma.user.create.mock.calls[0][0].data.vendor.create.vendorCategories).toEqual([])
+  })
+
+  it('refuse un site web qui n’est ni http ni https', async () => {
+    const res = await createAccount({ ...ACCOUNT, website: 'javascript:alert(1)' })
+    expect(res.status).toBe(400)
+    expect(mockPrisma.user.create).not.toHaveBeenCalled()
   })
 
   it('refuse une entrée déjà convertie', async () => {

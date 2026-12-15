@@ -20,6 +20,8 @@ import { prisma } from '@/lib/prisma'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { BCRYPT_ROUNDS } from '@/lib/services/vendor-account'
+import { setVendorCategories } from '@/lib/services/vendor-profile'
+import type { VendorCategory } from '@/lib/constants'
 
 export const INVITATION_TTL_MS = 48 * 60 * 60 * 1000
 const IDENTIFIER_PREFIX = 'invite:'
@@ -118,13 +120,16 @@ export async function checkInvitation(token: string, now = new Date()): Promise<
 }
 
 /**
- * Définit le mot de passe et consomme le jeton. La suppression conditionnelle
- * (jeton + non expiré) fait office de verrou : deux soumissions simultanées du
- * même lien ne peuvent pas aboutir toutes les deux.
+ * Définit le mot de passe, enregistre les catégories choisies et consomme le
+ * jeton, dans une seule transaction : si l'une des écritures échoue, le jeton
+ * reste valable. La suppression conditionnelle (jeton + non expiré) fait office
+ * de verrou : deux soumissions simultanées du même lien ne peuvent pas aboutir
+ * toutes les deux. `categories` est déjà validé par `vendorCategoriesSchema`.
  */
 export async function acceptInvitation(
   token: string,
   password: string,
+  categories: VendorCategory[],
   now = new Date(),
 ): Promise<InvitationCheck> {
   const check = await checkInvitation(token, now)
@@ -140,6 +145,7 @@ export async function acceptInvitation(
     if (consumed.count !== 1) return { ok: false, reason: 'INVALID' } as const
 
     await tx.user.update({ where: { id: check.userId }, data: { password: passwordHash } })
+    await setVendorCategories(tx, { userId: check.userId }, categories)
     return check
   })
 }

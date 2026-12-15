@@ -42,11 +42,19 @@ export function canTransition(from: ClaimStatusValue, to: ClaimStatusValue): boo
  * (toutes si elle n'en restreint aucune, même convention que
  * `checkReturnPolicy`), plus celle que le client a demandée — un vendeur peut
  * toujours accepter la demande telle quelle.
+ *
+ * Exception : `categoryTypes`, les types autorisés pour une catégorie
+ * restreinte (`categoryRestriction`). Ils font alors seuls foi, sans y ajouter
+ * la demande du client : une catégorie « Échange uniquement » ne s'approuve
+ * jamais en remboursement ou en réparation. `null` ou absent = pas de
+ * restriction par catégorie, comportement inchangé.
  */
 export function grantableResolutions(
   acceptedTypes: readonly ClaimTypeValue[] | null | undefined,
   requestedType: ClaimTypeValue | null | undefined,
+  categoryTypes?: readonly ClaimTypeValue[] | null,
 ): VendorDecision[] {
+  if (categoryTypes) return categoryTypes.map(t => TYPE_TO_RESOLUTION[t])
   const types: ClaimTypeValue[] = acceptedTypes?.length
     ? [...acceptedTypes]
     : (Object.keys(TYPE_TO_RESOLUTION) as ClaimTypeValue[])
@@ -74,6 +82,8 @@ export function checkVendorDecision(input: {
   currentDecision: string | null
   requestedType:   ClaimTypeValue | null
   acceptedTypes:   readonly ClaimTypeValue[] | null | undefined
+  /** Types autorisés pour la catégorie de la réclamation, si elle restreint. */
+  categoryTypes?:  readonly ClaimTypeValue[] | null
 }): DecisionError | null {
   const { from, to, decision } = input
 
@@ -118,14 +128,20 @@ export function checkVendorDecision(input: {
         message: 'Choisissez la résolution accordée au client pour approuver la réclamation.',
       }
     }
-    // Seule une résolution choisie maintenant est contrôlée : celle déjà portée
-    // par la réclamation a été filtrée par la politique au moment de la reco.
-    if (decision !== undefined) {
-      const allowed = grantableResolutions(input.acceptedTypes, input.requestedType)
-      if (!allowed.includes(decision)) {
+    // Une résolution choisie maintenant est toujours contrôlée. Celle déjà
+    // portée par la réclamation a été filtrée au moment de la reco — sauf si la
+    // catégorie a été corrigée depuis : quand la catégorie restreint les
+    // résolutions, elle est donc contrôlée elle aussi.
+    if (decision !== undefined || input.categoryTypes) {
+      const allowed = grantableResolutions(input.acceptedTypes, input.requestedType, input.categoryTypes)
+      if (!allowed.includes(effective as VendorDecision)) {
         return {
           code: 'RESOLUTION_NOT_ALLOWED', status: 400,
-          message: `Cette résolution n’est ni demandée par le client ni prévue par votre politique de retour. Résolutions possibles : ${allowed.join(', ')}.`,
+          message: !input.categoryTypes
+            ? `Cette résolution n’est ni demandée par le client ni prévue par votre politique de retour. Résolutions possibles : ${allowed.join(', ')}.`
+            : allowed.length === 0
+              ? 'Votre politique de retour n’accepte aucun retour pour la catégorie de ce produit : seul le refus est possible.'
+              : `Votre politique de retour limite la catégorie de ce produit. Résolutions possibles : ${allowed.join(', ')}.`,
         }
       }
     }

@@ -6,6 +6,7 @@ import { getSessionFromRequest } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
 import { z } from "zod";
+import { vendorCategoriesSchema } from "@/lib/vendor-categories";
 
 const profileSchema = z.object({
   companyName: z.string().min(2),
@@ -15,7 +16,7 @@ const profileSchema = z.object({
     (val) => (val === "" ? undefined : val),
     z.string().url().optional()
   ),
-  categories:  z.array(z.string()).min(1, "Sélectionnez au moins une catégorie"),
+  categories:  vendorCategoriesSchema,
 });
 
 export async function POST(req: NextRequest) {

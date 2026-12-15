@@ -28,19 +28,29 @@ export async function checkVendorAccess() {
   // VENDOR sans profil → créer son profil
   if (!vendor) redirect("/auth/register");
 
-  // ADMIN avec Vendor : accès complet quel que soit le statut
-  if (user?.role === "ADMIN") return;
+  if (isVendorBlocked(vendor, user?.role)) {
+    redirect("/dashboard");
+  }
+}
+
+/**
+ * Compte en attente, avec documents demandés ou suspendu : pas d'accès aux
+ * sous-pages du dashboard ni aux API qui les servent. Un ADMIN avec un profil
+ * vendeur n'est jamais bloqué.
+ */
+export function isVendorBlocked(
+  vendor: { status: string; rejectionReason: string | null },
+  role: string | undefined,
+): boolean {
+  if (role === "ADMIN") return false;
 
   const isSuspended =
     vendor.status === "REJECTED" &&
     (vendor.rejectionReason?.startsWith("[SUSPENDU]") ?? false);
 
-  const isBlocked =
+  return (
     isSuspended ||
     vendor.status === "PENDING" ||
-    vendor.status === "DOCUMENTS_REQUESTED";
-
-  if (isBlocked) {
-    redirect("/dashboard");
-  }
+    vendor.status === "DOCUMENTS_REQUESTED"
+  );
 }
