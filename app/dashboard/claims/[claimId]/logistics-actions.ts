@@ -19,6 +19,7 @@ import {
   confirmManualStep,
   createOperation,
   prepareOperation,
+  retryParcelValidation,
   searchCatalog,
   type CatalogResult,
   type PrepareResult,
@@ -62,6 +63,8 @@ const CreateSchema = z.object({
     .nullish(),
   // Mode de livraison choisi, quand le transporteur le propose.
   deliveryMode: z.enum(["HOME", "STOP_DESK"]).nullish(),
+  // Bureau choisi en stop desk (code du transporteur, revérifié par son adaptateur).
+  stationCode: z.string().max(16).nullish(),
 });
 
 export type CreateLogisticsInput = z.input<typeof CreateSchema>;
@@ -128,6 +131,7 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
       catalogProduct: parsed.data.catalogProduct ?? null,
       recipient:      parsed.data.recipient ?? null,
       deliveryMode:   parsed.data.deliveryMode ?? null,
+      stationCode:    parsed.data.stationCode ?? null,
     });
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };
@@ -164,6 +168,24 @@ export async function confirmManualStepAction(claimId: string, operationId: stri
   } catch (err) {
     rethrowRedirect(err);
     log.error("delivery.confirm_manual_action_error", { err: err instanceof Error ? err.name : "unknown" });
+    return { ok: false, error: GENERIC_ERROR };
+  }
+}
+
+/** Le marchand relance la validation d'un colis créé mais pas encore validé (NOEST). */
+export async function retryValidationAction(claimId: string, operationId: string): Promise<LogisticsActionResult> {
+  const id = ClaimIdSchema.safeParse(claimId);
+  const op = OperationIdSchema.safeParse(operationId);
+  if (!id.success || !op.success) return { ok: false, error: GENERIC_ERROR };
+  try {
+    const me = await currentVendor();
+    if (!me) return { ok: false, error: GENERIC_ERROR };
+    const res = await retryParcelValidation({ vendorId: me.vendorId, claimId: id.data, operationId: op.data });
+    revalidatePath(`/dashboard/claims/${id.data}`);
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  } catch (err) {
+    rethrowRedirect(err);
+    log.error("delivery.retry_validation_action_error", { err: err instanceof Error ? err.name : "unknown" });
     return { ok: false, error: GENERIC_ERROR };
   }
 }

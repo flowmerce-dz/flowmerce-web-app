@@ -16,6 +16,8 @@
 //   · chaque état est historisé une seule fois (même état, même date : ignoré) ;
 //   · l'état courant du colis ne recule jamais : seul un état daté d'après le
 //     dernier appliqué le remplace ;
+//   · un événement marqué `keepState` (inconnu ou ambigu, ex. NOEST) est
+//     historisé mais ne devient jamais l'état courant ;
 //   · le statut logistique de l'opération est recalculé sous verrou de
 //     l'opération (aucune transition perdue ou doublée).
 //
@@ -327,9 +329,13 @@ export async function applyParcelHistory(
     })
 
     // L'état courant ne recule jamais : seul un état plus récent le remplace.
-    const current = await tx.deliveryParcel.findUnique({ where: { id: target.parcelId }, select: { lastEventAt: true } })
-    const latest  = fresh[fresh.length - 1]
-    if (!current?.lastEventAt || latest.occurredAt >= current.lastEventAt) {
+    // Événements `keepState` : historisés seulement, l'état ne change pas.
+    const stateful = fresh.filter((e) => !e.keepState)
+    const latest   = stateful[stateful.length - 1]
+    const current  = latest
+      ? await tx.deliveryParcel.findUnique({ where: { id: target.parcelId }, select: { lastEventAt: true } })
+      : null
+    if (latest && (!current?.lastEventAt || latest.occurredAt >= current.lastEventAt)) {
       await tx.deliveryParcel.update({
         where: { id: target.parcelId },
         data:  {

@@ -1,6 +1,7 @@
 "use client";
 
-// Ligne d'une société de livraison (dashboard vendeur) : logo, statut, compte
+// Ligne d'une société de livraison (dashboard vendeur) : logo (ou vignette
+// neutre, components/delivery/CarrierLogo), statut, compte
 // connecté (identifiants masqués), formulaire de connexion ou de
 // modification, déconnexion après confirmation.
 //
@@ -12,12 +13,12 @@
 // jamais : la réponse ne contient qu'un succès ou un message d'erreur.
 
 import { useState, useTransition } from "react";
-import Image from "next/image";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { BTN_GHOST, BTN_PRIMARY } from "@/components/dashboard/ui";
 import type { DeliveryProvider, DeliveryProviderInfo } from "@/lib/delivery/providers";
 import type { DeliveryDisplayField } from "@/lib/delivery/types";
 import { DELIVERY_FORM_FIELDS } from "./forms";
+import { CarrierLogo } from "./CarrierLogo";
 
 export type DeliveryActionResult = { ok: true } | { ok: false; error: string };
 
@@ -44,26 +45,6 @@ const BADGE_NEUTRAL = `${BADGE} bg-page text-body`;
 
 /** Retrait du détail sous le nom : vignette (44px) + espace (16px). */
 const INDENT = "sm:pl-15";
-
-/** Vignette du logo, même taille pour tous les transporteurs. */
-function CarrierLogo({ logo }: { logo: DeliveryProviderInfo["logo"] }) {
-  return (
-    <span
-      aria-hidden
-      className={`relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-control bg-surface ${
-        logo.bleed ? "" : `border border-line ${logo.tight ? "p-0.5" : "p-1.5"}`
-      }`}
-    >
-      <Image
-        src={logo.src}
-        alt=""
-        width={44}
-        height={44}
-        className="size-full object-contain"
-      />
-    </span>
-  );
-}
 
 export function DeliveryProviderCard({
   provider,

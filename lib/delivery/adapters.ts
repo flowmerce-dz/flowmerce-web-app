@@ -8,6 +8,7 @@ import type { DeliveryProvider } from '@prisma/client'
 import type { DeliveryProviderAdapter } from './types'
 import { ecotrackAdapter } from './ecotrack/adapter'
 import { guepexAdapter } from './guepex/adapter'
+import { noestAdapter } from './noest/adapter'
 import { yalidineAdapter } from './yalidine/adapter'
 import { zimouAdapter } from './zimou/adapter'
 import { zrExpressAdapter } from './zr-express/adapter'
@@ -24,4 +25,6 @@ export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapt
   // Un seul adaptateur pour toutes les sociétés Ecotrack ; l'hôte vient de la
   // société choisie par le marchand (lib/delivery/ecotrack/companies.ts).
   ECOTRACK:   ecotrackAdapter as DeliveryProviderAdapter<unknown>,
+  // API propre : NOEST n'est pas une société Ecotrack.
+  NOEST:      noestAdapter as DeliveryProviderAdapter<unknown>,
 }

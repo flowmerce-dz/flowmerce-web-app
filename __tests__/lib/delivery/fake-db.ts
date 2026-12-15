@@ -177,6 +177,11 @@ export function createFakeDb() {
         Object.assign(r, data)
         return { ...r }
       },
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rows = t.parcels.filter((r) => matches(r, where))
+        rows.forEach((r) => Object.assign(r, data))
+        return { count: rows.length }
+      },
     },
     deliveryParcelEvent: {
       findMany: async ({ where }: { where: Record<string, unknown> }) =>

@@ -26,6 +26,7 @@ export const DELIVERY_DOCS = {
   'rapport-yalidine': { file: 'rapport-yalidine.md', label: 'Rapport d’intégration' },
   'zimou-api':        { file: 'zimou-api.md',        label: 'API et webhooks' },
   'ecotrack-api':     { file: 'ecotrack-api.md',     label: 'API (pas de webhook)' },
+  'noest-api':        { file: 'noest-api.md',        label: 'API (pas de webhook)' },
 } as const satisfies Record<string, DeliveryDoc>
 
 export type DeliveryDocSlug = keyof typeof DELIVERY_DOCS
@@ -80,5 +81,12 @@ export const CARRIER_API_SUMMARIES = {
     tracking: 'polling',
     webhooks: 'Aucun',
     docs:     ['ecotrack-api'],
+  },
+  NOEST: {
+    baseUrl:  'https://app.noest-dz.com/api/public/',
+    auth:     'Authorization: Bearer + user_guid',
+    tracking: 'polling',
+    webhooks: 'Aucun',
+    docs:     ['noest-api'],
   },
 } as const satisfies Record<DeliveryProvider, CarrierApiSummary>

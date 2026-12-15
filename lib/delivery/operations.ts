@@ -37,6 +37,14 @@
 // sa référence : trouvée, elle est rattachée au lieu d'être recréée ;
 // introuvable après UNCERTAIN_RECHECK_MS, elle passe en FAILED.
 //
+// Transporteur sans recherche par référence (`adapter.noOperationLookup`,
+// NOEST) : une issue inconnue reste UNKNOWN avec le message du transporteur
+// (vérifier dans son espace) ; jamais passée en FAILED ni relancée ici.
+//
+// Validation séparée (`adapter.validateParcel`, NOEST) : les colis créés sont
+// d'abord ENREGISTRÉS, puis validés. Un échec laisse le colis enregistré « à
+// valider » ; le marchand relance la validation seule (`retryParcelValidation`).
+//
 // Données client : le client, l'adresse et les téléphones du colis d'origine
 // ne font que transiter vers le transporteur. Rien n'est journalisé hormis
 // des identifiants et des codes.
@@ -57,7 +65,7 @@ import { getActiveDeliveryCredentials } from './credentials'
 import { createOutcome, DeliveryProviderError, deliveryErrorCode, OperationInputError } from './errors'
 import { markDeliveryIntegrationUnverified } from './integrations'
 import { carrierLabel } from './carrier-label'
-import { isDeliveryProvider } from './providers'
+import { DELIVERY_PROVIDER_KEYS, isDeliveryProvider } from './providers'
 import { checkRateLimit } from '@/lib/rate-limit'
 import {
   DELIVERY_MODES,
@@ -191,7 +199,9 @@ const CLAIM_SELECT = {
   id: true, vendorId: true, status: true, aiDecision: true, mlInput: true, description: true, prediction: true,
   customerName: true, customerPhone: true,
   shipment: { select: { provider: true, externalParcelId: true, matchedProductSku: true, verificationStatus: true } },
-  deliveryOperations: { select: { id: true, type: true, requestStatus: true, logisticStatus: true, updatedAt: true } },
+  deliveryOperations: {
+    select: { id: true, type: true, requestStatus: true, logisticStatus: true, updatedAt: true, externalReference: true },
+  },
 } satisfies Prisma.ClaimSelect
 
 type LoadedClaim = Prisma.ClaimGetPayload<{ select: typeof CLAIM_SELECT }>
@@ -239,7 +249,10 @@ async function context(vendorId: string, claimId: string, type: DeliveryOperatio
   if (!provider || !availableActions(claim, active).includes(type)) {
     // Issue inconnue : le marchand voit pourquoi rien n'est relancé.
     const op = claim.deliveryOperations.find((o) => o.type === type)
-    if (op && isUncertain(op, new Date())) return { ok: false, error: UNCERTAIN_MESSAGE, uncertain: true }
+    if (op && isUncertain(op, new Date())) {
+      const message = provider ? DELIVERY_ADAPTERS[provider].uncertainMessage?.(op.externalReference) : undefined
+      return { ok: false, error: message ?? UNCERTAIN_MESSAGE, uncertain: true }
+    }
     return { ok: false, error: NOT_ALLOWED }
   }
 
@@ -374,9 +387,14 @@ export async function prepareOperation(
     ...(preview.deliveryMode ? { deliveryMode: preview.deliveryMode } : {}),
   }
   const fees = preview.estimatedFees
+  // Le transporteur n'encaisse rien (NOEST : échange et renvoi) : montant 0, fixe.
+  const locked = preview.amountLocked === true
 
   switch (type) {
     case 'EXCHANGE':
+      if (locked) {
+        return { ok: true, draft: { ...base, amounts: { VENDOR: 0, CUSTOMER: 0 }, amountEditable: false, estimatedFees: fees } }
+      }
       return {
         ok: true,
         draft: { ...base, amounts: { VENDOR: 0, CUSTOMER: fees ?? 0 }, amountEditable: true, estimatedFees: fees },
@@ -396,7 +414,7 @@ export async function prepareOperation(
     case 'REPAIR_RESEND':
       return {
         ok: true,
-        draft: { ...base, amounts: { VENDOR: 0, CUSTOMER: 0 }, amountEditable: true, estimatedFees: fees },
+        draft: { ...base, amounts: { VENDOR: 0, CUSTOMER: 0 }, amountEditable: !locked, estimatedFees: fees },
       }
   }
 }
@@ -442,6 +460,8 @@ export interface CreateOperationInput {
   recipient?: OperationRecipient | null
   /** Mode de livraison choisi, quand le transporteur le propose (`OperationDraft.deliveryMode`). */
   deliveryMode?: DeliveryMode | null
+  /** Bureau choisi en stop desk, quand le transporteur propose une liste (revérifié par l'adaptateur). */
+  stationCode?:  string | null
 }
 
 export type CreateOperationResult =
@@ -607,6 +627,10 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   if (deliveryMode !== null && !DELIVERY_MODES.includes(deliveryMode)) {
     return { ok: false, code: 'invalid', error: 'Mode de livraison invalide.' }
   }
+  const stationCode = input.stationCode?.trim() || null
+  if (stationCode !== null && !/^[A-Za-z0-9]{1,8}$/.test(stationCode)) {
+    return { ok: false, code: 'invalid', error: 'Bureau invalide.' }
+  }
 
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return { ok: false, code: ctx.uncertain ? 'uncertain' : 'not_allowed', error: ctx.error }
@@ -629,6 +653,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
       feePayer:          input.feePayer,
       recipient,
       deliveryMode,
+      stationCode,
     })
   } catch (err) {
     if (err instanceof OperationInputError) return { ok: false, code: 'invalid', error: err.message }
@@ -678,12 +703,13 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     await onProviderError(vendorId, provider, err, 'delivery.operation_create_failed', logCtx)
     if (createOutcome(err) === 'unknown') {
       // Peut-être créée chez le transporteur : aucune relance libre.
+      const uncertain = adapter.uncertainMessage?.(reference) ?? UNCERTAIN_MESSAGE
       await prisma.deliveryOperation.update({
         where: { id: slot.id },
-        data:  { requestStatus: 'UNKNOWN', errorMessage: UNCERTAIN_MESSAGE },
+        data:  { requestStatus: 'UNKNOWN', errorMessage: uncertain },
       })
       log.warn('delivery.operation_uncertain', logCtx)
-      return { ok: false, code: 'uncertain', error: UNCERTAIN_MESSAGE }
+      return { ok: false, code: 'uncertain', error: uncertain }
     }
     const message = err instanceof OperationInputError ? err.message : adapter.errorMessage(err, 'create')
     await prisma.deliveryOperation.update({
@@ -695,7 +721,61 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
 
   // 6. Enregistrement de ce que le transporteur a créé, et de l'étape
   //    éventuelle laissée ensuite au marchand.
-  return persistCreated(slot.id, result, followUp, logCtx, 'delivery.operation_created')
+  const persisted = await persistCreated(slot.id, result, followUp, logCtx, 'delivery.operation_created')
+
+  // 7. Validation séparée, APRÈS l'enregistrement (NOEST) : un échec garde le
+  //    colis enregistré, la validation sera relancée seule.
+  const toValidate = result.parcels.filter((p) => p.awaitingValidation)
+  if (persisted.ok && toValidate.length > 0 && adapter.validateParcel) {
+    await validateParcels(adapter, ctx.credentials, provider, slot.id, toValidate.map((p) => ({
+      externalParcelId: p.externalParcelId,
+      trackingNumber:   p.trackingNumber,
+      rawStateName:     p.initialState ?? null,
+    })), logCtx)
+  }
+  return persisted
+}
+
+/**
+ * Valide les colis enregistrés (`adapter.validateParcel`). Succès : état
+ * « validé » enregistré (si l'état n'a pas changé entre-temps) et message
+ * d'échec effacé. Échec : message sur l'opération, colis gardé tel quel.
+ * Renvoie le message d'échec, ou null. Ne lève pas sur une erreur du transporteur.
+ */
+async function validateParcels(
+  adapter:     DeliveryProviderAdapter<unknown>,
+  credentials: unknown,
+  provider:    DeliveryProvider,
+  operationId: string,
+  parcels:     ReadonlyArray<{ externalParcelId: string; trackingNumber: string | null; rawStateName: string | null }>,
+  logCtx:      { vendorId: string; claimId: string; type: DeliveryOperationType; operationId: string },
+): Promise<string | null> {
+  for (const p of parcels) {
+    let state: string
+    try {
+      state = await adapter.validateParcel!(credentials, p.externalParcelId)
+    } catch (err) {
+      await onProviderError(logCtx.vendorId, provider, err, 'delivery.parcel_validation_failed', logCtx)
+      const carrier = await carrierLabel(logCtx.vendorId, provider)
+      const message = `Colis ${p.trackingNumber ?? p.externalParcelId} créé chez ${carrier} mais pas encore validé : `
+        + `${adapter.errorMessage(err, 'read')} Relancez la validation.`
+      await prisma.deliveryOperation.updateMany({
+        where: { id: operationId, requestStatus: 'CREATED' },
+        data:  { errorMessage: message },
+      })
+      return message
+    }
+    await prisma.deliveryParcel.updateMany({
+      where: { operationId, externalParcelId: p.externalParcelId, rawStateName: p.rawStateName },
+      data:  { rawStateName: state },
+    })
+  }
+  await prisma.deliveryOperation.updateMany({
+    where: { id: operationId, requestStatus: 'CREATED' },
+    data:  { errorMessage: null },
+  })
+  log.info('delivery.parcel_validated', logCtx)
+  return null
 }
 
 /**
@@ -790,6 +870,10 @@ async function reconcileOperation(op: UncertainRow, now: Date): Promise<Reconcil
   const logCtx   = { vendorId, claimId: op.claimId, type: op.type, operationId: op.id }
   const settled  = now.getTime() - op.updatedAt.getTime() >= UNCERTAIN_RECHECK_MS
 
+  // Aucune recherche possible (NOEST) : le marchand vérifie lui-même ; jamais
+  // passée en FAILED, donc jamais relancée par Flowmerce.
+  if (DELIVERY_ADAPTERS[op.provider].noOperationLookup) return 'pending'
+
   if (op.externalReference) {
     const adapter = DELIVERY_ADAPTERS[op.provider]
     const creds   = await getActiveDeliveryCredentials(vendorId, op.provider)
@@ -860,8 +944,11 @@ export async function reconcileClaimOperations(vendorId: string, claimId: string
  */
 export async function reconcileUncertainOperations(limit = 50): Promise<{ checked: number; attached: string[]; failed: number }> {
   const now  = new Date()
+  // Transporteurs sans recherche par référence : rien à vérifier, et leurs
+  // lignes ne doivent pas occuper la file des autres.
+  const providers = DELIVERY_PROVIDER_KEYS.filter((p) => !DELIVERY_ADAPTERS[p].noOperationLookup)
   const rows = await prisma.deliveryOperation.findMany({
-    where:   { requestStatus: { in: ['UNKNOWN', 'PENDING'] } },
+    where:   { requestStatus: { in: ['UNKNOWN', 'PENDING'] }, provider: { in: providers } },
     orderBy: { updatedAt: 'asc' },
     take:    limit,
     select:  UNCERTAIN_SELECT,
@@ -925,4 +1012,60 @@ export async function confirmManualStep(input: {
 
   log.info('delivery.manual_step_confirmed', { vendorId, claimId, type: op.type, operationId: op.id, manualStep: op.manualStep })
   return { ok: true, operationId: op.id, type: op.type }
+}
+
+// ── Relance de la validation d'un colis ──────────────────────────────────────
+
+export type RetryValidationResult =
+  | { ok: true }
+  | { ok: false; error: string; code: 'not_allowed' | 'already' | 'busy' | 'zr' }
+
+/**
+ * Le marchand relance la validation des colis d'une opération créés mais pas
+ * encore validés (`adapter.parcelAwaitingValidation`, NOEST : « Prêt à
+ * expédier »). Ne recrée jamais rien. Une commande déjà validée n'est pas une
+ * erreur : deux relances simultanées sont sans effet de bord.
+ */
+export async function retryParcelValidation(input: {
+  vendorId:    string
+  claimId:     string
+  operationId: string
+}): Promise<RetryValidationResult> {
+  const { vendorId, claimId, operationId } = input
+  const claim = await loadClaim(vendorId, claimId)
+  if (!claim) return { ok: false, code: 'not_allowed', error: 'Réclamation introuvable.' }
+
+  const op = await prisma.deliveryOperation.findUnique({
+    where:  { id: operationId },
+    select: {
+      id: true, claimId: true, type: true, provider: true, requestStatus: true,
+      parcels: { select: { externalParcelId: true, trackingNumber: true, rawStateName: true } },
+    },
+  })
+  // Isolation : l'opération doit appartenir à CETTE réclamation, donc à ce marchand.
+  if (!op || op.claimId !== claim.id || op.requestStatus !== 'CREATED') {
+    return { ok: false, code: 'not_allowed', error: NOT_ALLOWED }
+  }
+  const adapter = DELIVERY_ADAPTERS[op.provider]
+  if (!adapter.validateParcel || !adapter.parcelAwaitingValidation) {
+    return { ok: false, code: 'not_allowed', error: NOT_ALLOWED }
+  }
+  const pending = op.parcels.filter((p) => adapter.parcelAwaitingValidation!(p.rawStateName))
+  if (pending.length === 0) return { ok: false, code: 'already', error: 'Ce colis est déjà validé.' }
+
+  if (!(await checkRateLimit(`delivery-validate:${op.id}`, 5, 10 * 60_000))) {
+    return { ok: false, code: 'busy', error: 'Trop de tentatives. Réessayez dans quelques minutes.' }
+  }
+  const creds = await getActiveDeliveryCredentials(vendorId, op.provider)
+  if (!creds.ok) {
+    return {
+      ok: false, code: 'not_allowed',
+      error: creds.reason === 'unreadable' ? adapter.messages.credentialsUnreadable : NOT_ALLOWED,
+    }
+  }
+  const failure = await validateParcels(
+    adapter, creds.credentials, op.provider, op.id, pending,
+    { vendorId, claimId, type: op.type, operationId: op.id },
+  )
+  return failure ? { ok: false, code: 'zr', error: failure } : { ok: true }
 }

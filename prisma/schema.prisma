@@ -553,6 +553,8 @@ enum DeliveryProvider {
   /// URL par société) : un seul adaptateur (lib/delivery/ecotrack). La société
   /// choisie par le marchand est dans `DeliveryIntegration.carrierKey`.
   ECOTRACK
+  /// NOEST Express : API propre (lib/delivery/noest), PAS une société Ecotrack.
+  NOEST
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.
@@ -619,6 +621,10 @@ enum ClaimVerificationStatus {
 enum ClaimShipmentFlag {
   PHONE_MISMATCH
   PRODUCT_NOT_MATCHED
+  /// Colis lu par son n° de suivi, mais sa référence n'est pas le n° de
+  /// commande de la réclamation (NOEST) : réclamation non vérifiée, à traiter
+  /// à la main.
+  REFERENCE_MISMATCH
 }
 
 model ClaimShipment {
