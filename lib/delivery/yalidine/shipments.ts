@@ -12,6 +12,7 @@
 //   3. Produits : `product_list` (texte libre, pas de SKU) ; téléphones :
 //      MASQUÉS par Yalidine, donc non fournis (aucune comparaison).
 
+import { trackingLookupError } from '@/lib/delivery/errors'
 import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
 import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth, type YalidineParcel } from './client'
 import { parseYalidineDate } from './dates'
@@ -119,7 +120,7 @@ export async function findYalidineShipmentByTracking(
       },
     }
   } catch (err) {
-    return { status: 'error', code: err instanceof YalidineError ? err.code : 'internal' }
+    return trackingLookupError(err)
   }
 }
 

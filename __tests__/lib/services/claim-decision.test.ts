@@ -135,6 +135,65 @@ describe('applyMLDecision', () => {
     })
   })
 
+  describe('AI_AUTO et téléphone non vérifié (portail sans compte)', () => {
+    it.each([
+      ['colis VERIFIED sans signalement', { verificationStatus: 'VERIFIED', flags: [] }],
+      ['sans colis', null],
+    ] as const)('%s : jamais approuvée automatiquement, reste PENDING', async (_label, shipment) => {
+      // Toutes les autres conditions permettraient l'approbation automatique :
+      // AI_AUTO, Exchange, échange (pas un remboursement), colis sans réserve.
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        {
+          ...claimEnAttente,
+          shipment: shipment ? { verificationStatus: shipment.verificationStatus, flags: [...shipment.flags] } : null,
+          customerPhoneVerified: false,
+        },
+        predictionML('Exchange'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+
+      expect(r.status).toBe('PENDING')
+      expect(r.autoApproved).toBe(false)
+      expect(r.decision).toBe('Exchange')
+      expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+      expect(mockNotify).not.toHaveBeenCalled()
+    })
+
+    it('téléphone vérifié : approbation automatique comme avant', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, shipment: { verificationStatus: 'VERIFIED', flags: [] }, customerPhoneVerified: true },
+        predictionML('Exchange'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+      expect(r.status).toBe('APPROVED')
+      expect(r.autoApproved).toBe(true)
+    })
+
+    it('canal par clé API (null) : approbation automatique comme avant', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, customerPhoneVerified: null },
+        predictionML('Exchange'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+      expect(r.status).toBe('APPROVED')
+      expect(r.autoApproved).toBe(true)
+    })
+
+    it('téléphone non vérifié : le refus automatique reste inchangé', async () => {
+      const { applyMLDecision } = await import('@/lib/services/claim-decision')
+      const r = await applyMLDecision(
+        { ...claimEnAttente, customerPhoneVerified: false },
+        predictionML('Reject'),
+        { returnPolicy: policy as never, origin: 'ingestion' },
+      )
+      expect(r.status).toBe('REJECTED')
+      expect(r.autoRejected).toBe(true)
+    })
+  })
+
   it('inscrit la décision automatique dans l’historique (audit RS-01)', async () => {
     const { applyMLDecision } = await import('@/lib/services/claim-decision')
     await applyMLDecision(claimEnAttente, predictionML('Exchange'), {

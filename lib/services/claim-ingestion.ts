@@ -439,6 +439,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           orderDate:     input.orderDate ?? null,
           deliveredAt:   shipment?.deliveredAt ?? null,
           shipment,
+          customerPhoneVerified: input.customerPhoneVerified ?? null,
           prediction:    claim.prediction,
           customerName:  claim.customerName,
           customerEmail: claim.customerEmail,

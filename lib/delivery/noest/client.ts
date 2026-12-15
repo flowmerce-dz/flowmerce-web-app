@@ -29,7 +29,7 @@
 
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
+import { DeliveryProviderError, UNREADABLE_BODY, withDiagnostic, type DeliveryErrorCode } from '@/lib/delivery/errors'
 import { createEcotrackLimiter, EcotrackQuotaError } from '@/lib/delivery/ecotrack/rate-limit'
 
 export const NOEST_API_BASE = 'https://app.noest-dz.com/api/public/'
@@ -143,6 +143,18 @@ export function isNoestAlreadyValidated(err: unknown): boolean {
   return !!err.detail && fold(err.detail).includes('deja validee')
 }
 
+/**
+ * get/trackings/info d'un n° inconnu : HTTP 404 et message « Trackings non
+ * trouvés » (doc p.26 pour le message ; statut 404 vu en production). Tout
+ * autre 404 n'est PAS un colis introuvable. Casse et accents ignorés.
+ */
+export function isNoestTrackingsNotFound(err: unknown): boolean {
+  return err instanceof NoestError
+    && err.status === 404
+    && !!err.detail
+    && fold(err.detail).includes('trackings non trouves')
+}
+
 /** Réponse `success: false` (même en HTTP 200) ; null sinon. */
 function businessError(json: unknown): { apiCode: string | undefined; message: unknown } | null {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null
@@ -199,15 +211,19 @@ export async function noestRequest(path: string, auth: NoestAuth, options: Reque
     readable = false
   }
 
+  // Diagnostic d'une réponse inattendue : journal seulement (`withDiagnostic`).
+  const secrets = [auth.apiToken, auth.userGuid]
+  const body    = readable ? json : UNREADABLE_BODY
+
   if (!res.ok) {
     const code = mapStatus(res.status)
     const o = json && typeof json === 'object' && !Array.isArray(json) ? json as Record<string, unknown> : {}
     const detail = code === 'unexpected' && res.status >= 400 && res.status < 500 && readable
       ? noestRefusalDetail(json, auth)
       : undefined
-    throw new NoestError(code, res.status, detail, apiCodeOf(o))
+    throw withDiagnostic(new NoestError(code, res.status, detail, apiCodeOf(o)), body, secrets)
   }
-  if (!readable) throw new NoestError('unexpected', res.status)
+  if (!readable) throw withDiagnostic(new NoestError('unexpected', res.status), body, secrets)
 
   // Erreur métier en HTTP 200 : toujours testée.
   const business = businessError(json)
@@ -215,7 +231,7 @@ export async function noestRequest(path: string, auth: NoestAuth, options: Reque
     const detail = noestRefusalDetail({ message: business.message }, auth)
     const duplicate = isNoestDuplicate(business.apiCode, business.message)
     // Doublon : la commande existe peut-être déjà, ce n'est pas un refus certain.
-    throw new NoestError('unexpected', res.status, detail, business.apiCode, !duplicate, duplicate)
+    throw withDiagnostic(new NoestError('unexpected', res.status, detail, business.apiCode, !duplicate, duplicate), body, secrets)
   }
   return json
 }

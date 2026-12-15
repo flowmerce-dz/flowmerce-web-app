@@ -155,6 +155,28 @@ describe('GET /api/cron/retry-ml', () => {
     )
   })
 
+  it('AI_AUTO : téléphone non vérifié, la reprise laisse la réclamation en attente', async () => {
+    mockPrisma.returnPolicy.findUnique.mockResolvedValue({
+      validationMode: 'AI_AUTO', maxClaimDays: 14,
+      nonRefundableCategories: [], exchangeOnlyCategories: [],
+      acceptedTypes: ['EXCHANGE', 'REFUND', 'REPAIR'],
+    })
+    mockPrisma.claim.findMany.mockResolvedValue([{ ...claimBloquee, customerPhoneVerified: false }])
+    mockML.callMLPredict.mockResolvedValue({
+      ok: true,
+      prediction: { resolution: { prediction: 'Exchange', probabilities: { Exchange: 0.9 } } },
+    })
+
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    await GET(requete())
+
+    expect(mockPrisma.claim.findMany.mock.calls[0][0].select).toMatchObject({ customerPhoneVerified: true })
+    expect(mockPrisma.claim.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'APPROVED' }) }),
+    )
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
   it('compte les échecs sans toucher au statut', async () => {
     mockPrisma.claim.findMany.mockResolvedValue([claimBloquee])
     mockML.callMLPredict.mockResolvedValue({

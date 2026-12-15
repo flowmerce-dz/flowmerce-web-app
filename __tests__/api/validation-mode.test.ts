@@ -57,10 +57,23 @@ describe('PATCH /api/claims/validation-mode', () => {
       status:     'PENDING',
       type:       { not: 'REFUND' },
       aiDecision: { in: ['Exchange', 'Repair'] },
+    })
+    expect(where.AND).toContainEqual({
       OR: [
         { shipment: { is: null } },
         { shipment: { is: { verificationStatus: 'VERIFIED', flags: { isEmpty: true } } } },
       ],
+    })
+  })
+
+  it('AI_AUTO : une réclamation au téléphone non vérifié n\'est jamais candidate (null et true le restent)', async () => {
+    await patch('AI_AUTO')
+
+    const where = mockPrisma.claim.findMany.mock.calls[0][0].where
+    // null (canal par clé API) et true restent candidats ; false est exclu.
+    // Jamais `not: false`, qui exclurait aussi les NULL en SQL.
+    expect(where.AND).toContainEqual({
+      OR: [{ customerPhoneVerified: null }, { customerPhoneVerified: true }],
     })
   })
 

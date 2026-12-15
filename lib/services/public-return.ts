@@ -227,7 +227,9 @@ async function findAcrossProviders(
     if (lookup.status === 'found') return { status: 'found', provider, shipment: lookup.shipment }
     if (lookup.status === 'error') {
       sawError = true
-      log.warn('public_return.carrier_error', { vendorId, provider, code: lookup.code })
+      // `diagnostic` (code `unexpected` seulement) : statut HTTP, `success`,
+      // message nettoyé et tronqué ; jamais un secret, un téléphone ni le corps.
+      log.warn('public_return.carrier_error', { vendorId, provider, code: lookup.code, ...lookup.diagnostic })
     }
   }
   // Aucun transporteur ne l'a trouvé, mais l'un d'eux n'a pas pu répondre :

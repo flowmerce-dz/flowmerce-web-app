@@ -33,6 +33,7 @@
 // Identifiants : `externalParcelId` = `trackingNumber` = `tracking` Ecotrack
 // (seul identifiant d'un colis dans l'API).
 
+import { trackingLookupError } from '@/lib/delivery/errors'
 import type { OriginalShipment, OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
 import {
   EcotrackError,
@@ -256,7 +257,7 @@ export async function findEcotrackShipmentByTracking(
     if (lookup.status !== 'found') return { status: 'error', code: 'internal' }
     return { status: 'found', shipment: { ...lookup.shipment, orderReference: order.reference?.trim() || null } }
   } catch (err) {
-    return { status: 'error', code: err instanceof EcotrackError ? err.code : 'internal' }
+    return trackingLookupError(err)
   }
 }
 

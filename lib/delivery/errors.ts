@@ -16,7 +16,25 @@ export type DeliveryErrorCode =
   /** Autre statut, ou réponse qui n'a pas la forme attendue. */
   | 'unexpected'
 
+/**
+ * Éléments de réponse d'un code `unexpected`, pour le journal seulement :
+ * jamais le corps complet, jamais un secret ni un numéro de téléphone.
+ */
+export interface DeliveryErrorDiagnostic {
+  /**
+   * Valeur de `success` dans la réponse : booléen ou nombre tel quel, chaîne
+   * tronquée ; `absent` si la clé manque, `unreadable` si le corps n'est pas
+   * du JSON.
+   */
+  success: boolean | number | string
+  /** `message` (ou `error` textuel) de la réponse, nettoyé, 200 caractères au plus. */
+  message: string | null
+}
+
 export class DeliveryProviderError extends Error {
+  /** Renseigné par `withDiagnostic` (code `unexpected`) ; journal seulement. */
+  diagnostic?: DeliveryErrorDiagnostic
+
   constructor(
     readonly code: DeliveryErrorCode,
     message: string,
@@ -45,6 +63,88 @@ export class OperationInputError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'OperationInputError'
+  }
+}
+
+// ── Diagnostic d'une réponse inattendue (journal seulement) ─────────────────
+
+/** Corps de réponse qui n'est pas du JSON. */
+export const UNREADABLE_BODY: unique symbol = Symbol('unreadable_body')
+
+export const DIAGNOSTIC_MESSAGE_MAX = 200
+
+/** Suite de chiffres assez longue pour être un téléphone (séparateurs compris). */
+const PHONE_LIKE = /\+?\d[\d\s.\-()]{6,}\d/g
+
+/**
+ * Message lisible d'une réponse : `message`, sinon `error` s'il est textuel.
+ * Secrets et suites de chiffres masqués, espaces réduits, 200 caractères au plus.
+ */
+export function diagnosticMessage(raw: unknown, secrets: readonly string[]): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const v = typeof o.message === 'string' && o.message.trim() ? o.message
+    : typeof o.error === 'string' && o.error.trim() ? o.error
+    : null
+  if (v === null) return null
+  let m = v
+  for (const secret of secrets) if (secret) m = m.split(secret).join('••••')
+  m = m.replace(PHONE_LIKE, '•••').replace(/\s+/g, ' ').trim()
+  if (!m) return null
+  return m.length > DIAGNOSTIC_MESSAGE_MAX ? `${m.slice(0, DIAGNOSTIC_MESSAGE_MAX - 1)}…` : m
+}
+
+function successOf(raw: unknown): boolean | number | string {
+  if (raw === UNREADABLE_BODY) return 'unreadable'
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('success' in raw)) return 'absent'
+  const v = (raw as Record<string, unknown>).success
+  if (typeof v === 'boolean' || typeof v === 'number') return v
+  if (typeof v === 'string') return v.slice(0, 20)
+  return v === null ? 'null' : typeof v
+}
+
+/**
+ * Attache à une erreur `unexpected` la valeur de `success` et le message de
+ * la réponse (`raw` : JSON lu, ou `UNREADABLE_BODY`). Ne change ni le code, ni
+ * le statut, ni le motif de l'erreur. Rend l'erreur, pour `throw withDiagnostic(…)`.
+ */
+export function withDiagnostic<E extends DeliveryProviderError>(err: E, raw: unknown, secrets: readonly string[]): E {
+  if (err.code === 'unexpected') {
+    err.diagnostic = {
+      success: successOf(raw),
+      message: raw === UNREADABLE_BODY ? null : diagnosticMessage(raw, secrets),
+    }
+  }
+  return err
+}
+
+/** Champs de journal d'une recherche par n° de suivi en erreur `unexpected`. */
+export interface TrackingLookupDiagnostic {
+  httpStatus: number | null
+  /** `unknown` : aucune réponse lue (erreur levée avant l'appel). */
+  success:    boolean | number | string
+  message:    string | null
+}
+
+/**
+ * Issue `error` d'une recherche par n° de suivi. Le code est celui d'avant ;
+ * seul `unexpected` porte en plus un diagnostic, pour le journal.
+ */
+export function trackingLookupError(err: unknown): {
+  status:      'error'
+  code:        DeliveryErrorCode | 'internal'
+  diagnostic?: TrackingLookupDiagnostic
+} {
+  if (!(err instanceof DeliveryProviderError)) return { status: 'error', code: 'internal' }
+  if (err.code !== 'unexpected') return { status: 'error', code: err.code }
+  return {
+    status:     'error',
+    code:       'unexpected',
+    diagnostic: {
+      httpStatus: err.status ?? null,
+      success:    err.diagnostic?.success ?? 'unknown',
+      message:    err.diagnostic?.message ?? null,
+    },
   }
 }
 

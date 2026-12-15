@@ -25,8 +25,9 @@
 //
 // Identifiants : `externalParcelId` = `trackingNumber` = `tracking` NOEST.
 
+import { trackingLookupError } from '@/lib/delivery/errors'
 import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
-import { getTrackingsInfo, NoestError, type NoestActivity, type NoestAuth, type NoestTrackingInfo } from './client'
+import { getTrackingsInfo, isNoestTrackingsNotFound, NoestError, type NoestActivity, type NoestAuth, type NoestTrackingInfo } from './client'
 import { parseNoestDate } from './dates'
 import { isNoestReturnEvent, NOEST_DELIVERED_EVENTS, noestStateEvent, normalizeNoestEvent } from './states'
 
@@ -126,7 +127,10 @@ export async function findNoestShipmentByTracking(
   try {
     info = (await getTrackingsInfo(auth, [tracking], { signal: options.signal })).get(tracking)
   } catch (err) {
-    return { status: 'error', code: err instanceof NoestError ? err.code : 'internal' }
+    // 404 « Trackings non trouvés » : n° inconnu de ce compte. Tout autre
+    // échec (autre 404, 5xx, 429, réseau, token) reste une erreur.
+    if (isNoestTrackingsNotFound(err)) return { status: 'not_found' }
+    return trackingLookupError(err)
   }
   if (!info) return { status: 'not_found' }
 

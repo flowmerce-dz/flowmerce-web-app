@@ -10,7 +10,7 @@
 
 import type { z } from 'zod'
 import type { DeliveryFeePayer, DeliveryManualStep, DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
-import type { DeliveryErrorCode } from './errors'
+import type { DeliveryErrorCode, TrackingLookupDiagnostic } from './errors'
 
 /** Ligne affichée au marchand une fois connecté. Jamais un secret en clair. */
 export interface DeliveryDisplayField {
@@ -188,8 +188,11 @@ export type TrackedShipmentLookup =
   | { status: 'found'; shipment: TrackedShipment }
   /** Aucun colis de ce compte transporteur sous ce n° de suivi. */
   | { status: 'not_found' }
-  /** Transporteur en erreur : rien n'est conclu. */
-  | { status: 'error'; code: DeliveryErrorCode | 'internal' }
+  /**
+   * Transporteur en erreur : rien n'est conclu. `diagnostic` (code
+   * `unexpected` seulement) : pour le journal, jamais affiché.
+   */
+  | { status: 'error'; code: DeliveryErrorCode | 'internal'; diagnostic?: TrackingLookupDiagnostic }
 
 // ── Opérations logistiques ───────────────────────────────────────────────────
 

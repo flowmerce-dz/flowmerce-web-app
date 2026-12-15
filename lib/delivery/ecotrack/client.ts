@@ -28,7 +28,7 @@
 // prévoit le paramètre `api_token` dans l'URL.
 
 import { z } from 'zod'
-import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
+import { DeliveryProviderError, UNREADABLE_BODY, withDiagnostic, type DeliveryErrorCode } from '@/lib/delivery/errors'
 import { ecotrackApiBaseUrl, type EcotrackCompany } from './companies'
 import { ecotrackAccountKey, ecotrackLimiter, EcotrackQuotaError } from './rate-limit'
 
@@ -222,14 +222,18 @@ export async function ecotrackRequest<T>(
     readable = false
   }
 
+  // Diagnostic d'une réponse inattendue : journal seulement (`withDiagnostic`).
+  const secrets = [auth.apiToken]
+  const body    = readable ? json : UNREADABLE_BODY
+
   if (!res.ok) {
     const code = mapStatus(res.status)
     const detail = code === 'unexpected' && res.status >= 400 && res.status < 500 && readable
       ? ecotrackRefusalDetail(json, auth.apiToken)
       : undefined
-    throw new EcotrackError(code, carrier, res.status, detail)
+    throw withDiagnostic(new EcotrackError(code, carrier, res.status, detail), body, secrets)
   }
-  if (!readable) throw new EcotrackError('unexpected', carrier, res.status)
+  if (!readable) throw withDiagnostic(new EcotrackError('unexpected', carrier, res.status), body, secrets)
 
   // Erreur métier en HTTP 200 : toujours testée.
   const business = businessError(json)
@@ -238,11 +242,11 @@ export async function ecotrackRequest<T>(
       ? (ECOTRACK_BUSINESS_ERRORS as Record<number, string>)[business.code]
       : undefined
     const detail = ecotrackRefusalDetail({ message: business.message }, auth.apiToken) ?? known
-    throw new EcotrackError('unexpected', carrier, res.status, detail, business.code, true)
+    throw withDiagnostic(new EcotrackError('unexpected', carrier, res.status, detail, business.code, true), body, secrets)
   }
 
   const parsed = schema.safeParse(json)
-  if (!parsed.success) throw new EcotrackError('unexpected', carrier, res.status)
+  if (!parsed.success) throw withDiagnostic(new EcotrackError('unexpected', carrier, res.status), body, secrets)
   return parsed.data
 }
 

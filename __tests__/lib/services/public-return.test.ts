@@ -235,6 +235,149 @@ describe('recherche du colis', () => {
   })
 })
 
+// ── Journal d'une réponse inattendue ─────────────────────────────────────────
+//
+// Le classement ne change pas (toujours « indisponible ») ; seul le journal
+// gagne le statut HTTP, la valeur de `success` et le message tronqué.
+
+describe('journal public_return.carrier_error', () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+  /** Réponse imposée pour les hôtes `match` ; les autres vont aux faux serveurs. */
+  function respond(match: (host: string) => boolean, make: () => Response) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      match(new URL(String(input)).hostname) ? make() : routedFetch(input, init)))
+  }
+  const isNoest = (host: string) => host === 'app.noest-dz.com'
+  const carrierError = () => h.log.warn.mock.calls.find((c) => c[0] === 'public_return.carrier_error')?.[1]
+
+  it('NOEST, HTTP 200 et success: false : « indisponible » comme avant, journal enrichi sans secret ni téléphone', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(200, {
+      success: false,
+      message: `Erreur pour ${FAKE_NOEST_TOKEN} / ${FAKE_NOEST_GUID} au ${PHONE} (+213 555 12 34 56)`,
+    }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
+    const ctx = carrierError()
+    expect(ctx).toMatchObject({ provider: 'NOEST', code: 'unexpected', httpStatus: 200, success: false })
+    expect(ctx.message).toContain('Erreur pour')
+    const logged = JSON.stringify(ctx)
+    for (const secret of [FAKE_NOEST_TOKEN, FAKE_NOEST_GUID, PHONE, '555 12 34 56']) expect(logged).not.toContain(secret)
+  })
+
+  it('NOEST, 4xx au long message : message tronqué à 200 caractères, success absent', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(422, { message: 'x'.repeat(500), errors: { trackings: ['secret-ou-pas'] } }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    const ctx = carrierError()
+    expect(ctx).toMatchObject({ provider: 'NOEST', code: 'unexpected', httpStatus: 422, success: 'absent' })
+    expect(ctx.message.length).toBeLessThanOrEqual(200)
+    // Le corps complet n'est jamais journalisé.
+    expect(JSON.stringify(ctx)).not.toContain('secret-ou-pas')
+  })
+
+  it('NOEST, corps illisible : success « unreadable », aucun message', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => new Response('<html>erreur</html>', { status: 200 }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    expect(carrierError()).toMatchObject({ code: 'unexpected', httpStatus: 200, success: 'unreadable', message: null })
+  })
+
+  it('NOEST « Trackings non trouvés » (doc p.26, HTTP 200) : introuvable, comme avant, sans journal d’erreur', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(200, { message: 'Trackings non trouvés' }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    expect(carrierError()).toBeUndefined()
+  })
+
+  it.each([
+    ['Trackings non trouvés'],
+    ['TRACKINGS NON TROUVES'],
+    ['Erreur : trackings non trouvés.'],
+  ])('NOEST, 404 « %s » : introuvable, sans journal d’erreur', async (message) => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(404, { message }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND })
+    expect(carrierError()).toBeUndefined()
+  })
+
+  it.each([
+    ['autre message', () => json(404, { message: 'Route introuvable' })],
+    ['sans message',  () => json(404, {})],
+    ['corps HTML',    () => new Response('<html>Not Found</html>', { status: 404 })],
+  ] as const)('NOEST, 404 %s : « indisponible », journal détaillé', async (_l, make) => {
+    connect('v_a', { NOEST })
+    respond(isNoest, make)
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
+    expect(carrierError()).toMatchObject({ provider: 'NOEST', code: 'unexpected', httpStatus: 404 })
+  })
+
+  it('NOEST, 500 avec « Trackings non trouvés » : « indisponible », jamais introuvable', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(500, { message: 'Trackings non trouvés' }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    expect(carrierError()).toEqual({ vendorId: 'v_a', provider: 'NOEST', code: 'unreachable' })
+  })
+
+  it('NOEST, 429 avec « Trackings non trouvés » : quota, classement inchangé', async () => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(429, { message: 'Trackings non trouvés' }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    expect(carrierError()).toEqual({ vendorId: 'v_a', provider: 'NOEST', code: 'rate_limited' })
+  })
+
+  it.each([
+    ['token refusé (401)', 401, 'unauthorized'],
+    ['panne (503)',        503, 'unreachable'],
+  ] as const)('NOEST, %s : « indisponible », code seul au journal', async (_l, status, code) => {
+    connect('v_a', { NOEST })
+    respond(isNoest, () => json(status, { message: 'peu importe' }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    expect(carrierError()).toEqual({ vendorId: 'v_a', provider: 'NOEST', code })
+  })
+
+  it.each([
+    ['YALIDINE', 'api.yalidine.app'],
+    ['GUEPEX',   'api.guepex.app'],
+  ] as const)('%s, 4xx inattendu : même journal, sans le token ni l’API ID', async (provider, host) => {
+    connect('v_a', { [provider]: YAL_A })
+    respond((h) => h === host, () => json(400, { message: `Requête refusée ${FAKE_API_TOKEN} ${FAKE_API_ID}` }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    const ctx = carrierError()
+    expect(ctx).toMatchObject({ provider, code: 'unexpected', httpStatus: 400, success: 'absent' })
+    expect(ctx.message).toContain('Requête refusée')
+    expect(JSON.stringify(ctx)).not.toContain(FAKE_API_TOKEN)
+    expect(JSON.stringify(ctx)).not.toContain(FAKE_API_ID)
+  })
+
+  it('YALIDINE, 404 : introuvable, comme avant', async () => {
+    respond((h) => h === 'api.yalidine.app', () => json(404, { message: 'Not found' }))
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    expect(carrierError()).toBeUndefined()
+  })
+
+  it('ECOTRACK, HTTP 200 et success: false : même journal, sans le token', async () => {
+    connect('v_a', { ECOTRACK: ECO })
+    respond((h) => h.endsWith('ecotrack.dz'), () => json(200, { success: false, message: `Refus ${FAKE_ECOTRACK_TOKEN}` }))
+
+    expect(await lookup({ trackingNumber: 'TEST123' })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+    const ctx = carrierError()
+    expect(ctx).toMatchObject({ provider: 'ECOTRACK', code: 'unexpected', httpStatus: 200, success: false })
+    expect(JSON.stringify(ctx)).not.toContain(FAKE_ECOTRACK_TOKEN)
+  })
+})
+
 // ── Téléphone masqué ─────────────────────────────────────────────────────────
 
 describe('transporteur à téléphone masqué', () => {

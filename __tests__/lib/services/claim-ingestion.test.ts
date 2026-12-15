@@ -381,6 +381,29 @@ describe('ingestClaim', () => {
       expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
     })
 
+    it('AI_AUTO : téléphone non vérifié → transmis à la décision, reste PENDING', async () => {
+      mockPrisma.returnPolicy.findUnique.mockResolvedValue({ ...mockPolicyData, validationMode: 'AI_AUTO' })
+      mockML.callMLPredict.mockResolvedValue({
+        ok: true,
+        prediction: {
+          resolution: {
+            prediction: 'Exchange',
+            probabilities: { Exchange: 0.9, Repair: 0.1, Reject: 0 },
+          },
+        },
+      })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      const result = await ingestClaim({ ...baseInput, mlPayload: { some: 'data' }, customerPhoneVerified: false })
+
+      expect(result.ok).toBe(true)
+      if (result.ok) {
+        expect(result.claim.autoApproved).toBe(false)
+        expect(result.claim.status).toBe('PENDING')
+      }
+      expect(mockPrisma.claim.updateMany).not.toHaveBeenCalled()
+    })
+
     it("n'auto-approuve JAMAIS un remboursement (type=REFUND), même en AI_AUTO", async () => {
       mockPrisma.returnPolicy.findUnique.mockResolvedValue({ ...mockPolicyData, validationMode: 'AI_AUTO' })
       mockReturnPolicy.checkReturnPolicy.mockReturnValue({ ok: true, forceExchange: false })
