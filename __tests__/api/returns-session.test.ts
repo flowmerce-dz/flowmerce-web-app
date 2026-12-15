@@ -326,3 +326,26 @@ describe('POST /api/v1/returns — jeton de session', () => {
     expect(mockFindUnique).not.toHaveBeenCalled()
   })
 })
+
+// ── Société de livraison indiquée par le client ─────────────────────────────
+// À la racine du body, hors `answers` : la définition du formulaire ne la
+// connaît pas. Validée ensuite par la vérification du colis.
+describe('POST /api/v1/returns — jeton de session, société de livraison', () => {
+  it('transmise à la vérification du colis, telle quelle', async () => {
+    const res = await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: 'MDM' }, withToken())
+    expect(res.status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ carrierHint: 'MDM' }))
+  })
+
+  it('absente ou d’un autre type : null, la soumission passe', async () => {
+    expect((await callPost({ answers: CLIENT_ANSWERS }, withToken())).status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenLastCalledWith(expect.objectContaining({ carrierHint: null }))
+    expect((await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: ['MDM'] }, withToken())).status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenLastCalledWith(expect.objectContaining({ carrierHint: null }))
+  })
+
+  it('valeur inconnue : transmise sans erreur (la vérification l’ignore)', async () => {
+    const res = await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: 'DHL' }, withToken())
+    expect(res.status).toBe(201)
+  })
+})

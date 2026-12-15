@@ -10,6 +10,7 @@ import { prisma }           from '@/lib/prisma'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { buildReturnForm }  from '@/lib/services/return-form-builder'
 import { customerPhoneRequired } from '@/lib/delivery/customer-phone'
+import { hostedCarrierChoices, type CarrierChoice } from '@/lib/delivery/carrier-choice'
 import { log }              from '@/lib/logger'
 import { RETURN_SESSION_OWNER_INCLUDE, returnSessionOwner } from '@/lib/services/return-session-owner'
 
@@ -121,6 +122,18 @@ export async function GET(
   })
   const form = buildReturnForm(vendor, vendor.returnPolicy, { customerPhoneRequired: phoneRequired })
 
+  // « Société de livraison », facultative : à part, HORS de `form` (la
+  // définition reste celle de /api/v1/return-form). Proposée à partir de deux
+  // transporteurs, et jamais sur une session ouverte par le portail sans
+  // compte : son colis est déjà identifié. Base en panne : pas de liste, la
+  // recherche interroge de toute façon tous les transporteurs.
+  const deliveryCarriers: CarrierChoice[] = session.deliveryProvider
+    ? []
+    : await hostedCarrierChoices(owner.vendorId).catch((e) => {
+        log.error('vendor_info.carrier_choices_error', { err: e instanceof Error ? e.name : 'unknown' })
+        return []
+      })
+
   const prefill: Record<string, string> = {
     order_id:       session.orderId,
     customer_name:  session.customerName,
@@ -150,6 +163,8 @@ export async function GET(
       acceptedReasons: vendor.returnPolicy?.acceptedReturnReasons ?? [],
       form,
       prefill,
+      // Absent avec moins de deux transporteurs ou pour une session du portail.
+      ...(deliveryCarriers.length >= 2 ? { deliveryCarriers } : {}),
       // session pre-fill — PII masquées (conservé pour compatibilité)
       orderId:         session.orderId,
       customerEmail:   maskEmail(session.customerEmail),

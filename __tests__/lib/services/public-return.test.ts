@@ -99,7 +99,7 @@ function connect(vendorId: string, providers: Record<string, unknown>) {
   for (const [p, c] of Object.entries(providers)) h.creds.set(`${vendorId}:${p}`, c)
 }
 
-function lookup(over: Partial<{ slug: string; trackingNumber: string; phone: string; email: string; ip: string }> = {}) {
+function lookup(over: Partial<{ slug: string; trackingNumber: string; phone: string; email: string; ip: string; carrier: string }> = {}) {
   return lookupPortalParcel({ slug: 'caba-store', trackingNumber: 'yal-ORIG01', phone: PHONE, email: EMAIL, ip: '1.2.3.4', ...over })
 }
 
@@ -218,14 +218,14 @@ describe('recherche du colis', () => {
     expect(await lookup()).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
   })
 
-  it('plusieurs transporteurs : chacun dans l’ordre du catalogue jusqu’au premier qui trouve', async () => {
+  it('plusieurs transporteurs : tous interrogés, celui qui trouve est retenu', async () => {
     connect('v_a', { YALIDINE: YAL_A, ECOTRACK: ECO })
     const o = ecotrackOrder({ reference: 'CMD-E', phone: PHONE })
     eco.state.orders.push(o)
     eco.state.activity[o.tracking] = [act('livred', '2026-12-04')]
     const r = await lookup({ trackingNumber: o.tracking })
     expect(r).toMatchObject({ ok: true })
-    expect(yalA.state.requests.length).toBeGreaterThan(0) // Yalidine interrogé d'abord, sans résultat
+    expect(yalA.state.requests.length).toBeGreaterThan(0) // Yalidine interrogé aussi, sans résultat
   })
 
   it('champs invalides → erreurs par champ, aucune tentative consommée', async () => {
@@ -603,5 +603,107 @@ describe('portail : MDM Express', () => {
     expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: false, code: 'NOT_DELIVERED' })
     mdm.program(`GET /api/v2/shipping/parcels/${p.trackingId}`, { status: 503, body: {} })
     expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
+  })
+})
+
+// ── Plusieurs transporteurs ──────────────────────────────────────────────────
+
+describe('portail : plusieurs transporteurs', () => {
+  beforeEach(() => connect('v_a', { YALIDINE: YAL_A, ECOTRACK: ECO, MDM }))
+
+  /** Colis Ecotrack livré sous ce n° de suivi, au téléphone donné. */
+  function ecoDelivered(tracking: string, phone: string, reference = 'CMD-ECO') {
+    const o = ecotrackOrder({ tracking, reference, phone })
+    eco.state.orders.push(o)
+    eco.state.activity[o.tracking] = [act('livred', '2026-12-04')]
+    return o
+  }
+
+  it('colis MDM : trouvé, une seule tentative comptée (par IP et par n° de suivi)', async () => {
+    const p = mdmParcel()
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: true, products: ['Nike Air Max 42'] })
+    expect(h.rateLimit).toHaveBeenCalledTimes(2)
+    expect(h.rateLimit.mock.calls.map((c) => c[0])).toEqual([
+      'portal-lookup:ip:1.2.3.4',
+      `portal-lookup:tracking:${p.trackingId.toLowerCase()}`,
+    ])
+  })
+
+  it('société indiquée correcte : les autres ne sont pas appelés', async () => {
+    const p = mdmParcel()
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId, carrier: 'MDM' })).toMatchObject({ ok: true })
+    expect(yalA.state.requests).toHaveLength(0)
+    expect(eco.state.requests).toHaveLength(0)
+  })
+
+  it.each([
+    ['fausse',      'YALIDINE'],
+    ['inconnue',    'DHL'],
+    ['non interrogée (ZR)', 'ZR_EXPRESS'],
+  ])('société indiquée %s : colis quand même trouvé, sans erreur', async (_l, carrier) => {
+    const p = mdmParcel()
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId, carrier })).toMatchObject({ ok: true })
+  })
+
+  it('même n° chez deux transporteurs : celui au téléphone correspondant, avant le téléphone masqué', async () => {
+    yalA.state.parcels.push(yalParcel({ tracking: 'DUP-TRK1', order_id: 'CMD-YAL', product_list: 'Sac Yalidine' }))
+    ecoDelivered('DUP-TRK1', PHONE)
+    const r = await lookup({ trackingNumber: 'DUP-TRK1' })
+    expect(r).toMatchObject({ ok: true })
+    if (!r.ok) return
+    await startPortalReturn({ slug: 'caba-store', selection: r.selection, productIndex: 0, ip: '1.2.3.4' })
+    expect(h.sessionCreate.mock.calls[0][0].data).toMatchObject({ deliveryProvider: 'ECOTRACK', customerPhoneVerified: true })
+  })
+
+  it('même n°, téléphone lisible et différent chez l’un : le téléphone masqué est retenu', async () => {
+    yalA.state.parcels.push(yalParcel({ tracking: 'DUP-TRK2', order_id: 'CMD-YAL', product_list: 'Sac Yalidine' }))
+    ecoDelivered('DUP-TRK2', '0661000000')
+    const r = await lookup({ trackingNumber: 'DUP-TRK2' })
+    expect(r).toMatchObject({ ok: true, products: ['Sac Yalidine'] })
+  })
+
+  it('même n°, tous les téléphones lisibles et différents : réponse générique', async () => {
+    connect('v_a', { ECOTRACK: ECO, NOEST })
+    ecoDelivered('DUPTRK3', '0661000000')
+    noest.state.orders.push(noestOrder({ tracking: 'DUPTRK3', reference: 'CMD-N', phone: '0770000000' },
+      [{ event_key: 'livred', date: '2026-12-06 10:00:00', event: 'Livré' }]))
+    expect(await lookup({ trackingNumber: 'DUPTRK3' })).toEqual({ ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND })
+  })
+
+  it('personne ne trouve et l’un est en erreur : « indisponible »', async () => {
+    yalA.state.queue.push({ kind: 'network' })
+    expect(await lookup({ trackingNumber: 'DLV-INCONNU' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
+  })
+
+  it('personne ne trouve, sans erreur : message générique inchangé', async () => {
+    expect(await lookup({ trackingNumber: 'DLV-INCONNU' })).toEqual({ ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND })
+  })
+
+  it('téléphone faux chez l’un, l’autre en erreur : « indisponible », comme si rien n’était trouvé (rien n’est révélé)', async () => {
+    ecoDelivered('DUP-TRK4', '0661000000')
+    yalA.state.queue.push({ kind: 'network' })
+    expect(await lookup({ trackingNumber: 'DUP-TRK4' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
+  })
+
+  it('ZR Express et Zimou restent exclus de la recherche', async () => {
+    connect('v_a', { ZR_EXPRESS: { apiKey: 'x' }, ZIMOU: { token: 'y' }, MDM })
+    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['MDM'] })
+    const p = mdmParcel()
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: true })
+    const hosts = vi.mocked(fetch).mock.calls.map((c) => new URL(String(c[0])).hostname)
+    expect(hosts.every((host) => host === 'api.mdm.express')).toBe(true)
+  })
+
+  it('aucun n° de suivi, téléphone ni e-mail au journal', async () => {
+    const p = mdmParcel()
+    mdm.state.parcels.push(p)
+    yalA.state.queue.push({ kind: 'network' })
+    await lookup({ trackingNumber: p.trackingId, carrier: 'YALIDINE' })
+    const logged = JSON.stringify([h.log.info.mock.calls, h.log.warn.mock.calls, h.log.error.mock.calls])
+    for (const s of [p.trackingId, PHONE, EMAIL, '555123456', FAKE_MDM_KEY]) expect(logged).not.toContain(s)
   })
 })

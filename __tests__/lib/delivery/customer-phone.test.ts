@@ -48,8 +48,18 @@ describe('customerPhoneRequired', () => {
     expect(await customerPhoneRequired('v_1')).toBe(false)
   })
 
-  it('ZR et Yalidine : ZR vérifie (premier du catalogue), comme verifyClaimShipment → non exigé', async () => {
-    mockFindMany.mockResolvedValue([{ provider: 'YALIDINE' }, { provider: 'ZR_EXPRESS' }])
+  it('ZR et Yalidine : tous deux interrogés, Yalidine l’exige même s’il n’est pas le premier → exigé', async () => {
+    mockFindMany.mockResolvedValue([{ provider: 'ZR_EXPRESS' }, { provider: 'YALIDINE' }])
+    expect(await customerPhoneRequired('v_1')).toBe(true)
+  })
+
+  it('Guepex derrière NOEST et MDM : exigé', async () => {
+    mockFindMany.mockResolvedValue([{ provider: 'NOEST' }, { provider: 'MDM' }, { provider: 'GUEPEX' }])
+    expect(await customerPhoneRequired('v_1')).toBe(true)
+  })
+
+  it('plusieurs transporteurs, aucun ne l’exige : non exigé', async () => {
+    mockFindMany.mockResolvedValue([{ provider: 'ZR_EXPRESS' }, { provider: 'ECOTRACK' }, { provider: 'MDM' }])
     expect(await customerPhoneRequired('v_1')).toBe(false)
   })
 

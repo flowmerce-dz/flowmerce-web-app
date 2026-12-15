@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { readRefusal, RefusedResult, type Refusal } from './submit-result'
+import { CarrierSelect, type CarrierOption } from '@/components/delivery/CarrierSelect'
 
 // ── Vocabulaire visuel partagé ──────────────────────────────────────────────
 const FOCUS =
@@ -110,6 +111,12 @@ type VendorInfo = {
   form?:         ReturnForm
   prefill?:      Record<string, string>
   customerEmail: string
+  /**
+   * « Société de livraison », facultative : hors de `form` (la définition de
+   * /api/v1/return-form ne la connaît pas). Absente avec moins de deux
+   * transporteurs, ou pour une session du portail (colis déjà identifié).
+   */
+  deliveryCarriers?: CarrierOption[]
 }
 
 type FieldValue = string | boolean
@@ -315,6 +322,8 @@ export default function ReturnPage() {
   const [loadingVendor, setLoadingVendor] = useState(true)
   const [answers, setAnswers]             = useState<Record<string, FieldValue>>({})
   const [consent, setConsent]             = useState(false)
+  // "" : « Je ne sais pas ». Gardé après une erreur d'envoi (l'état n'est pas remis à zéro).
+  const [carrier, setCarrier]             = useState('')
   const [submitting, setSubmitting]       = useState(false)
   const [result, setResult]               = useState<{ success: boolean; claimId?: string; message: string; telegramUrl?: string } | null>(null)
   const [refusal, setRefusal]             = useState<Refusal | null>(null)
@@ -456,7 +465,13 @@ export default function ReturnPage() {
           'Content-Type':   'application/json',
           'X-Return-Token': token,
         },
-        body:    JSON.stringify({ answers: payload, data_consent: true }),
+        // `delivery_carrier` à la racine, comme `data_consent` : ce n'est pas
+        // une réponse au formulaire du vendeur. Revalidé par le serveur.
+        body:    JSON.stringify({
+          answers:      payload,
+          data_consent: true,
+          ...(carrier ? { delivery_carrier: carrier } : {}),
+        }),
       })
       const data = await res.json()
       // Refus d'office (201, `rejected: true`) : enregistré mais refusé, à
@@ -666,6 +681,29 @@ export default function ReturnPage() {
             </div>
           </section>
         ))}
+
+        {/* Société de livraison : facultative, pour chercher le colis d'abord
+            chez elle. Rendue seulement si le serveur l'a proposée. */}
+        {(vendor.deliveryCarriers?.length ?? 0) >= 2 && (
+          <section className={CARD}>
+            <div className={`${CARD_HEAD} rounded-t-card`}>
+              <h2 className={CARD_TITLE}>
+                Livraison <span className="font-normal text-faint">(optionnel)</span>
+              </h2>
+            </div>
+            <div className="p-5">
+              <CarrierSelect
+                id="delivery_carrier"
+                carriers={vendor.deliveryCarriers ?? []}
+                value={carrier}
+                onChange={setCarrier}
+                inputClassName={`${INPUT.replace('text-[15px]', 'text-[16px] sm:text-[15px]')} min-h-11`}
+                labelClassName={LABEL}
+                helpClassName="mt-1.5 text-[12px] text-faint"
+              />
+            </div>
+          </section>
+        )}
 
         {/* ── Consentement ──────────────────────────────────────────────────
             Le client final n'a aucune relation contractuelle avec Flowmerce :

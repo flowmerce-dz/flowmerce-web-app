@@ -1,6 +1,6 @@
 // lib/delivery/customer-phone.ts — Flowmerce
 //
-// Téléphone du client exigé par le transporteur du marchand
+// Téléphone du client exigé par l'un des transporteurs du marchand
 // (`requiresCustomerPhone` : Yalidine et Guepex masquent celui du colis). Serveur
 // uniquement. Lecture en base seulement : aucun déchiffrement, aucun appel au
 // transporteur.
@@ -16,10 +16,11 @@ import { isUsableCustomerPhone, SHIPMENT_BLOCK_MESSAGES } from './claim-verifica
 import { DELIVERY_PROVIDER_KEYS } from './providers'
 
 /**
- * Le transporteur qui vérifiera les réclamations de ce marchand exige le
- * téléphone du client. Même choix que `verifyClaimShipment` : le premier
- * transporteur du catalogue capable de vérifier un colis, avec une intégration
- * active. Une erreur de base est propagée.
+ * Un transporteur qui vérifiera les réclamations de ce marchand exige le
+ * téléphone du client. Même règle que `verifyClaimShipment`, qui interroge
+ * TOUS les transporteurs actifs capables de vérifier un colis : il suffit que
+ * l'un d'eux l'exige, même s'il n'est pas le premier du catalogue. Une erreur
+ * de base est propagée.
  */
 export async function customerPhoneRequired(vendorId: string): Promise<boolean> {
   const candidates = DELIVERY_PROVIDER_KEYS.filter((p) => DELIVERY_ADAPTERS[p].capabilities.verifyShipment)
@@ -27,13 +28,11 @@ export async function customerPhoneRequired(vendorId: string): Promise<boolean> 
     where:  { vendorId, isActive: true, provider: { in: candidates } },
     select: { provider: true },
   })
-  const active   = new Set(rows.map((r) => r.provider))
-  const provider = candidates.find((p) => active.has(p))
-  return !!provider && DELIVERY_ADAPTERS[provider].requiresCustomerPhone === true
+  return rows.some((r) => candidates.includes(r.provider) && DELIVERY_ADAPTERS[r.provider].requiresCustomerPhone === true)
 }
 
 /**
- * Refus d'une soumission sans téléphone utilisable, si le transporteur du
+ * Refus d'une soumission sans téléphone utilisable, si l'un des transporteurs du
  * marchand l'exige ; `null` sinon. La base n'est lue que si le téléphone
  * manque. Une erreur de base est propagée.
  */

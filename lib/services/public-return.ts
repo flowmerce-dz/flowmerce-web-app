@@ -16,16 +16,22 @@
 //          par session, lib/services/return-session-owner.ts) ;
 //        · limites de tentatives (checkRateLimit) par IP et par n° de suivi,
 //          AVANT tout appel à un transporteur ;
-//        · colis cherché en direct chez les transporteurs actifs de CE
+//        · colis cherché en direct chez TOUS les transporteurs actifs de CE
 //          marchand capables de lire un colis par son n° de suivi
-//          (`findShipmentByTracking` : Yalidine, Guepex, Ecotrack, NOEST),
-//          dans l'ordre du catalogue, jusqu'au premier qui le trouve. Les
-//          identifiants utilisés sont ceux du marchand : un colis d'un autre
-//          marchand est introuvable ;
+//          (`findShipmentByTracking` : Yalidine, Guepex, Ecotrack, NOEST,
+//          MDM), en parallèle, 10 s au total (lib/delivery/carrier-search).
+//          Société indiquée par le client (facultative, validée contre ces
+//          transporteurs) : interrogée d'abord, 5 s au plus ; les autres
+//          seulement si elle ne donne pas un colis livré au bon téléphone.
+//          Les identifiants utilisés sont ceux du marchand : un colis d'un
+//          autre marchand est introuvable. Une recherche compte pour UNE
+//          tentative, quel que soit le nombre de transporteurs ;
 //        · téléphone comparé (9 derniers chiffres : espaces, +213 et 0 de tête
 //          indifférents). Transporteur qui ne le fournit pas (Yalidine,
 //          Guepex masquent le téléphone) : demande acceptée, « téléphone non
-//          vérifié » ;
+//          vérifié ». Même n° chez plusieurs transporteurs : celui dont le
+//          téléphone correspond, puis celui dont le téléphone est masqué ;
+//          téléphones tous lisibles et différents : réponse générique ;
 //        · seuls les colis livrés sont éligibles ;
 //        · réponse : les NOMS des produits du colis, rien d'autre, et une
 //          sélection chiffrée (AES-256-GCM, liée au marchand, 15 minutes) qui
@@ -55,7 +61,8 @@ import { decrypt, encrypt } from '@/lib/crypto/encryption'
 import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
 import { getActiveDeliveryCredentials } from '@/lib/delivery/credentials'
 import { DELIVERY_PROVIDER_KEYS } from '@/lib/delivery/providers'
-import { isUsableCustomerPhone, phoneKey, phoneMatches, VERIFICATION_TIMEOUT_MS } from '@/lib/delivery/claim-verification'
+import { isUsableCustomerPhone, phoneKey, phoneMatches } from '@/lib/delivery/claim-verification'
+import { searchCarriers, validCarrierHint } from '@/lib/delivery/carrier-search'
 import type { TrackedShipment, TrackedShipmentLookup } from '@/lib/delivery/types'
 import { isPublicSlugShape } from '@/lib/services/public-slug'
 
@@ -138,6 +145,12 @@ export interface PortalLookupInput {
   phone:          string
   email:          string
   ip:             string
+  /**
+   * Société de livraison indiquée par le client, facultative et non fiable :
+   * retenue seulement si c'est l'un des transporteurs interrogés pour ce
+   * marchand, sinon ignorée sans erreur. Jamais bloquante.
+   */
+  carrier?:       string | null
 }
 
 export type PortalFieldErrors = Partial<Record<'trackingNumber' | 'phone' | 'email', string>>
@@ -199,42 +212,88 @@ function productNames(shipment: TrackedShipment): string[] {
   return names.length > 0 ? names : [`Colis ${shipment.trackingNumber ?? shipment.externalParcelId}`]
 }
 
+/** Téléphone du colis comparé à celui saisi. `masked` : le transporteur n'en fournit aucun. */
+type PhoneCheck = 'match' | 'masked' | 'mismatch'
+
+function checkPhone(shipment: TrackedShipment, phone: string): PhoneCheck {
+  const parcelPhones = (shipment.customerPhones ?? []).filter((p): p is string => phoneKey(p) !== null)
+  if (parcelPhones.length === 0) return 'masked'
+  return phoneMatches(phone, parcelPhones) === true ? 'match' : 'mismatch'
+}
+
+/**
+ * Réponse d'un transporteur. `none` : non connecté, rien n'a été demandé ;
+ * `unreadable` : identifiants indéchiffrables (déjà journalisés), compté
+ * comme une erreur.
+ */
+type PortalAnswer = TrackedShipmentLookup | { status: 'none' } | { status: 'unreadable' }
+
+const isDeliveredParcel = (s: TrackedShipment) => s.delivered && !s.returned
+
+/**
+ * Colis retenu parmi les réponses (société indiquée d'abord, puis ordre du
+ * catalogue) : téléphone qui correspond, puis téléphone masqué ; à égalité,
+ * un colis livré d'abord, puis l'ordre des réponses. Aucun colis à ce
+ * téléphone : `not_found`, ou `error` si un transporteur n'a pas pu répondre
+ * (on ne conclut pas à « introuvable »). Le second cas ne dépend pas de
+ * l'existence d'un colis au téléphone différent : rien n'est révélé.
+ */
+export function pickPortalParcel(
+  answers: ReadonlyArray<{ provider: DeliveryProvider; result: PortalAnswer }>,
+  phone:   string,
+):
+  | { status: 'found'; provider: DeliveryProvider; shipment: TrackedShipment; phoneVerified: boolean }
+  | { status: 'not_found'; phoneMismatch: boolean }
+  | { status: 'error' } {
+  const found = answers.flatMap(({ provider, result }, order) =>
+    result.status === 'found' ? [{ provider, shipment: result.shipment, phone: checkPhone(result.shipment, phone), order }] : [])
+  const eligible = found
+    .filter((f) => f.phone !== 'mismatch')
+    .sort((a, b) =>
+      (a.phone === 'match' ? 0 : 1) - (b.phone === 'match' ? 0 : 1)
+      || Number(isDeliveredParcel(b.shipment)) - Number(isDeliveredParcel(a.shipment))
+      || a.order - b.order)
+  const best = eligible[0]
+  if (best) return { status: 'found', provider: best.provider, shipment: best.shipment, phoneVerified: best.phone === 'match' }
+  if (answers.some((a) => a.result.status === 'error' || a.result.status === 'unreadable')) return { status: 'error' }
+  return { status: 'not_found', phoneMismatch: found.length > 0 }
+}
+
 async function findAcrossProviders(
   vendorId:  string,
   providers: readonly DeliveryProvider[],
   tracking:  string,
-): Promise<
-  | { status: 'found'; provider: DeliveryProvider; shipment: TrackedShipment }
-  | { status: 'not_found' }
-  | { status: 'error' }
-> {
-  let sawError = false
-  for (const provider of providers) {
-    const finder = DELIVERY_ADAPTERS[provider].findShipmentByTracking
-    if (!finder) continue
-    const creds = await getActiveDeliveryCredentials(vendorId, provider)
-    if (!creds.ok) {
-      if (creds.reason === 'unreadable') sawError = true
-      continue
-    }
-    let lookup: TrackedShipmentLookup
-    try {
-      lookup = await finder(creds.credentials, tracking, { signal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS) })
-    } catch {
-      // Le contrat dit « ne lève jamais » : filet de sécurité.
-      lookup = { status: 'error', code: 'internal' }
-    }
-    if (lookup.status === 'found') return { status: 'found', provider, shipment: lookup.shipment }
-    if (lookup.status === 'error') {
-      sawError = true
-      // `diagnostic` (code `unexpected` seulement) : statut HTTP, `success`,
-      // message nettoyé et tronqué ; jamais un secret, un téléphone ni le corps.
-      log.warn('public_return.carrier_error', { vendorId, provider, code: lookup.code, ...lookup.diagnostic })
+  phone:     string,
+  hint:      DeliveryProvider | null,
+): Promise<ReturnType<typeof pickPortalParcel>> {
+  const answers = await searchCarriers<PortalAnswer>({
+    providers,
+    hint,
+    query: async (provider, signal) => {
+      const finder = DELIVERY_ADAPTERS[provider].findShipmentByTracking
+      if (!finder) return { status: 'none' }
+      const creds = await getActiveDeliveryCredentials(vendorId, provider)
+      if (!creds.ok) return { status: creds.reason === 'unreadable' ? 'unreadable' : 'none' }
+      try {
+        return await finder(creds.credentials, tracking, { signal })
+      } catch {
+        // Le contrat dit « ne lève jamais » : filet de sécurité.
+        return { status: 'error', code: 'internal' }
+      }
+    },
+    // La société indiquée suffit si elle donne un colis livré au bon téléphone.
+    conclusive: (r) => r.status === 'found' && isDeliveredParcel(r.shipment) && checkPhone(r.shipment, phone) !== 'mismatch',
+    timedOut:   () => ({ status: 'error', code: 'timeout' }),
+  })
+
+  for (const { provider, result } of answers) {
+    // `diagnostic` (code `unexpected` seulement) : statut HTTP, `success`,
+    // message nettoyé et tronqué ; jamais un secret, un téléphone ni le corps.
+    if (result.status === 'error') {
+      log.warn('public_return.carrier_error', { vendorId, provider, code: result.code, ...result.diagnostic })
     }
   }
-  // Aucun transporteur ne l'a trouvé, mais l'un d'eux n'a pas pu répondre :
-  // on ne conclut pas à « introuvable ».
-  return sawError ? { status: 'error' } : { status: 'not_found' }
+  return pickPortalParcel(answers, phone)
 }
 
 export async function lookupPortalParcel(input: PortalLookupInput): Promise<PortalLookupResult> {
@@ -258,26 +317,21 @@ export async function lookupPortalParcel(input: PortalLookupInput): Promise<Port
     return { ok: false, code: 'RATE_LIMITED', message: PORTAL_MESSAGES.RATE_LIMITED }
   }
 
-  const found = await findAcrossProviders(vendor.vendorId, vendor.providers, valid.tracking)
+  // Société indiquée : seulement l'un des transporteurs interrogés, sinon ignorée.
+  const hint  = validCarrierHint(input.carrier, vendor.providers)
+  const found = await findAcrossProviders(vendor.vendorId, vendor.providers, valid.tracking, valid.phone, hint)
   if (found.status === 'error') {
     log.info('public_return.lookup', { vendorId: vendor.vendorId, outcome: 'unavailable' })
     return { ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE }
   }
-  if (found.status === 'not_found') {
-    log.info('public_return.lookup', { vendorId: vendor.vendorId, outcome: 'not_found' })
-    return { ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND }
-  }
-
-  const { shipment, provider } = found
-
   // Téléphone d'abord : un colis existant mais d'un autre client reçoit la
   // même réponse qu'un n° inconnu, avant toute information sur sa livraison.
-  const parcelPhones = (shipment.customerPhones ?? []).filter((p): p is string => phoneKey(p) !== null)
-  const phoneVerified = parcelPhones.length > 0
-  if (phoneVerified && phoneMatches(valid.phone, parcelPhones) !== true) {
-    log.info('public_return.lookup', { vendorId: vendor.vendorId, provider, outcome: 'phone_mismatch' })
+  if (found.status === 'not_found') {
+    log.info('public_return.lookup', { vendorId: vendor.vendorId, outcome: found.phoneMismatch ? 'phone_mismatch' : 'not_found' })
     return { ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND }
   }
+
+  const { shipment, provider, phoneVerified } = found
 
   if (shipment.returned || !shipment.delivered) {
     log.info('public_return.lookup', { vendorId: vendor.vendorId, provider, outcome: 'not_delivered' })

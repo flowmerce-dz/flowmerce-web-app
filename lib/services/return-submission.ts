@@ -421,6 +421,14 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     orderDate,
     // Portail : le transporteur chez qui le colis a été retrouvé.
     provider:   ctx.prefill.deliveryProvider ?? null,
+    // Société de livraison indiquée par le client sur la page hébergée,
+    // facultative : à la racine du body, hors `answers` et hors définition
+    // du formulaire (GET /api/v1/return-form ne la connaît pas). Validée par
+    // la vérification contre les transporteurs du marchand. Ignorée pour
+    // l'API boutique, dont le contrat ne la prévoit pas.
+    carrierHint: !isMerchant && typeof body.delivery_carrier === 'string'
+      ? body.delivery_carrier.slice(0, 40)
+      : null,
   })
   if (verification.outcome === 'blocked') {
     return NextResponse.json(
