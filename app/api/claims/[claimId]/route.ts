@@ -22,6 +22,7 @@ import { VENDOR_DECISIONS, isVendorDecision, type VendorDecision } from '@/lib/c
 import { checkVendorDecision }       from '@/lib/claim-transitions'
 import { categoryRestriction }       from '@/lib/category-rules'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
+import { claimCategoryCorrection, claimProductCategory } from '@/lib/claim-category'
 
 const ALLOWED_STATUSES = ['APPROVED', 'REJECTED', 'IN_PROGRESS'] as const
 type AllowedStatus = (typeof ALLOWED_STATUSES)[number]
@@ -103,11 +104,11 @@ export async function PATCH(
     select: { acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
   })
 
-  // Catégorie enregistrée à la soumission. Absente (ancienne réclamation) ou
-  // en règle générale : `categoryTypes` est nul et rien ne change.
+  // Catégorie en vigueur (déclarée, ou corrigée par le marchand). Absente
+  // (ancienne réclamation) ou en règle générale : `categoryTypes` est nul et
+  // rien ne change.
   const storedPrediction = claim.prediction as Prisma.JsonObject | null
-  const productCategory  =
-    typeof storedPrediction?.productCategory === 'string' ? storedPrediction.productCategory : null
+  const productCategory  = claimProductCategory(storedPrediction)
 
   const rejection = checkVendorDecision({
     from:            claim.status,
@@ -236,6 +237,8 @@ export async function PATCH(
       aiDecision:    inProgress ? null : finalDecision,
       claimType:     claim.type,
       note:          inProgress ? null : note,
+      // Mention « catégorie déclarée : X, corrigée : Y » de l'e-mail de décision.
+      categoryCorrection: inProgress ? null : claimCategoryCorrection(storedPrediction),
     }).catch(err => log.error('claims.notification_error', { err: String(err) })),
   )
 

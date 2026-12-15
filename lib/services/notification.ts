@@ -25,6 +25,7 @@ import {
 } from '@/lib/whatsapp/claim-templates'
 import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
 import { logNotification } from '@/lib/services/notification-log'
+import { categoryCorrectionText, type CategoryCorrection } from '@/lib/claim-category'
 import { telegramNotifyCustomerDecision, telegramNotifyCustomerStatus } from '@/lib/telegram/notify'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -42,6 +43,11 @@ export interface NotificationPayload {
   aiDecision?:    VendorDecision | null
   claimType?:     string | null
   note?:          string | null
+  /**
+   * Catégorie corrigée par le marchand avant décision. Mentionnée dans l'e-mail
+   * de décision (acceptation ou refus) seulement, jamais dans un suivi de statut.
+   */
+  categoryCorrection?: CategoryCorrection | null
 }
 
 // ── Images en URL absolue ─────────────────────────────────────────────────────
@@ -151,6 +157,9 @@ function buildEmailHtml(p: NotificationPayload): string {
   const customerName = escapeHtml(p.customerName)
   const orderId      = escapeHtml(p.orderId)
   const note         = p.note?.trim() ? escapeHtml(p.note) : ''
+  const category     = !statusUpdate && p.categoryCorrection
+    ? escapeHtml(`Catégorie ${categoryCorrectionText(p.categoryCorrection)}`)
+    : ''
 
   // Icône PNG dans un cercle coloré
   const decisionIcon = `
@@ -245,6 +254,9 @@ function buildEmailHtml(p: NotificationPayload): string {
           ${p.aiDecision ? `<tr>
             <td style="padding:11px 16px;color:#94a3b8;font-weight:500;">Décision</td>
             <td style="padding:11px 16px;font-weight:700;color:${cfg.accent};">${cfg.label}</td>
+          </tr>` : ''}
+          ${category ? `<tr>
+            <td colspan="2" style="padding:11px 16px;color:#475569;border-top:1px solid #e2e8f0;">${category}</td>
           </tr>` : ''}
         </table>
 

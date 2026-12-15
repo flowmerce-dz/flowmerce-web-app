@@ -11,6 +11,8 @@ import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
 import { grantableResolutions }                   from '@/lib/claim-transitions'
 import { categoryRestriction }                    from '@/lib/category-rules'
+import { claimProductCategory }                   from '@/lib/claim-category'
+import { categoryLabel }                          from '@/lib/vendor-categories'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
@@ -137,8 +139,7 @@ export default async function ClaimsPage({
   // résolutions (« Échange uniquement »). Vue admin multi-vendeurs : pas de
   // filtre ici, le serveur contrôle avec la politique de chaque vendeur.
   const decidableFor = (prediction: Record<string, unknown> | null) => {
-    const category = typeof prediction?.productCategory === 'string' ? prediction.productCategory : null
-    const restricted = categoryRestriction(returnPolicy, category)
+    const restricted = categoryRestriction(returnPolicy, claimProductCategory(prediction))
     return restricted ? grantableResolutions(null, null, restricted) : undefined
   }
   // ML désactivé : le mode AI_AUTO du vendeur se comporte comme le mode manuel.
@@ -417,6 +418,8 @@ export default async function ClaimsPage({
                 const source      = claim.source
                 const productName = claim.productName
                 const prediction  = claim.prediction as Record<string, unknown> | null
+                // Catégorie en vigueur : corrigée par le marchand le cas échéant.
+                const category    = claimProductCategory(prediction)
 
                 const overrideData    = prediction?.override as Record<string, unknown> | undefined
                 const displayDecision = typeof overrideData?.resolution === 'string'
@@ -486,6 +489,7 @@ export default async function ClaimsPage({
                       <p className="max-w-44 truncate text-[13px] text-ink" title={productName ?? undefined}>
                         {productName ?? 'Non précisé'}
                       </p>
+                      {category && <p className="mt-0.5 text-[12px] text-body">{categoryLabel(category)}</p>}
                       <p className="mt-0.5 text-[12px] text-body">{formatClaimType(claim.type)}</p>
                       {productPrice != null ? (
                         <p className="mt-0.5 text-[11px] tabular-nums text-faint">
