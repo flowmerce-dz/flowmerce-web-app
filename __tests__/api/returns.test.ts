@@ -396,6 +396,16 @@ describe('POST /api/v1/returns', () => {
     })
   })
 
+  // ── Société de livraison : propre au formulaire hébergé ─────────────────────
+  describe('delivery_carrier (hors contrat de l’API boutique)', () => {
+    it('ignoré pour l’API boutique, à la racine comme dans answers', async () => {
+      authOk()
+      const body = validBody({ delivery_carrier: 'MDM', answers: { ...VALID_ANSWERS, delivery_carrier: 'MDM' } })
+      expect((await callPost(body)).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ carrierHint: null }))
+    })
+  })
+
   // ── Consentement au traitement des données ─────────────────────────────────
   // Même règle que sur le portail hébergé : la boutique rend la section
   // `consent` du formulaire et transmet la réponse de son client.

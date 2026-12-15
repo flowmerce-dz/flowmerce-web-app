@@ -76,7 +76,12 @@ beforeEach(() => {
   vendor.returnPolicy = null
   mockValidateApiKey.mockResolvedValue({ ok: true, keyRecord })
   mockCheckRateLimit.mockResolvedValue(true)
-  mockCreds.mockResolvedValue({ ok: true, credentials: { secretKey: FAKE_SECRET, tenantId: FAKE_TENANT } })
+  // Marchand connecté à ZR seulement : tous les transporteurs connectés sont
+  // interrogés (lib/delivery/carrier-search), les autres ne le sont pas ici.
+  mockCreds.mockImplementation(async (_v: string, provider: string) =>
+    provider === 'ZR_EXPRESS'
+      ? { ok: true, credentials: { secretKey: FAKE_SECRET, tenantId: FAKE_TENANT } }
+      : { ok: false, reason: 'not_connected' })
   mockMarkUnverified.mockResolvedValue(undefined)
   mockSessionUpdate.mockResolvedValue({})
   mockIngestClaim.mockResolvedValue(created())

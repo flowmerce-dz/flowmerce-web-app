@@ -11,6 +11,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, Loader2, Package, Search } from "lucide-react";
+import { CarrierSelect, type CarrierOption } from "@/components/delivery/CarrierSelect";
 import {
   lookupParcelAction,
   startReturnAction,
@@ -41,7 +42,7 @@ const INITIAL_START: StartState = { status: "idle" };
 
 type FieldName = "trackingNumber" | "phone" | "email";
 
-export function PortalForm({ slug }: { slug: string }) {
+export function PortalForm({ slug, carriers }: { slug: string; carriers: readonly CarrierOption[] }) {
   const [lookup, lookupAction, searching] = useActionState(
     lookupParcelAction.bind(null, slug),
     INITIAL_LOOKUP,
@@ -66,7 +67,7 @@ export function PortalForm({ slug }: { slug: string }) {
     );
   }
 
-  return <SearchStep state={lookup} action={lookupAction} pending={searching} />;
+  return <SearchStep state={lookup} action={lookupAction} pending={searching} carriers={carriers} />;
 }
 
 // ── Étape 1 : retrouver le colis ─────────────────────────────────────────────
@@ -75,10 +76,13 @@ function SearchStep({
   state,
   action,
   pending,
+  carriers,
 }: {
   state: LookupState;
   action: (formData: FormData) => void;
   pending: boolean;
+  /** Société de livraison, facultative : affichée à partir de deux transporteurs. */
+  carriers: readonly CarrierOption[];
 }) {
   const id = useId();
   const alertRef = useRef<HTMLDivElement>(null);
@@ -155,6 +159,17 @@ function SearchStep({
           </p>
           {errorOf("trackingNumber")}
         </div>
+
+        {/* Choix gardé après une erreur : la saisie renvoyée par le serveur le porte. */}
+        <CarrierSelect
+          id={`${id}-carrier`}
+          name="carrier"
+          carriers={carriers}
+          defaultValue={values?.carrier ?? ""}
+          inputClassName={`${INPUT} min-h-12`}
+          labelClassName={LABEL}
+          helpClassName={HELP}
+        />
 
         <div>
           <label htmlFor={`${id}-phone`} className={LABEL}>

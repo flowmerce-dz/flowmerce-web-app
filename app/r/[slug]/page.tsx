@@ -12,6 +12,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Store } from "lucide-react";
 import { findPortalVendor, PORTAL_MESSAGES } from "@/lib/services/public-return";
+import { carrierChoices, type CarrierChoice } from "@/lib/delivery/carrier-choice";
 import { PortalForm } from "./PortalForm";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,13 @@ export default async function PublicReturnPage({ params }: Props) {
   const { slug } = await params;
   const vendor = await findPortalVendor(slug);
   if (vendor.status === "not_found") notFound();
+
+  // « Société de livraison » : seulement les transporteurs réellement
+  // interrogés par la recherche, et à partir de deux. Base en panne : pas de
+  // liste, la recherche interroge de toute façon tous les transporteurs.
+  const carriers: CarrierChoice[] = vendor.status === "open"
+    ? await carrierChoices(vendor.vendorId, vendor.providers).catch(() => [])
+    : [];
 
   return (
     <div className="min-h-dvh bg-page font-sans text-ink">
@@ -65,7 +73,7 @@ export default async function PublicReturnPage({ params }: Props) {
             <p className="mt-1.5 text-[14px] text-body">{PORTAL_MESSAGES.CLOSED}</p>
           </section>
         ) : (
-          <PortalForm slug={slug} />
+          <PortalForm slug={slug} carriers={carriers} />
         )}
 
         <p className="text-center text-[12px] text-faint">

@@ -15,7 +15,8 @@ import {
   type PortalFieldErrors,
 } from "@/lib/services/public-return";
 
-export type LookupValues = { trackingNumber: string; phone: string; email: string };
+/** `carrier` : société de livraison indiquée, "" pour « Je ne sais pas ». */
+export type LookupValues = { trackingNumber: string; phone: string; email: string; carrier: string };
 
 export type LookupState =
   | { status: "idle" }
@@ -46,6 +47,8 @@ export async function lookupParcelAction(
     trackingNumber: String(formData.get("trackingNumber") ?? "").slice(0, 100),
     phone:          String(formData.get("phone") ?? "").slice(0, 40),
     email:          String(formData.get("email") ?? "").slice(0, 254),
+    // Facultative ; validée par le service contre les transporteurs du marchand.
+    carrier:        String(formData.get("carrier") ?? "").slice(0, 40),
   };
   const result = await lookupPortalParcel({ slug, ...values, ip: await callerIp() });
   if (result.ok) {
