@@ -104,6 +104,12 @@ export interface ParcelHistoryEntry {
   isReturn:   boolean | null
   /** Date de l'état, côté transporteur. */
   occurredAt: Date
+  /**
+   * Événement historisé SANS devenir l'état courant du colis (événement
+   * inconnu ou ambigu, ex. NOEST `edit_price`) : il n'avance ni ne recule
+   * l'étape. Absent : l'entrée peut devenir l'état courant.
+   */
+  keepState?: boolean
 }
 
 // ── Colis d'origine d'une réclamation ────────────────────────────────────────
@@ -139,6 +145,23 @@ export type OriginalShipmentLookup =
   | { status: 'not_found' }
   /** Plusieurs envois pour ce n° de commande : impossible de choisir. */
   | { status: 'multiple'; count: number }
+  /**
+   * Colis non vérifiable automatiquement, réclamation acceptée « non
+   * vérifiée » et traitée à la main (NOEST) :
+   *   · `tracking_missing`        aucun n° de suivi transmis, et le
+   *                               transporteur ne sait pas chercher par n° de commande ;
+   *   · `reference_mismatch`      colis lu, mais sa référence n'est pas le n°
+   *                               de commande (avertissement sur la réclamation) ;
+   *   · `returned_after_delivery` livré, puis un événement de retour.
+   * `parcel` : colis lu (identifiants seulement) ; `customerPhones` : pour la
+   * seule comparaison avec la réclamation, null si non lus.
+   */
+  | {
+      status:         'unverified'
+      reason:         'tracking_missing' | 'reference_mismatch' | 'returned_after_delivery'
+      parcel:         { externalParcelId: string; trackingNumber: string | null } | null
+      customerPhones: ReadonlyArray<string | null> | null
+    }
   /**
    * Transporteur en erreur. `parcel` : colis déjà identifié avant l'erreur
    * (identifiants seulement, rien n'a pu être contrôlé).
@@ -192,6 +215,23 @@ export interface DeliveryModeChoice {
   detected: boolean
   /** Frais estimés selon le mode choisi (null : inconnus). */
   fees:     Record<DeliveryMode, number | null>
+  /**
+   * Bureaux proposés en stop desk (NOEST : ceux de la wilaya du colis
+   * d'origine) : le marchand en choisit un. Vide : aucun bureau, stop desk
+   * impossible. Absent : pas de choix de bureau (le transporteur le déduit).
+   */
+  desks?:   DeliveryDesk[]
+  /** Bureau présélectionné (`DeliveryDesk.code`) ; null : à choisir. */
+  desk?:    string | null
+  /** Texte propre au transporteur, à la place de « prérempli / non détecté ». */
+  note?:    string
+}
+
+/** Bureau (stop desk) proposé au marchand. `code` : valeur envoyée au transporteur. */
+export interface DeliveryDesk {
+  code:    string
+  name:    string
+  commune: string | null
 }
 
 /** Données de la fenêtre de confirmation, lues chez le transporteur. */
@@ -215,6 +255,11 @@ export interface OperationPreview {
    * Absent : le transporteur ne le propose pas, rien n'est demandé.
    */
   deliveryMode?:        DeliveryModeChoice
+  /**
+   * Le transporteur n'encaisse rien pour cette opération (NOEST : échange et
+   * renvoi à montant 0) : montant fixé à 0, non modifiable.
+   */
+  amountLocked?:        boolean
 }
 
 /**
@@ -249,6 +294,11 @@ export interface OperationInput extends OperationTarget {
    * non transmis, le transporteur reprend celui du colis d'origine.
    */
   deliveryMode?:  DeliveryMode | null
+  /**
+   * Bureau choisi en stop desk (`DeliveryDesk.code`), quand le transporteur
+   * propose une liste. Revérifié par l'adaptateur ; null : aucun.
+   */
+  stationCode?:   string | null
 }
 
 /** Colis créé par une opération. */
@@ -262,6 +312,12 @@ export interface CreatedParcel {
    * Absent : aucun état tant que le transporteur n'en a pas donné.
    */
   initialState?:    string | null
+  /**
+   * Colis à valider par Flowmerce (`adapter.validateParcel`) APRÈS son
+   * enregistrement en base (NOEST) : un échec de validation laisse le colis
+   * enregistré, validation à relancer seule.
+   */
+  awaitingValidation?: boolean
 }
 
 export interface CreatedOperation {
@@ -349,6 +405,17 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
    */
   exchangeReturnOptional?: boolean
 
+  /**
+   * Aucune recherche d'une opération par sa référence chez le transporteur
+   * (NOEST) : `findExistingOperation` ne trouve jamais rien. Une issue
+   * inconnue reste UNKNOWN (jamais relancée ni passée en FAILED
+   * automatiquement) : le marchand vérifie dans son espace transporteur
+   * (`uncertainMessage`).
+   */
+  noOperationLookup?: boolean
+  /** Message d'une issue inconnue, à la place de « Statut incertain, vérification en cours. » */
+  uncertainMessage?(reference: string | null): string
+
   /** Textes affichés au marchand, propres au transporteur. */
   messages: {
     /** Identifiants enregistrés indéchiffrables. */
@@ -417,6 +484,16 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
    * étape (ex. Ecotrack : « À valider dans Ecotrack »). null : libellé commun.
    */
   parcelStateLabel?(rawStatus: string | null): string | null
+  /**
+   * Validation séparée de la création (NOEST `valid/order`), appelée par le
+   * code métier APRÈS l'enregistrement du colis (`awaitingValidation`), puis
+   * à chaque relance du marchand. Renvoie l'état brut à enregistrer une fois
+   * validé. Une commande déjà validée n'est pas une erreur. Lève.
+   */
+  validateParcel?(credentials: C, externalParcelId: string): Promise<string>
+  /** Colis créé mais pas encore validé chez le transporteur (validation à relancer). */
+  parcelAwaitingValidation?(rawStatus: string | null): boolean
+
   /** Statut actuel d'un colis, pour le suivi par interrogation (`capabilities.polling`). Lève. */
   fetchParcelStatus?(credentials: C, externalParcelId: string): Promise<ParcelStatus>
   /**

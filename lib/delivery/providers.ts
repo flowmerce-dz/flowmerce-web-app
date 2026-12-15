@@ -35,8 +35,9 @@ export interface DeliveryProviderInfo {
    * Logo du transporteur (public/logos/carriers). `bleed` : le logo a son
    * propre fond carré et remplit la vignette, sans marge ni bordure.
    * `tight` : l'image a déjà ses propres marges transparentes, marge réduite.
+   * Absent (fichier non fourni) : vignette neutre (components/delivery/CarrierLogo).
    */
-  logo:        { src: string; bleed?: boolean; tight?: boolean }
+  logo?:       { src: string; bleed?: boolean; tight?: boolean }
 }
 
 export const DELIVERY_PROVIDERS = {
@@ -70,6 +71,12 @@ export const DELIVERY_PROVIDERS = {
     description: 'Sociétés de livraison sur la plateforme Ecotrack (Anderson, DHD, WorldExpress…). Choisissez votre société, connexion par token API.',
     available:   true,
     logo:        { src: '/logos/carriers/ecotrack.png' },
+  },
+  NOEST: {
+    label:       'NOEST Express',
+    description: 'Société de livraison en Algérie. Connexion par API Token et User GUID.',
+    available:   true,
+    logo:        { src: '/logos/carriers/noest.png', bleed: true },
   },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 

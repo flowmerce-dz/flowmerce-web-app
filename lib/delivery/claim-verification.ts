@@ -25,6 +25,10 @@
 //   4. Transporteur injoignable, lent, saturé ou clé refusée : UNVERIFIED, la
 //      réclamation est créée. Sur une clé refusée, l'intégration passe « à
 //      reconnecter ».
+//   5. Colis non vérifiable automatiquement (`unverified`, NOEST : sans n° de
+//      suivi, référence différente du n° de commande, livré puis retourné) :
+//      UNVERIFIED, la réclamation est créée et traitée à la main. Référence
+//      différente : écart REFERENCE_MISMATCH ; téléphone comparé s'il a été lu.
 //
 // Données personnelles : les téléphones et noms renvoyés par le transporteur ne
 // servent qu'à la comparaison. Ils ne sont ni conservés, ni journalisés.
@@ -254,6 +258,25 @@ async function verifyWith(
           verificationStatus: 'UNVERIFIED',
         },
         lookup.code,
+      )
+    }
+
+    case 'unverified': {
+      const flags: ClaimShipmentFlag[] = []
+      if (lookup.reason === 'reference_mismatch') flags.push('REFERENCE_MISMATCH')
+      if (lookup.customerPhones !== null && phoneMatches(input.customerPhone, lookup.customerPhones) === false) {
+        flags.push('PHONE_MISMATCH')
+      }
+      return done(
+        {
+          ...base,
+          externalParcelId:   lookup.parcel?.externalParcelId ?? null,
+          trackingNumber:     lookup.parcel?.trackingNumber ?? null,
+          verificationStatus: 'UNVERIFIED',
+          flags,
+          verifiedAt:         lookup.parcel ? new Date() : null,
+        },
+        lookup.reason,
       )
     }
 

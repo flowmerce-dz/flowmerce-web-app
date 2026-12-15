@@ -16,6 +16,7 @@ export const SHIPMENT_STATUS_BADGE: Record<ClaimVerificationStatus, { label: str
 export const SHIPMENT_FLAG_BADGE: Record<ClaimShipmentFlag, { label: string; cls: string }> = {
   PHONE_MISMATCH:      { label: 'Téléphone non conforme', cls: 'bg-error-soft text-error' },
   PRODUCT_NOT_MATCHED: { label: 'Produit non retrouvé',   cls: 'bg-warning-soft text-warning' },
+  REFERENCE_MISMATCH:  { label: 'Référence différente',   cls: 'bg-warning-soft text-warning' },
 }
 
 /**

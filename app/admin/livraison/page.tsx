@@ -2,12 +2,12 @@
 // de livraison intégrées. Une ligne par transporteur : comment Flowmerce suit
 // ses colis, l'accès à son API, et ses documents (docs/livraison/*.md).
 
-import Image from "next/image";
+import { CarrierLogo } from "@/components/delivery/CarrierLogo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FileText } from "lucide-react";
 import { getSessionServer } from "@/lib/getSession";
-import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS } from "@/lib/delivery/providers";
+import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS, type DeliveryProviderInfo } from "@/lib/delivery/providers";
 import { CARRIER_API_SUMMARIES, DELIVERY_DOCS } from "@/lib/delivery/docs";
 
 const FOCUS =
@@ -31,19 +31,12 @@ export default async function AdminDeliveryDocsPage() {
 
       <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-card border border-line bg-surface p-0">
         {DELIVERY_PROVIDER_KEYS.map((provider) => {
-          const info = DELIVERY_PROVIDERS[provider];
+          const info: DeliveryProviderInfo = DELIVERY_PROVIDERS[provider];
           const api = CARRIER_API_SUMMARIES[provider];
           return (
             <li key={provider} className="px-5 py-5 sm:px-6">
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4">
-                <span
-                  aria-hidden
-                  className={`relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-control bg-surface ${
-                    "bleed" in info.logo ? "" : `border border-line ${"tight" in info.logo ? "p-0.5" : "p-1.5"}`
-                  }`}
-                >
-                  <Image src={info.logo.src} alt="" width={44} height={44} className="size-full object-contain" />
-                </span>
+                <CarrierLogo logo={info.logo} />
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">

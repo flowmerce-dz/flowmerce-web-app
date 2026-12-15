@@ -6,12 +6,12 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import Image from "next/image";
+import { CarrierLogo } from "@/components/delivery/CarrierLogo";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getSessionServer } from "@/lib/getSession";
-import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS } from "@/lib/delivery/providers";
+import { DELIVERY_PROVIDERS, DELIVERY_PROVIDER_KEYS, type DeliveryProviderInfo } from "@/lib/delivery/providers";
 import { CARRIER_API_SUMMARIES, DELIVERY_DOCS, isDeliveryDocSlug } from "@/lib/delivery/docs";
 import { renderMarkdown, type DocHeading } from "@/lib/docs/markdown";
 
@@ -71,20 +71,9 @@ export default async function AdminDeliveryDocPage({
 
       <header className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line pb-6">
         <div className="flex -space-x-2">
-          {carriers.map((p) => {
-            const logo = DELIVERY_PROVIDERS[p].logo;
-            return (
-              <span
-                key={p}
-                aria-hidden
-                className={`relative flex size-10 items-center justify-center overflow-hidden rounded-control bg-surface ring-2 ring-surface ${
-                  "bleed" in logo ? "" : `border border-line ${"tight" in logo ? "p-0.5" : "p-1.5"}`
-                }`}
-              >
-                <Image src={logo.src} alt="" width={40} height={40} className="size-full object-contain" />
-              </span>
-            );
-          })}
+          {carriers.map((p) => (
+            <CarrierLogo key={p} logo={(DELIVERY_PROVIDERS[p] as DeliveryProviderInfo).logo} size={40} className="ring-2 ring-surface" />
+          ))}
         </div>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold tracking-[-0.015em] text-ink [overflow-wrap:break-word]">

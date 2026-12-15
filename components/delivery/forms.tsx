@@ -221,10 +221,83 @@ function EcotrackFields({ idPrefix, disabled, choices = [] }: DeliveryFieldsProp
   );
 }
 
+/**
+ * NOEST Express : API Token et User GUID (Compte > API). La connexion ne
+ * vérifie que le token : le GUID est contrôlé au premier envoi de colis.
+ * Aucun format imposé au GUID. Case « Je valide moi-même dans NOEST »
+ * décochée par défaut : Flowmerce valide alors chaque colis qu'il crée.
+ */
+function NoestFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Dans votre espace {DELIVERY_PROVIDERS.NOEST.label}, ouvrez le menu Compte &gt; API. Copiez
+        l&apos;API Token et le User GUID, puis collez-les ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiToken`} className={LABEL}>
+          API Token
+        </label>
+        <input
+          id={`${idPrefix}-apiToken`}
+          name="apiToken"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+
+      <div>
+        <label htmlFor={`${idPrefix}-userGuid`} className={LABEL}>
+          User GUID
+        </label>
+        <input
+          id={`${idPrefix}-userGuid`}
+          name="userGuid"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-userGuid-help`}
+          className={FIELD}
+        />
+        <p id={`${idPrefix}-userGuid-help`} className="mt-1.5 text-[12px] leading-relaxed text-body">
+          La connexion ne vérifie que l&apos;API Token. Le User GUID sera vérifié au premier envoi
+          de colis.
+        </p>
+      </div>
+
+      <label htmlFor={`${idPrefix}-selfValidate`} className="flex items-start gap-2 text-[13px] text-ink">
+        <input
+          id={`${idPrefix}-selfValidate`}
+          name="selfValidate"
+          type="checkbox"
+          value="on"
+          disabled={disabled}
+          className="mt-0.5"
+        />
+        <span>
+          Je valide moi-même dans NOEST
+          <span className="mt-0.5 block text-[12px] text-body">
+            Les colis créés par Flowmerce restent « Prêt à expédier » jusqu&apos;à votre validation
+            dans votre espace NOEST. Décoché : Flowmerce les valide aussitôt.
+          </span>
+        </span>
+      </label>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
   YALIDINE:   YalidineFields,
   GUEPEX:     GuepexFields,
   ZIMOU:      ZimouFields,
   ECOTRACK:   EcotrackFields,
+  NOEST:      NoestFields,
 };

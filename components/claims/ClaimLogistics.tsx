@@ -15,10 +15,15 @@
 // Le serveur revérifie tout (lib/delivery/operations.ts) : cette interface ne
 // fait que proposer. Les boutons sont verrouillés pendant l'envoi, et le
 // serveur garantit de toute façon une seule création et une seule confirmation.
+//
+// Transporteur qui laisse choisir le bureau (NOEST, `deliveryMode.desks`) : le
+// stop desk demande un bureau de la wilaya du colis d'origine ; le serveur
+// revérifie le code. Colis créé mais pas encore validé chez le transporteur :
+// bouton « Relancer la validation » (la création n'est jamais rejouée).
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Loader2, Search, Truck, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, RotateCw, Search, Truck, X } from "lucide-react";
 import type { DeliveryManualStep, DeliveryOperationType } from "@prisma/client";
 import { BTN_GHOST, BTN_PRIMARY, Card, CardTitle, FIELD } from "@/components/dashboard/ui";
 import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
@@ -29,6 +34,7 @@ import {
   confirmManualStepAction,
   createLogisticsAction,
   prepareLogisticsAction,
+  retryValidationAction,
   searchCatalogAction,
 } from "@/app/dashboard/claims/[claimId]/logistics-actions";
 
@@ -55,6 +61,16 @@ const MANUAL_TODO: Record<DeliveryManualStep, string> = {
   REFUND_PAID:      "À faire : remboursez le client vous-même, puis confirmez ici.",
   PRODUCT_RECEIVED: "À faire : le client vous envoie le produit. Confirmez sa réception ici pour pouvoir le renvoyer réparé.",
 };
+
+/**
+ * Texte « à faire » d'une étape manuelle. Échange suivi d'une étape « Produit
+ * reçu » (NOEST) : le transporteur ne confirme pas le retour de l'ancien
+ * produit, c'est le marchand qui le fait.
+ */
+const manualTodo = (step: DeliveryManualStep, type: DeliveryOperationType): string =>
+  type === "EXCHANGE" && step === "PRODUCT_RECEIVED"
+    ? "À faire : quand l’ancien produit vous revient, confirmez sa réception ici."
+    : MANUAL_TODO[step];
 
 const MANUAL_DONE: Record<DeliveryManualStep, string> = {
   REFUND_PAID:      "Remboursement effectué",
@@ -198,6 +214,37 @@ function ManualConfirm({ claimId, op }: { claimId: string; op: OperationView & {
   );
 }
 
+/** Relance de la seule validation d'un colis déjà créé chez le transporteur. */
+function RetryValidation({ claimId, operationId }: { claimId: string; operationId: string }) {
+  const router = useRouter();
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+
+  const retry = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    setError(null);
+    const res = await retryValidationAction(claimId, operationId)
+      .catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
+    setSending(false);
+    inFlight.current = false;
+    if (!res.ok) setError(res.error);
+    router.refresh();
+  };
+
+  return (
+    <div className="mt-3">
+      <button type="button" className={BTN_GHOST} onClick={retry} disabled={sending}>
+        {sending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RotateCw size={14} aria-hidden />}
+        {sending ? "Validation…" : "Relancer la validation"}
+      </button>
+      {error && <p role="alert" className="mt-2 text-[12px] text-error">{error}</p>}
+    </div>
+  );
+}
+
 function OperationItem({ claimId, op, provider }: { claimId: string; op: OperationView; provider: string }) {
   const manual = op.manualStep;
   const status =
@@ -223,14 +270,25 @@ function OperationItem({ claimId, op, provider }: { claimId: string; op: Operati
           {op.errorMessage}
         </p>
       )}
+      {op.requestStatus === "CREATED" && op.errorMessage && (
+        <p role="alert" className="mt-2 flex items-start gap-2 text-[12px] text-warning">
+          <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
+          {op.errorMessage}
+        </p>
+      )}
+      {op.canRetryValidation && <RetryValidation claimId={claimId} operationId={op.id} />}
       {op.uncertain && (
         <p role="status" className="mt-2 text-[12px] text-warning">
-          Statut incertain, vérification en cours. L’opération est recherchée chez {provider} : elle
-          sera rattachée si elle y existe, sans être recréée.
+          {op.uncertainNote ?? (
+            <>
+              Statut incertain, vérification en cours. L’opération est recherchée chez {provider} : elle
+              sera rattachée si elle y existe, sans être recréée.
+            </>
+          )}
         </p>
       )}
       {manual && op.requestStatus === "CREATED" && !op.manualConfirmedAt && (
-        <p className="mt-2 text-[12px] text-body">{MANUAL_TODO[manual]}</p>
+        <p className="mt-2 text-[12px] text-body">{manualTodo(manual, op.type)}</p>
       )}
       {manual && op.canConfirm && <ManualConfirm claimId={claimId} op={{ ...op, manualStep: manual }} />}
 
@@ -336,6 +394,8 @@ function ConfirmDialog({
   const [quantity, setQuantity] = useState("1");
   const [recipient, setRecipient] = useState<OperationRecipient | null>(null);
   const [mode, setMode] = useState<"HOME" | "STOP_DESK" | null>(null);
+  /** Bureau choisi (code transporteur), quand le transporteur propose ses bureaux. */
+  const [station, setStation] = useState("");
   const [choice, setChoice] = useState<ProductChoice | null>(null);
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<CatalogProduct[] | null>(null);
@@ -361,7 +421,10 @@ function ConfirmDialog({
         setAmount(String(res.draft.amounts[res.draft.defaultFeePayer]));
         if (res.draft.preselectedProductId) setChoice({ kind: "original", productId: res.draft.preselectedProductId });
         if (res.draft.recipient) setRecipient(res.draft.recipient);
-        if (res.draft.deliveryMode) setMode(res.draft.deliveryMode.value);
+        if (res.draft.deliveryMode) {
+          setMode(res.draft.deliveryMode.value);
+          setStation(res.draft.deliveryMode.desk ?? "");
+        }
       })
       .catch(() => setLoadError("Une erreur est survenue. Réessayez."))
       .finally(() => setLoading(false));
@@ -374,14 +437,15 @@ function ConfirmDialog({
 
   const changePayer = (payer: "VENDOR" | "CUSTOMER") => {
     setFeePayer(payer);
-    if (!draft) return;
+    // Montant fixe (le transporteur n'encaisse rien) : il ne bouge pas.
+    if (!draft || !draft.amountEditable) return;
     // Échange payé par le client : montant prérempli = frais du mode choisi.
     setAmount(String(type === "EXCHANGE" && payer === "CUSTOMER" ? feesFor(mode) ?? 0 : draft.amounts[payer]));
   };
 
   const changeMode = (next: "HOME" | "STOP_DESK") => {
     setMode(next);
-    if (type === "EXCHANGE" && feePayer === "CUSTOMER") setAmount(String(feesFor(next) ?? 0));
+    if (type === "EXCHANGE" && feePayer === "CUSTOMER" && draft?.amountEditable) setAmount(String(feesFor(next) ?? 0));
   };
 
   const runSearch = async () => {
@@ -400,9 +464,13 @@ function ConfirmDialog({
   const manual = draft?.manualStep ?? null;
   // Étape du marchand APRÈS le colis (ex. Ecotrack : enlèvement, puis remboursement par vous).
   const followUp = draft?.followUpStep ?? null;
+  // Bureaux proposés (NOEST) : le stop desk exige un bureau choisi.
+  const desks = draft?.deliveryMode?.desks;
+  const deskChoice = !manual && !!desks && mode === "STOP_DESK";
+  const stationOk = !deskChoice || station !== "";
   const recipientOk = !recipient || Object.values(recipient).every((v) => typeof v === "string" && v.trim() !== "");
   const canSubmit =
-    !!draft && !submitting && productOk && recipientOk && Number.isFinite(amountValue) && amountValue >= 0
+    !!draft && !submitting && productOk && recipientOk && stationOk && Number.isFinite(amountValue) && amountValue >= 0
     && (type !== "EXCHANGE" || (Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= 20));
 
   const submit = async () => {
@@ -419,6 +487,7 @@ function ConfirmDialog({
       quantity:       type === "EXCHANGE" ? quantityValue : undefined,
       recipient:      manual ? null : recipient,
       deliveryMode:   manual ? null : mode,
+      stationCode:    deskChoice ? station : null,
     }).catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
     setSubmitting(false);
     inFlight.current = false;
@@ -476,6 +545,14 @@ function ConfirmDialog({
               Le livreur {provider} récupère le produit chez le client ; il ne rend aucun argent.
               Remboursez ensuite le client vous-même, puis confirmez avec le bouton
               « {MANUAL_CONFIRM_LABELS.REFUND_PAID} ».
+            </p>
+          )}
+
+          {draft && followUp === "PRODUCT_RECEIVED" && type === "EXCHANGE" && (
+            <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
+              Le livreur {provider} livre le nouveau produit et reprend l’ancien. {provider} ne
+              confirme pas son retour chez vous : quand vous l’avez reçu, confirmez avec le bouton
+              « {MANUAL_CONFIRM_LABELS.PRODUCT_RECEIVED} ».
             </p>
           )}
 
@@ -607,12 +684,40 @@ function ConfirmDialog({
                   <div className="flex flex-wrap gap-4 text-[13px] text-ink">
                     {(["HOME", "STOP_DESK"] as const).map((m) => (
                       <label key={m} className="flex items-center gap-2">
-                        <input type="radio" name="logistics-mode" checked={mode === m} onChange={() => changeMode(m)} />
+                        <input
+                          type="radio"
+                          name="logistics-mode"
+                          checked={mode === m}
+                          onChange={() => changeMode(m)}
+                          disabled={m === "STOP_DESK" && desks?.length === 0}
+                        />
                         {m === "HOME" ? "À domicile" : "Stop desk (bureau)"}
                       </label>
                     ))}
                   </div>
-                  {draft.deliveryMode.detected ? (
+                  {deskChoice && desks && desks.length > 0 && (
+                    <div className="mt-3">
+                      <label htmlFor="logistics-station" className="mb-1.5 block text-xs font-semibold text-ink">
+                        Bureau {provider}
+                      </label>
+                      <select
+                        id="logistics-station"
+                        value={station}
+                        onChange={(e) => setStation(e.target.value)}
+                        className={FIELD}
+                      >
+                        <option value="" disabled>Choisissez un bureau…</option>
+                        {desks.map((d) => (
+                          <option key={d.code} value={d.code}>
+                            {d.name}{d.commune && d.commune !== d.name ? ` (${d.commune})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {draft.deliveryMode.note ? (
+                    <p className="mt-1.5 text-[12px] text-body">{draft.deliveryMode.note}</p>
+                  ) : draft.deliveryMode.detected ? (
                     <p className="mt-1.5 text-[12px] text-body">
                       Prérempli avec le mode du colis d’origine ({draft.deliveryMode.value === "HOME" ? "à domicile" : "stop desk"}).
                     </p>
@@ -660,6 +765,7 @@ function ConfirmDialog({
                 <p className="mt-1 text-[12px] text-faint">
                   {manual === "REFUND_PAID" || followUp === "REFUND_PAID" ? "Montant que vous rendez vous-même au client, pour votre suivi."
                     : manual === "PRODUCT_RECEIVED" ? "Le client vous envoie le produit : aucun montant."
+                    : !draft.amountEditable && type !== "REPAIR_PICKUP" ? `${provider} n’encaisse rien pour cette opération.`
                     : amountHint(type, provider)}
                 </p>
               </div>

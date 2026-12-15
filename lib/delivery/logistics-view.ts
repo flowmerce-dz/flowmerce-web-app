@@ -66,6 +66,16 @@ export interface OperationView {
   manualConfirmedAt: string | null
   /** Le marchand connecté peut confirmer l'étape manuelle maintenant. */
   canConfirm:        boolean
+  /**
+   * Issue inconnue chez un transporteur sans recherche par référence (NOEST) :
+   * ce que le marchand doit vérifier lui-même. null : vérification automatique.
+   */
+  uncertainNote:     string | null
+  /**
+   * Colis créé mais pas encore validé, validation par Flowmerce en échec
+   * (message dans `errorMessage`) : le marchand peut la relancer seule.
+   */
+  canRetryValidation: boolean
   parcels:        ParcelView[]
 }
 
@@ -109,7 +119,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         select: {
           id: true, type: true, provider: true, requestStatus: true, logisticStatus: true, amount: true,
           feePayer: true, deliveryPrice: true, returnPrice: true, errorMessage: true,
-          manualStep: true, manualConfirmedAt: true,
+          manualStep: true, manualConfirmedAt: true, externalReference: true,
           createdAt: true, updatedAt: true, completedAt: true,
           parcels: {
             orderBy: { createdAt: 'asc' },
@@ -151,6 +161,7 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
             op.manualConfirmedAt,
           )
       const opAdapter = DELIVERY_ADAPTERS[op.provider]
+      const uncertain = isUncertain(op, now)
       return {
         id:             op.id,
         type:           op.type,
@@ -164,10 +175,16 @@ export async function getClaimLogisticsView(claimId: string, vendorId: string | 
         errorMessage:   op.errorMessage,
         createdAt:      op.createdAt.toISOString(),
         completedAt:    op.completedAt?.toISOString() ?? null,
-        uncertain:      isUncertain(op, now),
+        uncertain,
         manualStep:        op.manualStep,
         manualConfirmedAt: op.manualConfirmedAt?.toISOString() ?? null,
         canConfirm:        canAct && op.requestStatus === 'CREATED' && !!op.manualStep && !op.manualConfirmedAt,
+        uncertainNote:     uncertain && opAdapter.noOperationLookup
+          ? opAdapter.uncertainMessage?.(op.externalReference) ?? null
+          : null,
+        canRetryValidation: canAct && op.requestStatus === 'CREATED' && !!op.errorMessage
+          && !!opAdapter.validateParcel
+          && op.parcels.some((p) => opAdapter.parcelAwaitingValidation?.(p.rawStateName) === true),
         parcels:        op.parcels.map((p) => {
           const phase = parcelPhase(op.provider, p.rawStateName, p.role)
           return {
