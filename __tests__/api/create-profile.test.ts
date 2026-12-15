@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const mockPrisma = { vendor: { findUnique: vi.fn(), create: vi.fn() } }
+const mockPrisma = { vendor: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) } }
 const mockSession = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))

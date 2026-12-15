@@ -38,7 +38,7 @@ import {
   fetchNoestParcelHistories,
   fetchNoestParcelHistory,
   fetchNoestParcelStatus,
-  findNoestOriginalShipment,
+  findNoestOriginalShipment, findNoestShipmentByTracking,
 } from './shipments'
 import { NOEST_PENDING_VALIDATION_EVENT, noestEventPhase, normalizeNoestEvent } from './states'
 
@@ -111,6 +111,8 @@ export const noestAdapter: DeliveryProviderAdapter<NoestCredentials, NoestOperat
   errorMessage: noestErrorMessage,
 
   findOriginalShipment: (credentials, orderId, opts) => findNoestOriginalShipment(auth(credentials), orderId, opts),
+  // Portail de retour sans compte : POST get/trackings/info.
+  findShipmentByTracking: (credentials, tracking, opts) => findNoestShipmentByTracking(auth(credentials), tracking, opts),
 
   previewOperation: (credentials, type, target) => previewNoestOperation(auth(credentials), type, target),
   buildOperation:   (credentials, type, input) => buildNoestOperation(auth(credentials), type, input, credentials.selfValidate),

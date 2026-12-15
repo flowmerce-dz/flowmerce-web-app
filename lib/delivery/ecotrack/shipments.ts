@@ -33,7 +33,8 @@
 // Identifiants : `externalParcelId` = `trackingNumber` = `tracking` Ecotrack
 // (seul identifiant d'un colis dans l'API).
 
-import type { OriginalShipment, OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
+import { trackingLookupError } from '@/lib/delivery/errors'
+import type { OriginalShipment, OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
 import {
   EcotrackError,
   getOrderByTracking,
@@ -227,6 +228,36 @@ export async function findEcotrackOriginalShipment(
       code:   err instanceof EcotrackError ? err.code : 'internal',
       parcel: parcel ? { externalParcelId: parcel.tracking, trackingNumber: parcel.tracking } : null,
     }
+  }
+}
+
+/**
+ * Portail de retour sans compte : commande de CE compte lue par son n° de
+ * suivi (get/orders?tracking=), sans n° de commande à comparer. Mêmes règles
+ * de livraison et de retour que la vérification (`fromOrder`). Absente
+ * (archivée ?) ou 404 : not_found. Ne lève pas.
+ */
+export async function findEcotrackShipmentByTracking(
+  auth:    EcotrackAuth,
+  raw:     string,
+  options: { signal?: AbortSignal } = {},
+): Promise<TrackedShipmentLookup> {
+  const tracking = cleanTrackingNumber(raw)
+  if (!tracking) return { status: 'not_found' }
+  try {
+    let order: EcotrackOrder | null
+    try {
+      order = await getOrderByTracking(auth, tracking, { signal: options.signal })
+    } catch (err) {
+      if (err instanceof EcotrackError && err.status === 404) return { status: 'not_found' }
+      throw err
+    }
+    if (!order) return { status: 'not_found' }
+    const lookup = await fromOrder(auth, order, options.signal)
+    if (lookup.status !== 'found') return { status: 'error', code: 'internal' }
+    return { status: 'found', shipment: { ...lookup.shipment, orderReference: order.reference?.trim() || null } }
+  } catch (err) {
+    return trackingLookupError(err)
   }
 }
 

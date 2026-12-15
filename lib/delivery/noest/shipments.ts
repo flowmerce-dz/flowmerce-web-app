@@ -25,8 +25,9 @@
 //
 // Identifiants : `externalParcelId` = `trackingNumber` = `tracking` NOEST.
 
-import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
-import { getTrackingsInfo, NoestError, type NoestActivity, type NoestAuth, type NoestTrackingInfo } from './client'
+import { trackingLookupError } from '@/lib/delivery/errors'
+import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
+import { getTrackingsInfo, isNoestTrackingsNotFound, NoestError, type NoestActivity, type NoestAuth, type NoestTrackingInfo } from './client'
 import { parseNoestDate } from './dates'
 import { isNoestReturnEvent, NOEST_DELIVERED_EVENTS, noestStateEvent, normalizeNoestEvent } from './states'
 
@@ -102,6 +103,52 @@ export async function findNoestOriginalShipment(
     case 'delivered':
       return { status: 'found', shipment: { ...common, returned: false, delivered: true, deliveredAt: delivery.at } }
     case 'returned':
+      return { status: 'found', shipment: { ...common, returned: true, delivered: false, deliveredAt: null } }
+    case 'not_delivered':
+      return { status: 'found', shipment: { ...common, returned: false, delivered: false, deliveredAt: null } }
+  }
+}
+
+/**
+ * Portail de retour sans compte : colis de CE compte lu par son n° de suivi
+ * (POST get/trackings/info), sans n° de commande à comparer : `reference` est
+ * renvoyée comme n° de commande. Livré puis retourné : traité comme retourné
+ * (le portail ne l'accepte pas, le client passe par la boutique). Ne lève pas.
+ */
+export async function findNoestShipmentByTracking(
+  auth:    NoestAuth,
+  raw:     string,
+  options: { signal?: AbortSignal } = {},
+): Promise<TrackedShipmentLookup> {
+  const tracking = cleanNoestTracking(raw)
+  if (!tracking) return { status: 'not_found' }
+
+  let info: NoestTrackingInfo | undefined
+  try {
+    info = (await getTrackingsInfo(auth, [tracking], { signal: options.signal })).get(tracking)
+  } catch (err) {
+    // 404 « Trackings non trouvés » : n° inconnu de ce compte. Tout autre
+    // échec (autre 404, 5xx, 429, réseau, token) reste une erreur.
+    if (isNoestTrackingsNotFound(err)) return { status: 'not_found' }
+    return trackingLookupError(err)
+  }
+  if (!info) return { status: 'not_found' }
+
+  const phones   = [info.phone, info.phone2].filter((p): p is string => !!p)
+  const common = {
+    externalParcelId: tracking,
+    trackingNumber:   tracking,
+    products:         info.produit ? [{ productSku: null, productName: info.produit.slice(0, 255) }] : null,
+    productSkus:      false,
+    customerPhones:   phones.length > 0 ? phones : null,
+    orderReference:   info.reference?.trim() || null,
+  }
+  const delivery = noestDelivery(info.activity)
+  switch (delivery.kind) {
+    case 'delivered':
+      return { status: 'found', shipment: { ...common, returned: false, delivered: true, deliveredAt: delivery.at } }
+    case 'returned':
+    case 'returned_after_delivery':
       return { status: 'found', shipment: { ...common, returned: true, delivered: false, deliveredAt: null } }
     case 'not_delivered':
       return { status: 'found', shipment: { ...common, returned: false, delivered: false, deliveredAt: null } }

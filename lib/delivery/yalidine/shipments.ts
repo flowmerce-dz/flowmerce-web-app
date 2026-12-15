@@ -12,8 +12,9 @@
 //   3. Produits : `product_list` (texte libre, pas de SKU) ; téléphones :
 //      MASQUÉS par Yalidine, donc non fournis (aucune comparaison).
 
-import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
-import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth } from './client'
+import { trackingLookupError } from '@/lib/delivery/errors'
+import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
+import { findParcelsByOrderId, getParcel, getParcelHistory, YalidineError, type YalidineAuth, type YalidineParcel } from './client'
 import { parseYalidineDate } from './dates'
 import { isYalidineReturnStatus, yalidineStatusPhase } from './states'
 
@@ -72,6 +73,54 @@ export async function findYalidineOriginalShipment(
       code:   err instanceof YalidineError ? err.code : 'internal',
       parcel: tracking ? { externalParcelId: tracking, trackingNumber: tracking } : null,
     }
+  }
+}
+
+/**
+ * Portail de retour sans compte : colis de CE compte lu par son n° de suivi
+ * (GET /parcels/:tracking). Inconnu (404) ou colis annexe d'échange :
+ * not_found. Mêmes règles de livraison et de retour que
+ * `findYalidineOriginalShipment` ; téléphones masqués par Yalidine, donc non
+ * fournis. Ne lève pas : une erreur Yalidine donne `status: 'error'`.
+ */
+export async function findYalidineShipmentByTracking(
+  auth:     YalidineAuth,
+  tracking: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<TrackedShipmentLookup> {
+  try {
+    let parcel: YalidineParcel
+    try {
+      parcel = await getParcel(auth, tracking, options)
+    } catch (err) {
+      if (err instanceof YalidineError && err.status === 404) return { status: 'not_found' }
+      throw err
+    }
+    if (parcel.tracking.toLowerCase() !== tracking.toLowerCase()
+      || parcel.is_exchange === true || parcel.parcel_sub_type === 'exchange') {
+      return { status: 'not_found' }
+    }
+
+    const delivered   = isDelivered(parcel.last_status)
+    const deliveredAt = delivered
+      ? await deliveryDate(auth, parcel.tracking, options) ?? parseYalidineDate(parcel.date_last_status)
+      : null
+    return {
+      status: 'found',
+      shipment: {
+        externalParcelId: parcel.tracking,
+        trackingNumber:   parcel.tracking,
+        returned:         isYalidineReturnStatus(parcel.last_status),
+        delivered,
+        deliveredAt,
+        products:         parcel.product_list ? [{ productSku: null, productName: parcel.product_list }] : null,
+        productSkus:      false,
+        customerPhones:   null,
+        orderReference:   parcel.order_id,
+      },
+    }
+  } catch (err) {
+    return trackingLookupError(err)
   }
 }
 

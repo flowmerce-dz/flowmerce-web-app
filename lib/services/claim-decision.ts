@@ -77,6 +77,8 @@ export interface DecidableClaim {
   deliveredAt?:  Date | null
   /** Colis vérifié chez le transporteur : avec réserve, aucune approbation automatique. */
   shipment?:     ShipmentReviewState | null
+  /** Portail sans compte : false (« téléphone non vérifié »), aucune approbation automatique. */
+  customerPhoneVerified?: boolean | null
   prediction:    Prisma.JsonValue | null
   customerName:  string
   customerEmail: string
@@ -424,7 +426,7 @@ export async function applyMLDecision(
     decision === 'Reject' && !lowConfidenceReject && !protectedReasonReject
   // `decision !== 'Reject'` : un refus bloqué par un garde-fou ne doit pas
   // devenir une approbation automatique en mode AI_AUTO.
-  const shipmentNeedsReview = shipmentBlocksAutoApproval(claim.shipment)
+  const shipmentNeedsReview = shipmentBlocksAutoApproval(claim.shipment, claim.customerPhoneVerified)
   const autoApprove =
     decision !== 'Reject' &&
     returnPolicy?.validationMode === 'AI_AUTO' &&
@@ -435,7 +437,7 @@ export async function applyMLDecision(
     log.info('claim_decision.auto_approve_blocked', {
       claimId:  claim.id,
       vendorId: claim.vendorId,
-      reason:   'shipment_review',
+      reason:   claim.customerPhoneVerified === false ? 'phone_unverified' : 'shipment_review',
       origin:   opts.origin,
     })
   }

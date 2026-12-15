@@ -9,6 +9,9 @@ import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import { isVendorCategory } from "@/lib/vendor-categories";
+import { env } from "@/lib/env";
+import { ensureVendorPublicSlug } from "@/lib/services/public-slug";
+import { PublicReturnLink } from "@/components/vendor/PublicReturnLink";
 import { ProfileForm } from "./ProfileForm";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +27,7 @@ export default async function ProfilePage() {
       email: true,
       vendor: {
         select: {
+          id: true,
           companyName: true,
           phone: true,
           address: true,
@@ -40,9 +44,16 @@ export default async function ProfilePage() {
   const { vendor } = user;
   const policy = vendor.returnPolicy;
 
+  // Lien public du portail de retour sans compte. Le slug est attribué à la
+  // création du compte (ou par la migration pour les comptes existants) ; un
+  // compte créé entre les deux le reçoit ici, une fois. Jamais modifié ensuite.
+  const slug = await ensureVendorPublicSlug(vendor.id).catch(() => null);
+  const publicUrl = slug ? `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "")}/r/${slug}` : null;
+
   return (
     <div className="w-full max-w-3xl p-5 sm:p-10">
       <PageHeader title="Profil" subtitle="Les informations de votre boutique et ce que vous vendez." />
+      <PublicReturnLink url={publicUrl} />
       <ProfileForm
         email={user.email}
         initial={{

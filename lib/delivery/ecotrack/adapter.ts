@@ -48,6 +48,7 @@ import {
   fetchEcotrackParcelHistory,
   fetchEcotrackParcelStatus,
   findEcotrackOriginalShipment,
+  findEcotrackShipmentByTracking,
 } from './shipments'
 import { ecotrackStatusPhase, ECOTRACK_PENDING_VALIDATION_STATUS, normalizeEcotrackState } from './states'
 
@@ -163,6 +164,16 @@ export function createEcotrackAdapter(
         return { status: 'error', code: 'unexpected', parcel: null }
       }
       return findEcotrackOriginalShipment(a, orderId, opts)
+    },
+    // Portail de retour sans compte : get/orders?tracking=.
+    findShipmentByTracking: async (credentials, tracking, opts) => {
+      let a: EcotrackAuth
+      try {
+        a = auth(credentials)
+      } catch {
+        return { status: 'error', code: 'unexpected' }
+      }
+      return findEcotrackShipmentByTracking(a, tracking, opts)
     },
 
     previewOperation: (credentials, type, target) => previewEcotrackOperation(auth(credentials), type, target),

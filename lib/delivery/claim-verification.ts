@@ -92,6 +92,12 @@ export interface VerifyClaimShipmentInput {
   trackingNumber?: string | null
   /** Date de commande de la réclamation : resserre la recherche par n° de commande. */
   orderDate?:      Date | null
+  /**
+   * Transporteur à interroger en priorité : celui chez qui le portail de
+   * retour sans compte a retrouvé le colis. Ignoré s'il n'est plus connecté
+   * (on retombe sur la règle commune). Absent : règle commune.
+   */
+  provider?:       DeliveryProvider | null
 }
 
 // ── Comparaisons (pures) ─────────────────────────────────────────────────────
@@ -188,7 +194,11 @@ function emptyRecord(provider: DeliveryProvider, orderId: string): Omit<ClaimShi
  * l'intégration est propagée.
  */
 export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Promise<ShipmentVerification> {
-  for (const provider of DELIVERY_PROVIDER_KEYS) {
+  // Portail sans compte : le transporteur qui a trouvé le colis passe en tête.
+  const order = input.provider && DELIVERY_PROVIDER_KEYS.includes(input.provider)
+    ? [input.provider, ...DELIVERY_PROVIDER_KEYS.filter((p) => p !== input.provider)]
+    : DELIVERY_PROVIDER_KEYS
+  for (const provider of order) {
     if (!DELIVERY_ADAPTERS[provider].capabilities.verifyShipment) continue
     const creds = await getActiveDeliveryCredentials(input.vendorId, provider)
     if (!creds.ok && creds.reason === 'not_connected') continue

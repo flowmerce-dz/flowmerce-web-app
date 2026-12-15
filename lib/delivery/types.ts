@@ -10,7 +10,7 @@
 
 import type { z } from 'zod'
 import type { DeliveryFeePayer, DeliveryManualStep, DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
-import type { DeliveryErrorCode } from './errors'
+import type { DeliveryErrorCode, TrackingLookupDiagnostic } from './errors'
 
 /** Ligne affichée au marchand une fois connecté. Jamais un secret en clair. */
 export interface DeliveryDisplayField {
@@ -171,6 +171,28 @@ export type OriginalShipmentLookup =
       code:   DeliveryErrorCode | 'internal'
       parcel: { externalParcelId: string; trackingNumber: string | null } | null
     }
+
+// ── Colis retrouvé par son seul n° de suivi (portail sans compte) ────────────
+
+/**
+ * Colis lu par son n° de suivi, sans n° de commande connu à l'avance : le
+ * client du portail de retour sans compte n'a que son n° de suivi.
+ * `orderReference` : n° de commande du marchand porté par le colis
+ * (`order_id` Yalidine, `reference` Ecotrack et NOEST) ; null si absent.
+ */
+export interface TrackedShipment extends OriginalShipment {
+  orderReference: string | null
+}
+
+export type TrackedShipmentLookup =
+  | { status: 'found'; shipment: TrackedShipment }
+  /** Aucun colis de ce compte transporteur sous ce n° de suivi. */
+  | { status: 'not_found' }
+  /**
+   * Transporteur en erreur : rien n'est conclu. `diagnostic` (code
+   * `unexpected` seulement) : pour le journal, jamais affiché.
+   */
+  | { status: 'error'; code: DeliveryErrorCode | 'internal'; diagnostic?: TrackingLookupDiagnostic }
 
 // ── Opérations logistiques ───────────────────────────────────────────────────
 
@@ -439,6 +461,18 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
       orderDate?:      Date | null
     },
   ): Promise<OriginalShipmentLookup>
+
+  /**
+   * Colis de CE compte transporteur lu par son seul n° de suivi (portail de
+   * retour sans compte). Ne lève jamais. Absent : le transporteur ne sait pas
+   * lire un colis par son n° de suivi (ZR Express, Zimou) et n'est pas
+   * interrogé par le portail.
+   */
+  findShipmentByTracking?(
+    credentials:    C,
+    trackingNumber: string,
+    options?:       { signal?: AbortSignal },
+  ): Promise<TrackedShipmentLookup>
 
   /** Données de la fenêtre de confirmation. Relit le colis d'origine ; ne crée rien. Lève. */
   previewOperation(credentials: C, type: DeliveryOperationType, target: OperationTarget): Promise<OperationPreview>

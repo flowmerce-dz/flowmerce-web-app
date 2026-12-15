@@ -89,12 +89,20 @@ model Vendor {
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   vendorCategories     String[]              @default([])
+  /// Identifiant public du marchand dans l'URL du portail de retour sans
+  /// compte (`/r/<publicSlug>`). Dérivé du nom de la boutique à la création
+  /// (lib/services/public-slug.ts), suffixé en cas de doublon. Stable : jamais
+  /// modifié après coup, ni éditable par le marchand. Nullable : colonne ajoutée
+  /// après coup, remplie par la migration 20261215180000_public_return_portal.
+  publicSlug           String?               @unique
   apiKeys              ApiKey[]
   claims               Claim[]
   documents            Document[]
   returnPolicy         ReturnPolicy?
   telegramLinks        TelegramLink[]
   deliveryIntegrations DeliveryIntegration[]
+  /// Sessions de retour ouvertes depuis le portail public, sans clé API.
+  portalReturnSessions ReturnSession[]
   user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
@@ -151,32 +159,53 @@ model ApiKey {
 }
 
 model ReturnSession {
-  id              String    @id @default(cuid())
-  token           String    @unique
-  vendorId        String
-  orderId         String
-  customerId      String?
-  customerEmail   String
-  productName     String
-  customerName    String
-  customerPhone   String    @default("")
-  customerWilaya  String?
-  customerAge     Int?
-  customerGender  String?
-  paymentMethod   String?
-  shippingMethod  String?
-  shippingCost    Float?
-  orderDate       String    @default("")
+  id                    String            @id @default(cuid())
+  token                 String            @unique
+  /// ApiKey.id (nom historique). Null pour une session du portail public.
+  vendorId              String?
+  orderId               String
+  customerId            String?
+  customerEmail         String
+  productName           String
+  customerName          String
+  customerPhone         String            @default("")
+  customerWilaya        String?
+  customerAge           Int?
+  customerGender        String?
+  paymentMethod         String?
+  shippingMethod        String?
+  shippingCost          Float?
+  orderDate             String            @default("")
   /// SKU du produit réclamé, optionnel : sert à le retrouver dans le colis du transporteur.
-  productSku      String?
-  shopName        String    @default("")
-  productPrice    Float?
-  productQuantity Int?
-  orderTotal      Float?
-  expiresAt       DateTime
-  usedAt          DateTime?
-  createdAt       DateTime  @default(now())
-  vendor          ApiKey    @relation(fields: [vendorId], references: [id])
+  productSku            String?
+  shopName              String            @default("")
+  productPrice          Float?
+  productQuantity       Int?
+  orderTotal            Float?
+  expiresAt             DateTime
+  usedAt                DateTime?
+  createdAt             DateTime          @default(now())
+  /// Session ouverte par le portail public `/r/<publicSlug>` (sans clé API) :
+  /// marchand propriétaire. Exactement un des deux liens est renseigné :
+  /// `vendorId` (clé API, canal historique) ou `merchantId` (portail). La
+  /// contrainte CHECK `ReturnSession_owner_check` le garantit en base.
+  merchantId            String?
+  /// Portail : colis retrouvé par le client (n° de suivi saisi, transporteur
+  /// qui l'a trouvé). Relus à la soumission pour vérifier le colis chez CE
+  /// transporteur. Null pour les sessions créées par clé API.
+  trackingNumber        String?
+  deliveryProvider      DeliveryProvider?
+  /// Portail : téléphone du client comparé à celui du colis. false : le
+  /// transporteur ne le fournit pas (Yalidine, Guepex), demande acceptée
+  /// « téléphone non vérifié ». Null pour les sessions créées par clé API.
+  customerPhoneVerified Boolean?
+  /// Clé API de la session (canal historique, `vendorId`). Null pour une
+  /// session ouverte par le portail. `Restrict` explicite : c'est le
+  /// comportement d'origine de cette clé étrangère.
+  vendor                ApiKey?           @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  merchant              Vendor?           @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
 }
 
 model Claim {
@@ -239,6 +268,14 @@ model Claim {
   // une réclamation postérieure, une valeur nulle est un signal — la soumission
   // n'aurait pas dû passer.
   dataConsentAt DateTime?
+
+  // ── Téléphone du client, portail de retour sans compte ────────────────────
+  // Null : non applicable (réclamations par clé API ou antérieures). false :
+  // demande déposée depuis le portail public alors que le transporteur ne
+  // fournit pas le téléphone du colis (Yalidine, Guepex) — le client n'a donc
+  // pas pu être identifié par son téléphone. Affiché au marchand
+  // (« Téléphone non vérifié »). true : téléphone conforme à celui du colis.
+  customerPhoneVerified Boolean?
 
   // ── Unicité d'une réclamation dans sa commande ─────────────────────────────
   // Chaîne vide (cas général, et tout marchand sans transporteur connecté) :

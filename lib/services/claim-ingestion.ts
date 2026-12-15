@@ -127,6 +127,11 @@ export interface IngestClaimInput {
   // court-circuiterait la soumission.
   dataConsentAt?: Date | null
 
+  // Portail de retour sans compte : false si le transporteur ne fournit pas le
+  // téléphone du colis (« téléphone non vérifié », affiché au marchand), true
+  // s'il a été comparé. Absent ou null : non applicable (canal par clé API).
+  customerPhoneVerified?: boolean | null
+
   // Champs alimentant `prediction` (14 champs canoniques de base)
   prediction: {
     orderTotal?:      number | null
@@ -277,6 +282,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           description:   input.description,
           source:        input.source,
           dataConsentAt: input.dataConsentAt ?? null,
+          customerPhoneVerified: input.customerPhoneVerified ?? null,
           // Hors politique : refus immédiat et définitif, le claim naît
           // tranché. Sinon PENDING, en attente du ML ou du vendeur.
           status:        policyViolation ? 'REJECTED' : 'PENDING',
@@ -433,6 +439,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           orderDate:     input.orderDate ?? null,
           deliveredAt:   shipment?.deliveredAt ?? null,
           shipment,
+          customerPhoneVerified: input.customerPhoneVerified ?? null,
           prediction:    claim.prediction,
           customerName:  claim.customerName,
           customerEmail: claim.customerEmail,

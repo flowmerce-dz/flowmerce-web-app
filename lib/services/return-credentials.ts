@@ -21,6 +21,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { prisma }         from '@/lib/prisma'
 import { validateApiKey } from '@/lib/api-key-auth'
 import type { SubmissionContext, SubmissionPrefill } from '@/lib/services/return-submission'
+import { RETURN_SESSION_OWNER_INCLUDE, returnSessionOwner } from '@/lib/services/return-session-owner'
 
 export type ResolveResult =
   | { ok: true;  ctx: SubmissionContext }
@@ -79,10 +80,14 @@ async function resolveFromApiKey(rawKey: string | null): Promise<ResolveResult> 
 // ─────────────────────────────────────────────────────────────
 // Jeton de session — portail white-label hébergé
 // ─────────────────────────────────────────────────────────────
+// La session vient soit d'une clé API (POST /api/return-sessions), soit du
+// portail public sans compte (`/r/<publicSlug>`, lib/services/public-return).
+// Dans le second cas, elle porte aussi le colis retrouvé par le client : n° de
+// suivi, transporteur et résultat de la comparaison du téléphone.
 async function resolveFromSession(token: string): Promise<ResolveResult> {
   const session = await prisma.returnSession.findUnique({
     where:   { token },
-    include: { vendor: { include: { vendor: { include: { returnPolicy: true } } } } },
+    include: RETURN_SESSION_OWNER_INCLUDE,
   }).catch(() => null)
 
   if (!session) {
@@ -95,9 +100,12 @@ async function resolveFromSession(token: string): Promise<ResolveResult> {
     return { ok: false, response: NextResponse.json({ error: 'Ce lien de retour a déjà été utilisé.' }, { status: 409 }) }
   }
 
-  const apiKey = session.vendor
-  if (!apiKey.isActive || apiKey.vendor.status !== 'APPROVED') {
-    return { ok: false, response: NextResponse.json({ error: 'Clé API invalide ou compte non approuvé.' }, { status: 403 }) }
+  const owner = returnSessionOwner(session)
+  if (!owner.ok) {
+    const error = session.vendor
+      ? 'Clé API invalide ou compte non approuvé.'
+      : 'Les demandes de retour en ligne ne sont pas disponibles pour cette boutique.'
+    return { ok: false, response: NextResponse.json({ error }, { status: 403 }) }
   }
 
   const prefill: SubmissionPrefill = {
@@ -119,15 +127,19 @@ async function resolveFromSession(token: string): Promise<ResolveResult> {
     orderTotal:      session.orderTotal,
     orderDate:       session.orderDate,
     shopName:        session.shopName,
+    // Portail sans compte seulement (null pour une session par clé API).
+    trackingNumber:        session.trackingNumber,
+    deliveryProvider:      session.deliveryProvider,
+    customerPhoneVerified: session.customerPhoneVerified,
   }
 
   return {
     ok: true,
     ctx: {
-      vendorId:     apiKey.vendorId,
-      apiKeyId:     apiKey.id,
-      vendor:       apiKey.vendor,
-      returnPolicy: apiKey.vendor.returnPolicy,
+      vendorId:     owner.vendorId,
+      apiKeyId:     owner.apiKeyId,
+      vendor:       owner.vendor,
+      returnPolicy: owner.vendor.returnPolicy,
       audience:     'customer',
       source:       'HOSTED_PAGE',
       prefill,

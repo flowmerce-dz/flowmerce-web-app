@@ -115,3 +115,34 @@ describe('GET /api/return/[token]/vendor-info — téléphone exigé par le tran
     expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: false })
   })
 })
+
+// Session ouverte par le portail de retour sans compte (`/r/<slug>`) : aucune
+// clé API, marchand lié directement. Le client saisit son nom sur le
+// formulaire : il n'est jamais pré-rempli depuis le transporteur.
+describe('GET /api/return/[token]/vendor-info — session du portail sans compte', () => {
+  const merchant = { id: 'v_1', status: 'APPROVED', companyName: 'Caba Store', returnPolicy: null }
+  const portal = (over: Record<string, unknown> = {}) => session({
+    vendor: null, vendorId: null, merchant, merchantId: 'v_1', customerName: '',
+    customerPhone: '0770000000', trackingNumber: 'yal-ORIG01', deliveryProvider: 'YALIDINE',
+    customerPhoneVerified: false, ...over,
+  })
+
+  it('renvoie le formulaire du marchand, nom du client à saisir, produit et email pré-remplis', async () => {
+    mockFindUnique.mockResolvedValue(portal())
+    const res  = await callGet()
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ valid: true, companyName: 'Caba Store' })
+    expect(body.prefill).toMatchObject({ order_id: 'CMD-1', product_name: 'Nike Air Max', customer_email: 'a***@exemple.com' })
+    expect(body.prefill).not.toHaveProperty('customer_name')
+    expect(mockPhoneRequired).toHaveBeenCalledWith('v_1')
+    expect(mockBuildForm).toHaveBeenCalledWith(merchant, null, { customerPhoneRequired: false })
+  })
+
+  it('marchand bloqué → 403', async () => {
+    mockFindUnique.mockResolvedValue(portal({ merchant: { ...merchant, status: 'PENDING' } }))
+    const res = await callGet()
+    expect(res.status).toBe(403)
+    expect((await res.json()).valid).toBe(false)
+  })
+})

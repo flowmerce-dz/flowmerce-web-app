@@ -29,7 +29,7 @@
 // transporteur de la famille.
 
 import { z } from 'zod'
-import { DeliveryProviderError, type DeliveryErrorCode } from '@/lib/delivery/errors'
+import { DeliveryProviderError, UNREADABLE_BODY, withDiagnostic, type DeliveryErrorCode } from '@/lib/delivery/errors'
 import { isYalidineDeletableStatus, YALIDINE_DELETABLE_STATUS } from '@/lib/delivery/yalidine/states'
 
 export const YALIDINE_BASE_URL = 'https://api.yalidine.app/v1/'
@@ -123,6 +123,16 @@ async function readRefusal(res: Response, apiToken: string): Promise<string | un
   }
 }
 
+/** Corps d'une réponse en erreur, pour `withDiagnostic` seulement : JSON lu ou `UNREADABLE_BODY`. */
+async function readDiagnosticBody(res: Response): Promise<unknown> {
+  try {
+    const text = (await res.text()).slice(0, 8_000)
+    return text.trim() === '' ? null : JSON.parse(text)
+  } catch {
+    return UNREADABLE_BODY
+  }
+}
+
 /** `Retry-After` en millisecondes : secondes ou date HTTP ; null si illisible. */
 export function retryAfterMs(header: string | null, now: number = Date.now()): number | null {
   if (header === null) return DEFAULT_RETRY_AFTER_MS
@@ -206,12 +216,19 @@ export async function yalidineRequest<T>(
   }
   res = res!
 
+  // Diagnostic d'une réponse inattendue : journal seulement (`withDiagnostic`).
+  const secrets = [auth.apiToken, auth.apiId]
+
   if (!res.ok) {
     if (options.readErrorDetail && res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 403 && res.status !== 429) {
       throw new YalidineError(mapStatus(res.status), res.status, await readRefusal(res, auth.apiToken))
     }
+    const code = mapStatus(res.status)
+    if (code === 'unexpected') {
+      throw withDiagnostic(new YalidineError(code, res.status), await readDiagnosticBody(res), secrets)
+    }
     await res.body?.cancel().catch(() => {})
-    throw new YalidineError(mapStatus(res.status), res.status)
+    throw new YalidineError(code, res.status)
   }
 
   // Corps vide (204, ou DELETE sans contenu) : null, que le schéma accepte ou non.
@@ -220,10 +237,10 @@ export async function yalidineRequest<T>(
     const text = await res.text()
     json = text.trim() === '' ? null : JSON.parse(text)
   } catch {
-    throw new YalidineError('unexpected', res.status)
+    throw withDiagnostic(new YalidineError('unexpected', res.status), UNREADABLE_BODY, secrets)
   }
   const parsed = schema.safeParse(json)
-  if (!parsed.success) throw new YalidineError('unexpected', res.status)
+  if (!parsed.success) throw withDiagnostic(new YalidineError('unexpected', res.status), json, secrets)
   return parsed.data
 }
 

@@ -48,7 +48,7 @@ import { log }                       from '@/lib/logger'
 import { createClaimLinkUrl }        from '@/lib/telegram/links'
 import { verifyClaimShipment, type ClaimShipmentRecord } from '@/lib/delivery/claim-verification'
 import { customerPhoneBlock } from '@/lib/delivery/customer-phone'
-import type { ReturnPolicy, Vendor } from '@prisma/client'
+import type { DeliveryProvider, ReturnPolicy, Vendor } from '@prisma/client'
 
 const HTML_RE  = /<[^>]*>/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -85,6 +85,16 @@ export interface SubmissionPrefill {
   orderTotal?:      number | null
   orderDate?:       string | null
   shopName?:        string | null
+  /**
+   * Portail de retour sans compte : colis retrouvé par le client (n° de suivi
+   * saisi, transporteur qui l'a trouvé). La vérification du colis à la
+   * soumission interroge CE transporteur avec CE n° de suivi. Jamais lus du
+   * body : seule la session les porte.
+   */
+  trackingNumber?:        string | null
+  deliveryProvider?:      DeliveryProvider | null
+  /** Portail : false si le transporteur ne fournit pas le téléphone du colis. */
+  customerPhoneVerified?: boolean | null
 }
 
 export type SubmissionVendor = Pick<Vendor, 'companyName' | 'website'> & {
@@ -93,7 +103,8 @@ export type SubmissionVendor = Pick<Vendor, 'companyName' | 'website'> & {
 
 export interface SubmissionContext {
   vendorId:     string
-  apiKeyId:     string
+  /** Null pour une session ouverte par le portail public, sans clé API. */
+  apiKeyId:     string | null
   vendor:       SubmissionVendor
   returnPolicy: ReturnPolicy | null
   audience:     SubmissionAudience
@@ -278,8 +289,11 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   const productSku    = (ctx.prefill.productSku?.trim() || (isMerchant ? str('product_sku') : '')) || null
   // N° de suivi du colis d'origine (champ boutique `tracking_number`,
   // facultatif) : transmis par la boutique via l'API, jamais saisi par le
-  // client final (il désignerait lui-même le colis à vérifier).
-  const trackingNumber = (isMerchant ? str('tracking_number') : '') || null
+  // client final dans le formulaire (il désignerait lui-même le colis à
+  // vérifier). Exception : la session du portail sans compte, qui porte le n°
+  // de suivi du colis que le serveur a retrouvé et contrôlé à son ouverture.
+  const trackingNumber =
+    (ctx.prefill.trackingNumber?.trim() || (isMerchant ? str('tracking_number') : '')) || null
   const reason        = str('reason')
   const description   = str('description')
   const orderAddress    = str('order_address')    || null
@@ -405,6 +419,8 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     productName,
     trackingNumber,
     orderDate,
+    // Portail : le transporteur chez qui le colis a été retrouvé.
+    provider:   ctx.prefill.deliveryProvider ?? null,
   })
   if (verification.outcome === 'blocked') {
     return NextResponse.json(
@@ -483,7 +499,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
 
   const result = await ingestClaim({
     vendor:        { id: ctx.vendorId, companyName: ctx.vendor.companyName },
-    apiKeyId:      ctx.apiKeyId,
+    apiKeyId:      ctx.apiKeyId ?? undefined,
     orderId,
     customerId,
     customerName:  customerName || customerEmail,
@@ -496,6 +512,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     ipAddress:     ip,
     orderDate,
     dataConsentAt,
+    customerPhoneVerified: ctx.prefill.customerPhoneVerified ?? null,
     prediction: {
       orderTotal,
       customerAge,
