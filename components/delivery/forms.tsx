@@ -293,6 +293,60 @@ function NoestFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+/**
+ * MDM Express : clé API et ID de la boutique (STR-…). La connexion retrouve
+ * la boutique avec cette clé : elle doit être en Algérie et ne pas être
+ * désactivée.
+ */
+function MdmFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Dans votre espace {DELIVERY_PROVIDERS.MDM.label}, créez une clé API, puis copiez l&apos;ID de
+        la boutique à connecter. Collez-les ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiKey`} className={LABEL}>
+          Clé API
+        </label>
+        <input
+          id={`${idPrefix}-apiKey`}
+          name="apiKey"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+
+      <div>
+        <label htmlFor={`${idPrefix}-storeId`} className={LABEL}>
+          ID de boutique
+        </label>
+        <input
+          id={`${idPrefix}-storeId`}
+          name="storeId"
+          type="text"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="STR-…"
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-storeId-help`}
+          className={`${FIELD} font-mono`}
+        />
+        <p id={`${idPrefix}-storeId-help`} className="mt-1.5 text-[12px] leading-relaxed text-body">
+          Une boutique en Algérie, non désactivée. Si votre compte a plusieurs boutiques, indiquez
+          celle dont les colis font l&apos;objet de réclamations.
+        </p>
+      </div>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS: ZrExpressFields,
   YALIDINE:   YalidineFields,
@@ -300,4 +354,5 @@ export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<Delive
   ZIMOU:      ZimouFields,
   ECOTRACK:   EcotrackFields,
   NOEST:      NoestFields,
+  MDM:        MdmFields,
 };

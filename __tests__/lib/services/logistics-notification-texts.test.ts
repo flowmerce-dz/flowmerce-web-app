@@ -59,3 +59,51 @@ describe('Telegram', () => {
     expect(vendorLogisticsFailedMessage({ ...msg, carrier: 'Yalidine' }).text).toContain('chez Yalidine.')
   })
 })
+
+// MDM : réparation où le client envoie lui-même le produit ; échec d'une
+// récupération (remboursement, réparation). Les autres textes ne changent pas.
+describe('réparation, le client envoie lui-même le produit (MDM)', () => {
+  it('e-mail : envoi par le client, transporteur de son choix, frais à sa charge ; aucun livreur', () => {
+    const { subject, lines } = customerLogisticsText('REPAIR_PICKUP', 'created', 0, { carrier: 'MDM Express', manual: true, customerShips: true })
+    expect(subject).toBe('Envoyez votre produit pour réparation')
+    const text = lines.join(' ')
+    expect(text).toContain('Envoyez vous-même le produit à la boutique')
+    expect(text).toContain('transporteur de votre choix')
+    expect(text).toContain('frais d’envoi sont à votre charge')
+    expect(text).not.toMatch(/livreur|MDM/)
+  })
+
+  it('e-mail : sans le drapeau (Yalidine, ZR…), texte d’avant', () => {
+    const before = customerLogisticsText('REPAIR_PICKUP', 'created', 0)
+    expect(customerLogisticsText('REPAIR_PICKUP', 'created', 0, { carrier: 'ZR Express', customerShips: false })).toEqual(before)
+    expect(before.lines.join(' ')).toContain('livreur')
+  })
+
+  it('Telegram : même consigne en fr, ar, en ; sans le drapeau, inchangé', () => {
+    const text = customerLogisticsMessage({ ...base, type: 'REPAIR_PICKUP', event: 'created', manual: true, customerShips: true }).text
+    expect(text).toContain('Envoyez vous-même le produit à la boutique')
+    expect(text).toContain('transporteur de votre choix')
+    expect(text).toContain('send the product to the shop yourself')
+    expect(text).toContain('أرسلوا المنتج بأنفسكم')
+    expect(text).not.toContain('Un livreur')
+    expect(customerLogisticsMessage({ ...base, type: 'REPAIR_PICKUP', event: 'created' }).text)
+      .not.toContain('Envoyez vous-même')
+  })
+})
+
+describe('marchand : échec d’une récupération', () => {
+  const msg = { orderId: 'CMD-1', trackingNumber: 'REF-TEST1', url: 'https://x', carrier: 'MDM Express' }
+
+  it('remboursement et réparation : « Récupération échouée », jamais « passé en retour »', () => {
+    const refund = vendorLogisticsFailedMessage({ ...msg, type: 'REFUND' }).text
+    expect(refund).toContain('Récupération échouée')
+    expect(refund).toContain('la récupération pour remboursement (<code>REF-TEST1</code>) n’a pas abouti chez MDM Express')
+    expect(refund).not.toContain('passé en retour')
+    expect(vendorLogisticsFailedMessage({ ...msg, type: 'REPAIR_PICKUP' }).text).toContain('la récupération pour réparation')
+  })
+
+  it('échange et renvoi : texte d’avant', () => {
+    const text = vendorLogisticsFailedMessage({ ...msg, type: 'EXCHANGE', trackingNumber: 'DLV-1' }).text
+    expect(text).toBe('⚠️ <b>Échec de livraison</b>\nCommande <b>CMD-1</b> : le colis de l’échange (<code>DLV-1</code>) est passé en retour chez MDM Express.')
+  })
+})

@@ -64,14 +64,23 @@ export interface LogisticsTextContext {
   stopdesk?: boolean
   /** Étape faite par le marchand lui-même (aucun colis). */
   manual?:   boolean
+  /**
+   * Réparation, étape 1 : le client envoie lui-même le produit à la boutique
+   * (transporteur de son choix, frais à sa charge), aucun livreur ne passe
+   * (`adapter.customerShipsRepairPickup`, ex. MDM).
+   */
+  customerShips?: boolean
 }
 
 /** Nom affiché : société Ecotrack choisie par le marchand, sinon nom du catalogue. */
 async function textContext(op: LoadedOperation): Promise<Required<LogisticsTextContext>> {
+  const adapter = DELIVERY_ADAPTERS[op.provider]
   return {
     carrier:  await carrierLabel(op.claim.vendorId, op.provider),
-    stopdesk: !!DELIVERY_ADAPTERS[op.provider].stopdeskOnly,
+    stopdesk: !!adapter.stopdeskOnly,
     manual:   op.manualStep != null,
+    customerShips: op.type === 'REPAIR_PICKUP' && op.manualStep === 'PRODUCT_RECEIVED'
+      && adapter.manualSteps?.REPAIR_PICKUP === 'PRODUCT_RECEIVED' && adapter.customerShipsRepairPickup === true,
   }
 }
 
@@ -110,6 +119,17 @@ export function customerLogisticsText(
             ...(due ? [`Montant à régler au retrait : <strong>${due}</strong>.`] : []),
           ],
         }
+  }
+  // Réparation où le client envoie lui-même le produit (ex. MDM) : aucun livreur ne passe.
+  if (event === 'created' && ctx.customerShips && type === 'REPAIR_PICKUP') {
+    return {
+      subject: 'Envoyez votre produit pour réparation',
+      lines:   [
+        '<strong>Envoyez vous-même le produit à la boutique</strong>, avec le transporteur de votre choix.',
+        'Les frais d’envoi sont à votre charge. Contactez la boutique si vous n’avez pas son adresse.',
+        'La boutique vous préviendra à la réception du produit, puis vous le renverra réparé.',
+      ],
+    }
   }
   if (event === 'completed' && ctx.manual && type === 'REFUND') {
     return { subject: 'Votre remboursement est terminé', lines: ['La boutique a effectué votre remboursement.'] }
@@ -249,6 +269,7 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
         amount:         op.amount,
         stopdesk:       ctx.stopdesk,
         manual:         ctx.manual,
+        customerShips:  ctx.customerShips,
       })),
     ])
   } catch (err) {
@@ -273,9 +294,11 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
     if (!(await reserve(operationId, 'failedNotifiedAt'))) return
     const op = await loadOperation(operationId)
     if (!op) return
-    const tracking = op.parcels.find((p) => p.role === 'NEW')?.trackingNumber ?? null
+    // Remboursement, récupération : aucun colis n'allait vers le client.
+    const pickup   = op.type === 'REFUND' || op.type === 'REPAIR_PICKUP'
+    const tracking = op.parcels.find((p) => p.role === (pickup ? 'RETURN' : 'NEW'))?.trackingNumber ?? null
     const url      = appUrl(`/dashboard/claims/${op.claim.id}`)
-    const subject  = `Échec de livraison — Commande #${op.claim.orderId}`
+    const subject  = `${pickup ? 'Récupération échouée' : 'Échec de livraison'} — Commande #${op.claim.orderId}`
     const carrier  = await carrierLabel(op.claim.vendorId, op.provider)
 
     const email = async () => {
@@ -291,7 +314,9 @@ export async function notifyOperationFailed(operationId: string): Promise<void> 
             customerName:   op.claim.vendor.companyName,
             orderId:        op.claim.orderId,
             lines:          [
-              `Le colis envoyé par ${escapeHtml(carrier)} pour cette réclamation est passé en retour : il n’a pas été livré au client.`,
+              pickup
+                ? `La récupération du produit par ${escapeHtml(carrier)} pour cette réclamation a échoué ou a été annulée : le produit n’a pas été récupéré.`
+                : `Le colis envoyé par ${escapeHtml(carrier)} pour cette réclamation est passé en retour : il n’a pas été livré au client.`,
               `<a href="${escapeHtml(url)}" style="color:#2563eb;">Ouvrir la réclamation</a>`,
             ],
             trackingNumber: tracking,

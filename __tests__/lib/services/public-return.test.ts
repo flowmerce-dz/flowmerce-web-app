@@ -1,7 +1,7 @@
 // Portail de retour sans compte (lib/services/public-return.ts).
 //
 // Chaîne réelle : service → adaptateurs des transporteurs → clients HTTP →
-// faux serveurs Yalidine, Guepex, Ecotrack et NOEST derrière `fetch`, et
+// faux serveurs Yalidine, Guepex, Ecotrack, NOEST et MDM derrière `fetch`, et
 // chiffrement réel de la sélection. Seuls sont simulés : la base, la lecture
 // des identifiants chiffrés, le compteur de tentatives et le journal.
 
@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createFakeYalidine, yalParcel, FAKE_API_ID, FAKE_API_TOKEN } from '../delivery/fake-yalidine'
 import { createFakeEcotrack, ecotrackOrder, FAKE_ECOTRACK_TOKEN, type FakeActivity } from '../delivery/fake-ecotrack'
 import { createFakeNoest, noestOrder, FAKE_NOEST_GUID, FAKE_NOEST_TOKEN } from '../delivery/fake-noest'
+import { createFakeMdm, mdmParcel, FAKE_MDM_KEY, FAKE_MDM_STORE } from '../delivery/fake-mdm'
 
 const h = vi.hoisted(() => ({
   vendors:      new Map<string, { id: string; companyName: string; status: string }>(),
@@ -53,6 +54,7 @@ import {
 } from '@/lib/services/public-return'
 import { resetEcotrackLimiter } from '@/lib/delivery/ecotrack/rate-limit'
 import { resetNoestLimiter } from '@/lib/delivery/noest/client'
+import { resetMdmLimiter } from '@/lib/delivery/mdm/client'
 
 // ── Données ──────────────────────────────────────────────────────────────────
 
@@ -63,6 +65,7 @@ const YAL_A  = { apiId: FAKE_API_ID, apiToken: FAKE_API_TOKEN }
 const YAL_B  = { apiId: 'yal_api_id_B', apiToken: 'yal_token_B_' + 'b'.repeat(30) }
 const ECO    = { company: 'anderson', apiToken: FAKE_ECOTRACK_TOKEN, selfValidate: false }
 const NOEST  = { apiToken: FAKE_NOEST_TOKEN, userGuid: FAKE_NOEST_GUID }
+const MDM    = { apiKey: FAKE_MDM_KEY, storeId: FAKE_MDM_STORE }
 
 const PHONE = '0555123456'
 const EMAIL = 'ahmed@exemple.com'
@@ -72,6 +75,7 @@ let yalA: ReturnType<typeof createFakeYalidine>
 let yalB: ReturnType<typeof createFakeYalidine>
 let eco:  ReturnType<typeof createFakeEcotrack>
 let noest: ReturnType<typeof createFakeNoest>
+let mdm:   ReturnType<typeof createFakeMdm>
 
 /** `fetch` des transporteurs : chaque hôte vers son faux serveur ; Yalidine B selon son API ID. */
 async function routedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -86,6 +90,7 @@ async function routedFetch(input: RequestInfo | URL, init: RequestInit = {}): Pr
     return yalA.fetch(input, init)
   }
   if (url.hostname.endsWith('ecotrack.dz')) return eco.fetch(input, init)
+  if (url.hostname === 'api.mdm.express') return mdm.fetch(String(input), init)
   return noest.fetch(String(input), init)
 }
 
@@ -110,10 +115,12 @@ beforeEach(() => {
   h.sessionCreate.mockImplementation(async () => ({ id: 'rs_1' }))
   resetEcotrackLimiter()
   resetNoestLimiter()
+  resetMdmLimiter()
   yalA  = createFakeYalidine()
   yalB  = createFakeYalidine()
   eco   = createFakeEcotrack({ 'anderson.ecotrack.dz': FAKE_ECOTRACK_TOKEN })
   noest = createFakeNoest()
+  mdm   = createFakeMdm()
   vi.stubGlobal('fetch', vi.fn(routedFetch))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -539,5 +546,62 @@ describe('session de retour', () => {
     expect(await startPortalReturn({ slug: 'caba-store', selection: r.selection, productIndex: 0, ip: 'x' }))
       .toMatchObject({ ok: false, code: 'CLOSED' })
     expect(h.sessionCreate).not.toHaveBeenCalled()
+  })
+})
+
+// ── MDM Express ──────────────────────────────────────────────────────────────
+
+describe('portail : MDM Express', () => {
+  beforeEach(() => connect('v_a', { MDM }))
+
+  it('colis livré de la boutique connectée : trouvé, téléphone (+213) = 05…, n° de suivi comme n° de commande', async () => {
+    const p = mdmParcel({ products: [
+      { trackingId: 'PRD-TESTA', name: 'Nike Air Max 42', quantity: 1 },
+      { trackingId: 'PRD-TESTB', name: 'Casquette rouge', quantity: 2 },
+    ] })
+    mdm.state.parcels.push(p)
+    for (const phone of [PHONE, '+213 555 12 34 56']) {
+      expect(await lookup({ trackingNumber: p.trackingId, phone })).toMatchObject({ ok: true, products: ['Nike Air Max 42', 'Casquette rouge'] })
+    }
+    const r = await lookup({ trackingNumber: p.trackingId })
+    if (!r.ok) throw new Error('attendu ok')
+    const sent = JSON.stringify(r)
+    for (const pii of ['Ahmed', 'Benali', '12 rue des Oliviers', '555123456', FAKE_MDM_STORE]) expect(sent).not.toContain(pii)
+    await startPortalReturn({ slug: 'caba-store', selection: r.selection, productIndex: 1, ip: '1.2.3.4' })
+    expect(h.sessionCreate.mock.calls[0][0].data).toMatchObject({
+      customerPhoneVerified: true, deliveryProvider: 'MDM', orderId: p.trackingId, productName: 'Casquette rouge',
+    })
+    expect(mdm.state.requests.every((q) => q.method === 'GET' && q.headers.get('x-api-key') === FAKE_MDM_KEY)).toBe(true)
+    const logged = JSON.stringify([h.log.info.mock.calls, h.log.warn.mock.calls, h.log.error.mock.calls])
+    for (const s of [FAKE_MDM_KEY, PHONE, 'Benali', p.trackingId]) expect(logged).not.toContain(s)
+  })
+
+  it('livré puis remboursement créé (`refunded-partially`) : toujours trouvé', async () => {
+    const p = mdmParcel({ history: [
+      { status: 'delivered', date: '2026-12-06T14:00:00.000Z' },
+      { status: 'refunded-partially', date: '2026-12-08T10:00:00.000Z' },
+    ] })
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: true })
+  })
+
+  it('colis d’une autre boutique, `REF-…`, inconnu ou téléphone faux : même message générique', async () => {
+    const other = mdmParcel({ store: { trackingId: 'STR-TESTLY01', name: 'Boutique Libye', logoId: null } })
+    const ref = { ...mdmParcel({ type: 'refund', history: [{ status: 'refund-pending', date: '2026-12-08T10:00:00.000Z' }] }), trackingId: 'REF-TESTP1' }
+    const mine = mdmParcel()
+    mdm.state.parcels.push(other, ref, mine)
+    for (const trackingNumber of [other.trackingId, 'REF-TESTP1', 'DLV-INCONNU']) {
+      expect(await lookup({ trackingNumber })).toEqual({ ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND })
+    }
+    expect(await lookup({ trackingNumber: mine.trackingId, phone: '0661000000' }))
+      .toEqual({ ok: false, code: 'NOT_FOUND', message: PORTAL_MESSAGES.NOT_FOUND })
+  })
+
+  it('pas encore livré : NOT_DELIVERED ; MDM injoignable : UNAVAILABLE', async () => {
+    const p = mdmParcel({ history: [{ status: 'out-for-delivery', date: '2026-12-06T09:00:00.000Z' }] })
+    mdm.state.parcels.push(p)
+    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: false, code: 'NOT_DELIVERED' })
+    mdm.program(`GET /api/v2/shipping/parcels/${p.trackingId}`, { status: 503, body: {} })
+    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: false, code: 'UNAVAILABLE' })
   })
 })
