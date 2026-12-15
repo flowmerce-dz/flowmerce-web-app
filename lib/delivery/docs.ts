@@ -27,6 +27,7 @@ export const DELIVERY_DOCS = {
   'zimou-api':        { file: 'zimou-api.md',        label: 'API et webhooks' },
   'ecotrack-api':     { file: 'ecotrack-api.md',     label: 'API (pas de webhook)' },
   'noest-api':        { file: 'noest-api.md',        label: 'API (pas de webhook)' },
+  'mdm-api':          { file: 'mdm-api.md',          label: 'API (pas de webhook)' },
 } as const satisfies Record<string, DeliveryDoc>
 
 export type DeliveryDocSlug = keyof typeof DELIVERY_DOCS
@@ -88,5 +89,12 @@ export const CARRIER_API_SUMMARIES = {
     tracking: 'polling',
     webhooks: 'Aucun',
     docs:     ['noest-api'],
+  },
+  MDM: {
+    baseUrl:  'https://api.mdm.express',
+    auth:     'x-api-key + ID de boutique (STR-…)',
+    tracking: 'polling',
+    webhooks: 'Aucun utilisé',
+    docs:     ['mdm-api'],
   },
 } as const satisfies Record<DeliveryProvider, CarrierApiSummary>

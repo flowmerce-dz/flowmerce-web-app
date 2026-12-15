@@ -78,6 +78,13 @@ export const DELIVERY_PROVIDERS = {
     available:   true,
     logo:        { src: '/logos/carriers/noest.png', bleed: true },
   },
+  MDM: {
+    label:       'MDM Express',
+    description: 'Société de livraison en Algérie. Connexion par clé API et ID de boutique.',
+    available:   true,
+    // Logo horizontal (marque + « EXPRESS ») : marges réduites pour qu'il reste lisible.
+    logo:        { src: '/logos/carriers/mdm.svg', tight: true },
+  },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]

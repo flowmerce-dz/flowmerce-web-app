@@ -64,7 +64,7 @@ const CreateSchema = z.object({
   // Mode de livraison choisi, quand le transporteur le propose.
   deliveryMode: z.enum(["HOME", "STOP_DESK"]).nullish(),
   // Bureau choisi en stop desk (code du transporteur, revérifié par son adaptateur).
-  stationCode: z.string().max(16).nullish(),
+  stationCode: z.string().max(64).nullish(),
 });
 
 export type CreateLogisticsInput = z.input<typeof CreateSchema>;
@@ -136,9 +136,11 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };
 
-    // Étape manuelle « à faire » : rien n'est encore arrivé côté client.
+    // Étape manuelle « à faire » : rien n'est encore arrivé côté client, sauf
+    // si le client a lui-même quelque chose à faire (`notifyCustomer` : il
+    // envoie le produit à réparer, ex. MDM).
     const operationId = res.operationId;
-    if (!res.manual) after(() => notifyOperationCreated(operationId));
+    if (!res.manual || res.notifyCustomer) after(() => notifyOperationCreated(operationId));
     return { ok: true };
   } catch (err) {
     rethrowRedirect(err);

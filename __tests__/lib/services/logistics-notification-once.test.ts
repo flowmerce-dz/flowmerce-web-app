@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   tgClient: vi.fn(),
   tgVendor: vi.fn(),
   log:      vi.fn(),
+  op:       null as unknown,
 }))
 
 const OP = {
@@ -36,7 +37,7 @@ vi.mock('@/lib/prisma', () => ({
         h.stamps.set(key, data[field])
         return { count: 1 }
       },
-      findUnique: async () => OP,
+      findUnique: async () => h.op ?? OP,
     },
   },
 }))
@@ -58,6 +59,7 @@ import {
 beforeEach(() => {
   vi.clearAllMocks()
   h.stamps.clear()
+  h.op = null
   h.email.mockResolvedValue(undefined)
 })
 
@@ -86,5 +88,29 @@ describe('notifications logistiques : une seule fois par transition', () => {
     await notifyOperationCompleted('op1', 'REPAIR_PICKUP')
     expect(h.email).not.toHaveBeenCalled()
     expect(h.stamps.size).toBe(0)
+  })
+})
+
+describe('MDM : réparation envoyée par le client, récupération échouée', () => {
+  const MDM_OP = { ...OP, provider: 'MDM' }
+
+  it('étape manuelle de réparation créée : e-mail et Telegram « envoyez vous-même le produit »', async () => {
+    h.op = { ...MDM_OP, type: 'REPAIR_PICKUP', manualStep: 'PRODUCT_RECEIVED', parcels: [] }
+    await notifyOperationCreated('op1')
+    expect(h.email).toHaveBeenCalledTimes(1)
+    const mail = h.email.mock.calls[0][0]
+    expect(mail.subject).toContain('Envoyez votre produit pour réparation')
+    expect(mail.html).toContain('Envoyez vous-même le produit à la boutique')
+    expect(h.tgClient.mock.calls[0][1].text).toContain('Envoyez vous-même le produit à la boutique')
+  })
+
+  it('remboursement : échec de la récupération → n° du colis retour, « Récupération échouée »', async () => {
+    h.op = { ...MDM_OP, type: 'REFUND', manualStep: 'REFUND_PAID', parcels: [{ role: 'RETURN', trackingNumber: 'REF-TEST1' }] }
+    await notifyOperationFailed('op1')
+    const mail = h.email.mock.calls[0][0]
+    expect(mail.subject).toBe('Récupération échouée — Commande #CMD-1')
+    expect(mail.html).toContain('le produit n’a pas été récupéré')
+    expect(h.tgVendor.mock.calls[0][2].text).toContain('Récupération échouée')
+    expect(h.tgVendor.mock.calls[0][2].text).toContain('REF-TEST1')
   })
 })

@@ -282,6 +282,12 @@ export interface OperationPreview {
    * renvoi à montant 0) : montant fixé à 0, non modifiable.
    */
   amountLocked?:        boolean
+  /**
+   * Remboursement et renvoi : le marchand choisit le produit concerné parmi
+   * ceux du colis d'origine (`products`), présélectionné s'il est certain
+   * (MDM). Absent : le produit réclamé, sans choix (échange : toujours au choix).
+   */
+  productChoice?:       boolean
 }
 
 /**
@@ -409,6 +415,14 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
    * ses colis et ne se termine qu'à la confirmation de l'étape.
    */
   parcelManualSteps?: DeliveryManualSteps
+  /**
+   * Réparation, étape 1 manuelle (`manualSteps.REPAIR_PICKUP`) : le client
+   * envoie LUI-MÊME le produit à la boutique, avec le transporteur de son
+   * choix et à ses frais. Il en est prévenu (e-mail, Telegram) dès que
+   * l'étape est enregistrée. Absent : aucune notification à l'enregistrement
+   * d'une étape manuelle (comportement d'origine).
+   */
+  customerShipsRepairPickup?: boolean
   /**
    * Plateforme partagée par plusieurs sociétés (Ecotrack) : clé de la société
    * choisie, enregistrée en clair dans `DeliveryIntegration.carrierKey` pour

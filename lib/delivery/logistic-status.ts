@@ -11,6 +11,12 @@
 //                             (`exchangeReturnOptional`) et aucun colis retour :
 //                             nouveau colis livré.
 //   · Remboursement terminé : colis retour revenu chez le marchand.
+//   · Remboursement / récupération (REPAIR_PICKUP) en échec : TOUS les colis
+//                             retour à l'étape FAILED (annulé, perdu, échec,
+//                             ex. MDM : colis archivé avant la récupération).
+//                             Sans cette règle, l'opération restait « en
+//                             cours » indéfiniment (le suivi s'arrête sur un
+//                             colis FAILED).
 //   · Réparation            : étape 1 (REPAIR_PICKUP) terminée quand le produit
 //                             est revenu chez le marchand ; réparation terminée
 //                             quand le colis de renvoi (REPAIR_RESEND) est livré.
@@ -82,6 +88,7 @@ export function computeLogisticStatus(
     case 'REFUND':
     case 'REPAIR_PICKUP':
       if (backHome(inbound)) return 'COMPLETED'
+      if (inbound.length > 0 && inbound.every((p) => p.phase === 'FAILED')) return 'FAILED'
       break
     case 'REPAIR_RESEND':
       if (outbound.some(failed)) return 'FAILED'
@@ -167,13 +174,20 @@ export function claimLogistics(operations: readonly OperationSummary[]): ClaimLo
   if (op.requestStatus === 'UNKNOWN') return { key: 'REQUEST_UNCERTAIN', label: 'Statut incertain', tone: 'warning', type }
 
   const status = isLogisticStatus(op.logisticStatus) ? op.logisticStatus : 'CREATED'
-  if (op.manualStep && status !== 'COMPLETED') {
+  // Étape du marchand encore à faire, sauf si les colis ont échoué : un
+  // remboursement dont le produit n'a jamais été récupéré n'est pas « à
+  // effectuer ».
+  if (op.manualStep && status !== 'COMPLETED' && status !== 'FAILED') {
     return { key: 'CREATED', label: MANUAL_STEP_TODO_LABELS[op.manualStep], tone: 'warning', type }
   }
   switch (status) {
     case 'CREATED':     return { key: 'CREATED',     label: 'Opération créée', tone: 'info', type }
     case 'IN_PROGRESS': return { key: 'IN_PROGRESS', label: 'En cours',        tone: 'info', type }
-    case 'FAILED':      return { key: 'FAILED',      label: 'Échec de livraison', tone: 'danger', type }
+    case 'FAILED':
+      // Remboursement, récupération : aucun colis n'allait vers le client.
+      return type === 'REFUND' || type === 'REPAIR_PICKUP'
+        ? { key: 'FAILED', label: 'Récupération échouée', tone: 'danger', type }
+        : { key: 'FAILED', label: 'Échec de livraison',   tone: 'danger', type }
     case 'COMPLETED':
       return type === 'REPAIR_PICKUP'
         ? { key: 'REPAIR_RETURNED', label: 'Produit récupéré, à renvoyer', tone: 'warning', type }

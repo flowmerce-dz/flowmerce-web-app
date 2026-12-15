@@ -287,6 +287,14 @@ const LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT = (amount: string | null): Label => 
   fr: `💸 Un livreur va passer récupérer le produit. Remettez-le-lui. La boutique vous remboursera${amount ? ` <b>${amount}</b>` : ''} elle-même à sa réception.`,
 })
 
+// Réparation où le client envoie lui-même le produit (étape manuelle, ex. MDM) :
+// aucun livreur ne passe, frais d'envoi à la charge du client.
+const LOGISTICS_CREATED_REPAIR_BY_CUSTOMER_TEXT: Label = {
+  ar: '🛠 أرسلوا المنتج بأنفسكم إلى المتجر عبر شركة النقل التي تختارونها. مصاريف الإرسال على عاتقكم. تواصلوا مع المتجر إن لم يكن لديكم عنوانه.',
+  en: '🛠 Please send the product to the shop yourself, with the carrier of your choice. Shipping costs are at your expense. Contact the shop if you do not have its address.',
+  fr: '🛠 Envoyez vous-même le produit à la boutique, avec le transporteur de votre choix. Les frais d’envoi sont à votre charge. Contactez la boutique si vous n’avez pas son adresse.',
+}
+
 // Remboursement fait par le marchand lui-même (étape manuelle).
 const LOGISTICS_REFUND_PAID_TEXT: Label = {
   ar: '✅ قام المتجر بإرجاع المبلغ لكم.',
@@ -309,6 +317,8 @@ export function customerLogisticsMessage(c: {
   stopdesk?:      boolean
   /** Étape faite par le marchand lui-même (ex. remboursement en main propre). */
   manual?:        boolean
+  /** Réparation : le client envoie lui-même le produit (ex. MDM), aucun livreur ne passe. */
+  customerShips?: boolean
 }): BuiltMessage {
   const order  = `<b>${esc(c.orderId)}</b>`
   const amount = c.amount > 0 ? fmtDa(c.amount) : null
@@ -320,6 +330,7 @@ export function customerLogisticsMessage(c: {
   const body = (lang: Lang) => {
     if (c.event === 'created') {
       if (c.manual && c.type === 'REFUND') return LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT(amount)[lang]
+      if (c.customerShips && c.type === 'REPAIR_PICKUP') return LOGISTICS_CREATED_REPAIR_BY_CUSTOMER_TEXT[lang]
       return c.stopdesk && (c.type === 'EXCHANGE' || c.type === 'REPAIR_RESEND')
         ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount)[lang]
         : LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
@@ -353,10 +364,18 @@ export function vendorLogisticsFailedMessage(c: {
     REPAIR_PICKUP: 'la récupération pour réparation',
     REPAIR_RESEND: 'le renvoi après réparation',
   }
-  const text = [
-    `⚠️ <b>Échec de livraison</b>`,
-    `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''} est passé en retour chez ${esc(c.carrier ?? 'ZR Express')}.`,
-  ].join('\n')
+  // Remboursement, récupération : aucun colis n'allait vers le client.
+  const pickup = c.type === 'REFUND' || c.type === 'REPAIR_PICKUP'
+  const tracking = c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''
+  const text = (pickup
+    ? [
+        `⚠️ <b>Récupération échouée</b>`,
+        `Commande <b>${esc(c.orderId)}</b> : ${c.type === 'REFUND' ? 'la récupération pour remboursement' : what[c.type]}${tracking} n’a pas abouti chez ${esc(c.carrier ?? 'ZR Express')} (échec ou annulation). Le produit n’a pas été récupéré.`,
+      ]
+    : [
+        `⚠️ <b>Échec de livraison</b>`,
+        `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${tracking} est passé en retour chez ${esc(c.carrier ?? 'ZR Express')}.`,
+      ]).join('\n')
   return { text, buttons: [{ text: 'Ouvrir la réclamation', url: c.url }] }
 }
 

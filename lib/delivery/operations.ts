@@ -315,6 +315,18 @@ async function onProviderError(
   }
 }
 
+/**
+ * Réparation, étape 1 manuelle chez un transporteur dont le client envoie
+ * lui-même le produit : le client est prévenu à l'enregistrement de l'étape.
+ */
+function customerShipsRepair(
+  adapter:    Pick<DeliveryProviderAdapter<unknown>, 'customerShipsRepairPickup'>,
+  type:       DeliveryOperationType,
+  manualStep: DeliveryManualStep | null,
+): boolean {
+  return type === 'REPAIR_PICKUP' && manualStep === 'PRODUCT_RECEIVED' && adapter.customerShipsRepairPickup === true
+}
+
 // ── Fenêtre de confirmation ──────────────────────────────────────────────────
 
 export interface OperationDraft {
@@ -345,6 +357,17 @@ export interface OperationDraft {
    * marchand. Absent : le transporteur ne le propose pas.
    */
   deliveryMode?:        DeliveryModeChoice
+  /**
+   * Remboursement et renvoi : le marchand choisit le produit du colis
+   * d'origine (`products`). Absent : produit réclamé, sans choix.
+   */
+  productChoice?:       boolean
+  /**
+   * Étape manuelle « Produit reçu » d'une réparation où le client envoie
+   * lui-même le produit (`adapter.customerShipsRepairPickup`) : il en sera
+   * prévenu à l'enregistrement.
+   */
+  customerShips?:       boolean
 }
 
 export type PrepareResult = { ok: true; draft: OperationDraft } | { ok: false; error: string }
@@ -385,6 +408,8 @@ export async function prepareOperation(
     ...(ctx.manualStep ? { manualStep: ctx.manualStep } : {}),
     ...(!ctx.manualStep && ctx.adapter.parcelManualSteps?.[type] ? { followUpStep: ctx.adapter.parcelManualSteps[type] } : {}),
     ...(preview.deliveryMode ? { deliveryMode: preview.deliveryMode } : {}),
+    ...(preview.productChoice ? { productChoice: true } : {}),
+    ...(customerShipsRepair(ctx.adapter, type, ctx.manualStep) ? { customerShips: true } : {}),
   }
   const fees = preview.estimatedFees
   // Le transporteur n'encaisse rien (NOEST : échange et renvoi) : montant 0, fixe.
@@ -450,7 +475,10 @@ export interface CreateOperationInput {
   type:      DeliveryOperationType
   amount:    number
   feePayer:  DeliveryFeePayer
-  /** Produit du colis d'origine (échange) ; par défaut le produit réclamé. */
+  /**
+   * Produit du colis d'origine (échange ; remboursement et renvoi quand le
+   * transporteur le laisse choisir) ; par défaut le produit réclamé.
+   */
   productId?: string | null
   /** Autre produit, choisi dans le catalogue du transporteur (échange seulement). */
   catalogProduct?: CatalogProduct | null
@@ -465,8 +493,12 @@ export interface CreateOperationInput {
 }
 
 export type CreateOperationResult =
-  /** `manual` : étape enregistrée « à faire », rien n'a été créé chez le transporteur. */
-  | { ok: true; operationId: string; manual?: true }
+  /**
+   * `manual` : étape enregistrée « à faire », rien n'a été créé chez le
+   * transporteur. `notifyCustomer` : le client doit être prévenu de ce qu'il
+   * a à faire (réparation où il envoie lui-même le produit).
+   */
+  | { ok: true; operationId: string; manual?: true; notifyCustomer?: true }
   /**
    * `zr` : erreur du transporteur (code historique, conservé pour les appelants).
    * `uncertain` : issue inconnue, l'opération sera vérifiée chez le transporteur.
@@ -628,7 +660,10 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     return { ok: false, code: 'invalid', error: 'Mode de livraison invalide.' }
   }
   const stationCode = input.stationCode?.trim() || null
-  if (stationCode !== null && !/^[A-Za-z0-9]{1,8}$/.test(stationCode)) {
+  // Format propre à chaque transporteur (NOEST `16A`, MDM : identifiant de
+  // bureau) : seuls la longueur et les caractères sont bornés ici, le bureau
+  // est revérifié par l'adaptateur dans sa liste.
+  if (stationCode !== null && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(stationCode)) {
     return { ok: false, code: 'invalid', error: 'Bureau invalide.' }
   }
 
@@ -636,7 +671,9 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   if (!ctx.ok) return { ok: false, code: ctx.uncertain ? 'uncertain' : 'not_allowed', error: ctx.error }
   const { adapter, provider } = ctx
 
-  if (ctx.manualStep) return createManualOperation(input, provider, ctx.manualStep, amount, now)
+  if (ctx.manualStep) {
+    return createManualOperation(input, provider, ctx.manualStep, amount, now, customerShipsRepair(adapter, type, ctx.manualStep))
+  }
 
   // 1-2. Colis d'origine relu et demande construite, avant toute écriture.
   let request: unknown
@@ -647,7 +684,9 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
       claimId,
       amount,
       quantity,
-      productId:         type === 'EXCHANGE' ? input.productId ?? null : null,
+      // Remboursement et renvoi : le produit choisi par le marchand, quand le
+      // transporteur le laisse choisir (`productChoice`) ; les autres l'ignorent.
+      productId:         input.productId ?? null,
       catalogProduct:    type === 'EXCHANGE' ? input.catalogProduct ?? null : null,
       flowmercePrice:    productPriceOf(ctx.claim),
       feePayer:          input.feePayer,
@@ -820,6 +859,7 @@ async function createManualOperation(
   manualStep: DeliveryManualStep,
   amount:     number,
   now:        Date,
+  notifyCustomer = false,
 ): Promise<CreateOperationResult> {
   const { vendorId, claimId, type } = input
   const slot = await acquireSlot(
@@ -836,7 +876,7 @@ async function createManualOperation(
     },
   })
   log.info('delivery.manual_step_created', { vendorId, claimId, type, operationId: slot.id, manualStep })
-  return { ok: true, operationId: slot.id, manual: true }
+  return { ok: true, operationId: slot.id, manual: true, ...(notifyCustomer ? { notifyCustomer: true as const } : {}) }
 }
 
 // ── Vérification des issues inconnues ───────────────────────────────────────

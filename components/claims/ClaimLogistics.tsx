@@ -108,6 +108,15 @@ const LOGISTIC_LABEL: Record<string, { label: string; cls: string }> = {
   FAILED:      { label: "Échec de livraison", cls: TONE.danger },
 };
 
+/**
+ * Badge du statut logistique. Remboursement et récupération en échec : aucun
+ * colis n'allait vers le client, ce n'est pas un « échec de livraison ».
+ */
+const logisticLabel = (status: string | null, type: DeliveryOperationType) =>
+  status === "FAILED" && (type === "REFUND" || type === "REPAIR_PICKUP")
+    ? { label: "Récupération échouée", cls: TONE.danger }
+    : LOGISTIC_LABEL[status ?? "CREATED"];
+
 const fmtDa = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} DA`;
 const fmtDateTime = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Algiers" });
@@ -251,8 +260,11 @@ function OperationItem({ claimId, op, provider }: { claimId: string; op: Operati
     op.uncertain ? { label: "Statut incertain", cls: TONE.warning }
     : op.requestStatus === "PENDING" ? { label: "Création en cours", cls: TONE.neutral }
     : op.requestStatus === "FAILED" ? { label: "Création échouée", cls: TONE.danger }
+    // Colis en échec : l'étape du marchand qui devait suivre n'a plus lieu d'être.
+    : manual && !op.manualConfirmedAt && op.logisticStatus === "FAILED" ? logisticLabel(op.logisticStatus, op.type)
     : manual ? (op.manualConfirmedAt ? { label: MANUAL_DONE[manual], cls: TONE.success } : { label: "À faire par vous", cls: TONE.warning })
-    : LOGISTIC_LABEL[op.logisticStatus ?? "CREATED"];
+    : logisticLabel(op.logisticStatus, op.type);
+  const failed = op.logisticStatus === "FAILED";
   const stepDone = !manual && op.type === "REPAIR_PICKUP" && op.logisticStatus === "COMPLETED";
 
   return (
@@ -287,7 +299,7 @@ function OperationItem({ claimId, op, provider }: { claimId: string; op: Operati
           )}
         </p>
       )}
-      {manual && op.requestStatus === "CREATED" && !op.manualConfirmedAt && (
+      {manual && op.requestStatus === "CREATED" && !op.manualConfirmedAt && !failed && (
         <p className="mt-2 text-[12px] text-body">{manualTodo(manual, op.type)}</p>
       )}
       {manual && op.canConfirm && <ManualConfirm claimId={claimId} op={{ ...op, manualStep: manual }} />}
@@ -460,7 +472,10 @@ function ConfirmDialog({
 
   const amountValue = Number(amount.replace(",", "."));
   const quantityValue = Number(quantity);
-  const productOk = type !== "EXCHANGE" || choice !== null;
+  // Échange, et remboursement / renvoi quand le transporteur le laisse choisir
+  // (`productChoice`) : un produit du colis doit être choisi, jamais tout le colis.
+  const productChoice = type === "EXCHANGE" || !!draft?.productChoice;
+  const productOk = !productChoice || choice !== null;
   const manual = draft?.manualStep ?? null;
   // Étape du marchand APRÈS le colis (ex. Ecotrack : enlèvement, puis remboursement par vous).
   const followUp = draft?.followUpStep ?? null;
@@ -540,6 +555,13 @@ function ConfirmDialog({
             </p>
           )}
 
+          {draft && manual === "PRODUCT_RECEIVED" && draft.customerShips && (
+            <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
+              Le client sera prévenu par e-mail et Telegram : il vous envoie lui-même le produit, avec le
+              transporteur de son choix, et les frais d’envoi sont à sa charge. {provider} n’intervient pas.
+            </p>
+          )}
+
           {draft && followUp === "REFUND_PAID" && (
             <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
               Le livreur {provider} récupère le produit chez le client ; il ne rend aucun argent.
@@ -565,12 +587,17 @@ function ConfirmDialog({
 
           {draft && (
             <>
-              {(type === "EXCHANGE" || type === "REPAIR_RESEND") && (
+              {(type === "EXCHANGE" || type === "REPAIR_RESEND" || (type === "REFUND" && draft.productChoice)) && (
                 <fieldset>
                   <legend className="mb-2 block text-xs font-semibold text-ink">
-                    {type === "EXCHANGE" ? "Produit à envoyer" : "Produit renvoyé"}
+                    {type === "EXCHANGE" ? "Produit à envoyer" : type === "REFUND" ? "Produit récupéré" : "Produit renvoyé"}
                   </legend>
-                  {type === "REPAIR_RESEND" ? (
+                  {type !== "EXCHANGE" && draft.productChoice && !draft.preselectedProductId && (
+                    <p className="mb-2 text-[12px] text-body">
+                      Le produit réclamé n’a pas été retrouvé avec certitude dans le colis : choisissez-le.
+                    </p>
+                  )}
+                  {type !== "EXCHANGE" && !draft.productChoice ? (
                     <p className="text-[13px] text-ink">
                       {draft.products.find((p) => p.productId === draft.preselectedProductId)?.name ?? "Produit réclamé"}
                     </p>
@@ -589,12 +616,12 @@ function ConfirmDialog({
                           {p.productId === draft.preselectedProductId && <span className="text-[11px] text-faint">(réclamé)</span>}
                         </label>
                       ))}
-                      {choice?.kind === "catalog" && (
+                      {type === "EXCHANGE" && choice?.kind === "catalog" && (
                         <p className="text-[13px] font-semibold text-ink">
                           Catalogue : {choice.product.name ?? choice.product.productId}
                         </p>
                       )}
-                      {catalogSearch && (
+                      {type === "EXCHANGE" && catalogSearch && (
                         <>
                           <div className="mt-2 flex gap-2">
                             <input
@@ -635,6 +662,7 @@ function ConfirmDialog({
                           )}
                         </>
                       )}
+                      {type === "EXCHANGE" && (
                       <label className="mt-2 flex items-center gap-2 text-[12px] text-body">
                         Quantité
                         <input
@@ -647,6 +675,7 @@ function ConfirmDialog({
                           className={`${FIELD} w-20`}
                         />
                       </label>
+                      )}
                     </div>
                   )}
                 </fieldset>

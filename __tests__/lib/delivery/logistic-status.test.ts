@@ -95,3 +95,66 @@ describe('statut de la réclamation', () => {
     expect(claimLogistics([{ type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'FAILED' }])?.tone).toBe('danger')
   })
 })
+
+// Remboursement / récupération dont tous les colis retour ont échoué (annulé,
+// perdu) : FAILED, au lieu de rester « en cours » pour toujours. Règle commune,
+// vérifiée sur chaque transporteur concerné.
+describe('remboursement et récupération : colis retour en échec', () => {
+  it('Ecotrack : retour `annule` → FAILED ; un seul colis retour sur deux en échec : en cours', () => {
+    expect(computeLogisticStatus('ECOTRACK', 'REFUND', [RETURN('annule')])).toBe('FAILED')
+    expect(computeLogisticStatus('ECOTRACK', 'REPAIR_PICKUP', [RETURN('annule')])).toBe('FAILED')
+    expect(computeLogisticStatus('ECOTRACK', 'REFUND', [RETURN('annule'), RETURN(null)])).not.toBe('FAILED')
+  })
+
+  it('Zimou : colis annulé → FAILED', () => {
+    expect(computeLogisticStatus('ZIMOU', 'REFUND', [RETURN('WAREHOUSE ANNULÉE')])).toBe('FAILED')
+  })
+
+  it('Yalidine : `Annulé` → FAILED', () => {
+    expect(computeLogisticStatus('YALIDINE', 'REFUND', [RETURN('Annulé')])).toBe('FAILED')
+  })
+
+  it('ZR : aucun état FAILED, rien ne change', () => {
+    expect(status('REFUND', [RETURN('colis_recupere')])).toBe('IN_PROGRESS')
+    expect(status('REFUND', [RETURN('remboursement_reinjecte')])).toBe('COMPLETED')
+    expect(status('REFUND', [])).toBe('CREATED')
+  })
+
+  it('MDM : REF archivé, perdu → FAILED ; refund-collected → en cours ; returned → terminé', () => {
+    expect(computeLogisticStatus('MDM', 'REFUND', [RETURN('archived', false)])).toBe('FAILED')
+    expect(computeLogisticStatus('MDM', 'REFUND', [RETURN('lost', false)])).toBe('FAILED')
+    expect(computeLogisticStatus('MDM', 'REFUND', [RETURN('refund-pending', false)])).toBe('CREATED')
+    expect(computeLogisticStatus('MDM', 'REFUND', [RETURN('refund-collected', false)])).toBe('IN_PROGRESS')
+    expect(computeLogisticStatus('MDM', 'REFUND', [RETURN('returned')])).toBe('COMPLETED')
+  })
+
+  it('MDM échange : `returned` sur NEW = échec ; `exchange-failed` sur RETURN seul : en cours', () => {
+    expect(computeLogisticStatus('MDM', 'EXCHANGE', [NEW('returned', true), RETURN('exchange-pending', false)])).toBe('FAILED')
+    expect(computeLogisticStatus('MDM', 'EXCHANGE', [NEW('delivered', false), RETURN('returned')])).toBe('COMPLETED')
+  })
+
+  it('opération sans colis (étape manuelle) : inchangée', () => {
+    expect(computeLogisticStatus('YALIDINE', 'REPAIR_PICKUP', [])).toBe('CREATED')
+  })
+})
+
+describe('statut de la réclamation : opération en échec avec une étape du marchand', () => {
+  const failedRefund = { type: 'REFUND' as const, requestStatus: 'CREATED' as const, logisticStatus: 'FAILED', manualStep: 'REFUND_PAID' as const }
+
+  it('échec : « Récupération échouée », jamais « remboursement à effectuer »', () => {
+    expect(claimLogistics([failedRefund])).toMatchObject({ key: 'FAILED', label: 'Récupération échouée', tone: 'danger' })
+    expect(claimLogistics([{ type: 'REPAIR_PICKUP', requestStatus: 'CREATED', logisticStatus: 'FAILED' }]))
+      .toMatchObject({ key: 'FAILED', label: 'Récupération échouée' })
+  })
+
+  it('en cours : étape du marchand affichée, comme avant', () => {
+    expect(claimLogistics([{ ...failedRefund, logisticStatus: 'IN_PROGRESS' }])).toMatchObject({ key: 'CREATED', tone: 'warning' })
+  })
+
+  it('échange et renvoi en échec : « Échec de livraison », comme avant', () => {
+    expect(claimLogistics([{ type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'FAILED', manualStep: 'PRODUCT_RECEIVED' }]))
+      .toMatchObject({ key: 'FAILED', label: 'Échec de livraison' })
+    expect(claimLogistics([{ type: 'REPAIR_RESEND', requestStatus: 'CREATED', logisticStatus: 'FAILED' }]))
+      .toMatchObject({ key: 'FAILED', label: 'Échec de livraison' })
+  })
+})
