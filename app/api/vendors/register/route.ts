@@ -15,11 +15,15 @@ import {
   createVendorAccount,
   vendorAccountSchema,
 } from "@/lib/services/vendor-account";
+import { vendorCategoriesSchema } from "@/lib/vendor-categories";
 
 const PUBLIC_REGISTRATION_ENABLED = false;
 
 const registerSchema = vendorAccountSchema.extend({
   password: z.string().min(8),
+  // Sans administrateur ni invitation, l'inscription publique demande les
+  // catégories ici. Inutilisé tant que PUBLIC_REGISTRATION_ENABLED est faux.
+  categories: vendorCategoriesSchema,
 });
 
 export async function POST(req: NextRequest) {

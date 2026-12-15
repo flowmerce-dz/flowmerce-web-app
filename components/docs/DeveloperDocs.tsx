@@ -584,7 +584,7 @@ x-api-key: flk_votre_cle_api`}
                 <CodeBlock
                   lang="JSON"
                   code={`{
-  "version": 2,
+  "version": 3,
   "min_compatible_version": 1,
   "sections":        [ /* à AFFICHER au client */ ],
   "merchant_fields": [ /* à FOURNIR depuis vos données de commande */ ]
@@ -608,7 +608,7 @@ if (MY_ENGINE_VERSION < form.min_compatible_version) {
 }
 
 // ❌ bloque sur un ajout inoffensif
-// (c'est ce contrôle qui casse au passage en v2, pas le formulaire)
+// (c'est ce contrôle qui casse au passage en v2 ou v3, pas le formulaire)
 if (![1].includes(form.version)) {
   throw new Error("version non supportée")
 }`}
@@ -709,7 +709,8 @@ if (![1].includes(form.version)) {
                         <FieldRow name="customer_email"     type="string" required desc="Email du client (format vérifié)" />
                         <FieldRow name="product_name"       type="string" required desc="Nom du produit concerné" />
                         <FieldRow name="reason"             type="enum"   required desc="Motif de retour — une des options du formulaire (ex: Produit défectueux)" />
-                        <FieldRow name="desired_resolution" type="enum"   required desc="EXCHANGE | REFUND | REPAIR (choix du client, filtré par votre policy)" />
+                        <FieldRow name="product_category"   type="enum"   desc="Obligatoire si vous vendez au moins deux catégories : l'une d'elles (section « category » du formulaire, v3). Avec une seule catégorie, elle est prise d'office et la valeur envoyée est ignorée. Compte sans catégorie : facultatif, sans règle par catégorie." />
+                        <FieldRow name="desired_resolution" type="enum"   required desc="EXCHANGE | REFUND | REPAIR (choix du client, filtré par votre policy ; EXCHANGE seul pour une catégorie « Échange uniquement »)" />
                         <FieldRow name="data_consent"       type="boolean" required desc="true — accord explicite du client sur l'usage de ses données (section « consent » du formulaire). Voir ci-dessous." />
                       </tbody>
                     </table>
@@ -792,7 +793,6 @@ if (![1].includes(form.version)) {
                         <FieldRow name="customer_age"     type="number" desc="Âge du client" />
                         <FieldRow name="customer_birth_date" type="string" desc="Date de naissance ISO-8601 — l'âge en est déduit et prime sur customer_age" />
                         <FieldRow name="customer_gender"  type="string" desc="Genre du client" />
-                        <FieldRow name="product_category" type="string" desc="Catégorie produit — requise pour appliquer vos catégories non remboursables" />
                         <FieldRow name="product_price"    type="number" desc="Prix unitaire en DA" />
                         <FieldRow name="order_quantity"   type="number" desc="Quantité commandée" />
                         <FieldRow name="order_total"      type="number" desc="Montant total de la commande en DA" />
@@ -895,7 +895,8 @@ if (![1].includes(form.version)) {
                       <ErrorRow status={403} code="—"            when="Compte vendeur non approuvé" action="Contacter Flowmerce" />
                       <ErrorRow status={409} code="—"            when="Une réclamation existe déjà pour cette commande (order_id)" action='Afficher "un retour existe déjà" au client' />
                       <ErrorRow status={422} code="DELAY_EXCEEDED" when="Délai de retour dépassé (selon la politique du vendeur)" action="Afficher error au client (détail : policy_days, days_actual)" />
-                      <ErrorRow status={422} code="NON_REFUNDABLE_CATEGORY" when="Catégorie produit configurée comme non remboursable" action="Proposer un échange à la place (détail : category)" />
+                      <ErrorRow status={422} code="NON_REFUNDABLE_CATEGORY" when="Catégorie configurée « Aucun retour » : refus quel que soit le type demandé (la réclamation refusée est enregistrée)" action="Afficher error au client (détail : category)" />
+                      <ErrorRow status={422} code="EXCHANGE_ONLY_CATEGORY" when="Catégorie « Échange uniquement » et desired_resolution différent de EXCHANGE. Aucune réclamation n'est créée" action="Proposer l'échange au client et renvoyer avec desired_resolution: EXCHANGE (détail : category, allowed_resolutions)" />
                       <ErrorRow status={422} code="CLAIM_TYPE_NOT_ACCEPTED" when="Type de demande (desired_resolution) non accepté par le vendeur" action="Proposer un autre type de demande" />
                       <ErrorRow status={429} code="—"            when="Trop de tentatives pour la même commande (réessayer dans 1 h), ou plus de 3 demandes pour ce client aujourd'hui" action="Demander au client de réessayer plus tard" />
                       <ErrorRow status={503} code="—"            when="Vérification de la clé momentanément impossible (en-tête Retry-After: 30)" action="Réessayer après le délai indiqué" />

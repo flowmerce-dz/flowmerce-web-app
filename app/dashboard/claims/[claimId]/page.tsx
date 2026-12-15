@@ -24,6 +24,10 @@ import {
   type ClaimStatusValue, type VendorDecision,
 } from '@/lib/constants'
 import { grantableResolutions } from '@/lib/claim-transitions'
+import { categoryRestriction, categoryRuleOf } from '@/lib/category-rules'
+import { vendorCategoryList } from '@/lib/vendor-categories'
+import { claimCategoryCorrection, claimProductCategory } from '@/lib/claim-category'
+import { CategoryCorrection } from '@/components/claims/CategoryCorrection'
 import {
   AlertTriangle, ArrowLeft, Bell, Brain, FileText, History, Package, ShieldAlert, Sparkles, User,
 } from 'lucide-react'
@@ -73,10 +77,12 @@ export default async function ClaimDetailPage({
   const isAdmin = user?.role === 'ADMIN'
 
   let vendorId: string | undefined
+  let vendorCategories: string[] = []
   if (!isAdmin) {
     const vendor = await prisma.vendor.findUnique({ where: { userId: user.id } })
     if (!vendor) redirect('/auth/register')
     vendorId = vendor.id
+    vendorCategories = vendor.vendorCategories ?? []
   }
 
   const claim = await prisma.claim.findUnique({
@@ -144,11 +150,34 @@ export default async function ClaimDetailPage({
 
   const isDecided = claim.status === 'APPROVED' || claim.status === 'REJECTED'
 
-  // Résolutions qu'une correction peut accorder : même règle que le serveur
-  // (lib/claim-transitions.ts), plus le refus, toujours possible.
-  const returnPolicy = isDecided
-    ? await prisma.returnPolicy.findUnique({ where: { vendorId: claim.vendorId }, select: { acceptedTypes: true } })
+  // Catégorie en vigueur : déclarée à la soumission, ou corrigée par le
+  // marchand (absente sur les anciennes réclamations). Quand sa règle
+  // restreint les résolutions, les décisions proposées le sont aussi — même
+  // calcul que le serveur.
+  const productCategory    = claimProductCategory(prediction)
+  const categoryCorrection = claimCategoryCorrection(prediction)
+  const returnPolicy = await prisma.returnPolicy.findUnique({
+    where:  { vendorId: claim.vendorId },
+    select: { acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
+  })
+  const categoryTypes = categoryRestriction(returnPolicy, productCategory)
+  const decidable = categoryTypes ? grantableResolutions(null, null, categoryTypes) : undefined
+
+  // Correction de catégorie : le marchand, sur une réclamation en attente,
+  // parmi ses catégories (au moins deux). Même contrôle côté serveur.
+  const correctableCategories =
+    !isAdmin && claim.status === 'PENDING' && !claim.policyRejected && productCategory
+      ? vendorCategoryList(vendorCategories)
+      : []
+  const categoryRule = isDecided ? 'GENERAL' : categoryRuleOf(returnPolicy, productCategory)
+  const categoryRuleNote =
+    categoryRule === 'NO_RETURN'     ? 'Aucun retour : seul le refus est possible.'
+    : categoryRule === 'EXCHANGE_ONLY' ? 'Échange uniquement : seul l’échange peut être accordé.'
     : null
+
+  // Résolutions qu'une correction peut accorder : même règle que le serveur
+  // (lib/claim-transitions.ts), plus le refus, toujours possible. La
+  // correction ne tient pas compte de la catégorie (circuit inchangé).
   const amendable: VendorDecision[] = [
     ...new Set<VendorDecision>([...grantableResolutions(returnPolicy?.acceptedTypes, claim.type), 'Reject']),
   ]
@@ -206,6 +235,7 @@ export default async function ClaimDetailPage({
               aiDecision={displayDecision}
               aiScore={claim.aiScore}
               claimType={claim.type}
+              allowed={decidable}
             />
           )}
         </div>
@@ -443,6 +473,17 @@ export default async function ClaimDetailPage({
             <CardTitle><TitleIcon icon={Package} />Commande</CardTitle>
             <dl className="m-0 divide-y divide-line">
               <Field label="Produit">{claim.productName ?? 'Non précisé'}</Field>
+              {productCategory && (
+                <Field label="Catégorie">
+                  <CategoryCorrection
+                    claimId={claim.id}
+                    category={productCategory}
+                    correction={categoryCorrection}
+                    options={correctableCategories}
+                    ruleNote={categoryRuleNote}
+                  />
+                </Field>
+              )}
               <Field label="Commande" mono>{claim.orderId}</Field>
               {claim.orderDate && <Field label="Date">{formatDate(claim.orderDate)}</Field>}
               {productPrice != null && (
