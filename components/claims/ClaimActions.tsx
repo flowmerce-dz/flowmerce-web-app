@@ -29,6 +29,12 @@ type Props = {
   currentStatus?: string;
   /** Résolution demandée par le client (enum Prisma ClaimType). */
   claimType?:     "EXCHANGE" | "REFUND" | "REPAIR" | null;
+  /**
+   * Résolutions accordables quand la catégorie du produit les restreint
+   * (« Échange uniquement »). Le refus reste toujours proposé. Absent : les
+   * quatre décisions, comme avant ; le serveur contrôle dans tous les cas.
+   */
+  allowed?:       readonly VendorDecision[];
 };
 
 const RESOLUTION_OPTIONS: {
@@ -47,14 +53,21 @@ const TYPE_TO_DECISION: Record<string, VendorDecision> = {
   REPAIR:   "Repair",
 };
 
-export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, claimType }: Props) {
+export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, claimType, allowed }: Props) {
   const router = useRouter();
 
   const requested = claimType ? TYPE_TO_DECISION[claimType] ?? null : null;
 
-  // Pré-sélection : la reco ML si elle existe, sinon la demande du client.
+  const options = allowed
+    ? RESOLUTION_OPTIONS.filter(o => o.value === "Reject" || allowed.includes(o.value))
+    : RESOLUTION_OPTIONS;
+  const isOffered = (d: string | null | undefined): d is VendorDecision =>
+    !!d && options.some(o => o.value === d);
+
+  // Pré-sélection : la reco ML si elle existe, sinon la demande du client —
+  // pourvu qu'elle soit encore proposée.
   const defaultResolution = (): VendorDecision | "" =>
-    (aiDecision as VendorDecision) || requested || "";
+    isOffered(aiDecision) ? aiDecision : isOffered(requested) ? requested : "";
 
   const [loading,    setLoading]    = useState(false);
   const [open,       setOpen]       = useState(false);
@@ -214,7 +227,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                   Décision à appliquer <span className="text-error font-normal normal-case">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {RESOLUTION_OPTIONS.map(opt => (
+                  {options.map(opt => (
                     <label
                       key={opt.value}
                       className={`flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${

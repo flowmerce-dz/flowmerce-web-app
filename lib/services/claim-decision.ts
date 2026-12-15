@@ -35,6 +35,7 @@ import { Prisma, type ReturnPolicy } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { notifyCustomer } from '@/lib/services/notification'
 import { checkReturnPolicy } from '@/lib/services/return-policy'
+import { categoryRestriction } from '@/lib/category-rules'
 import { log } from '@/lib/logger'
 import { TYPE_TO_RESOLUTION, VENDOR_DECISIONS, type AIDecision } from '@/lib/constants'
 import type { MLPredictionOutput } from '@/lib/services/ml'
@@ -172,18 +173,34 @@ export function selectRecommendation(
   prediction:    MLPredictionOutput,
   acceptedTypes: readonly string[] | null | undefined,
 ): ResolutionRecommendation {
-  const probabilities = prediction.resolution?.probabilities ?? {}
-  const mlTop         = prediction.resolution.prediction
-  const mlTopScore    = score(probabilities, mlTop)
-
   // Résolutions offertes par le vendeur, exprimées dans le vocabulaire du
   // modèle. `TYPE_TO_RESOLUTION` est la table déjà utilisée par l'export dataset.
   const configured = acceptedTypes ?? []
   const allowed: string[] = configured.length
-    ? configured
-        .map((t) => TYPE_TO_RESOLUTION[t as keyof typeof TYPE_TO_RESOLUTION] as string | undefined)
-        .filter((r): r is string => typeof r === 'string')
+    ? toResolutions(configured)
     : [...VENDOR_DECISIONS]
+
+  return selectRecommendationAmong(prediction, allowed)
+}
+
+function toResolutions(types: readonly string[]): string[] {
+  return types
+    .map((t) => TYPE_TO_RESOLUTION[t as keyof typeof TYPE_TO_RESOLUTION] as string | undefined)
+    .filter((r): r is string => typeof r === 'string')
+}
+
+/**
+ * Même arbitrage, sur une liste explicite de résolutions autorisées : vide
+ * veut dire qu'aucune ne l'est (seul un `Reject` dominant peut être retenu).
+ * Sert aux catégories restreintes, où la liste vient de `effectiveAcceptedTypes`.
+ */
+export function selectRecommendationAmong(
+  prediction: MLPredictionOutput,
+  allowed:    string[],
+): ResolutionRecommendation {
+  const probabilities = prediction.resolution?.probabilities ?? {}
+  const mlTop         = prediction.resolution.prediction
+  const mlTopScore    = score(probabilities, mlTop)
 
   // Un refus l'emporte s'il est la classe dominante du modèle — règle inchangée.
   if (mlTop === 'Reject') {
@@ -235,9 +252,19 @@ export async function applyMLDecision(
       ? opts.returnPolicy
       : await prisma.returnPolicy.findUnique({ where: { vendorId: claim.vendorId } })
 
-  // Recommandation = meilleure résolution parmi celles que le vendeur offre,
-  // et non classe de score maximal du modèle.
-  const recommendation = selectRecommendation(prediction, returnPolicy?.acceptedTypes)
+  const existingPrediction = (claim.prediction as Prisma.JsonObject | null) ?? {}
+  const productCategory =
+    typeof existingPrediction.productCategory === 'string'
+      ? existingPrediction.productCategory
+      : undefined
+
+  // Recommandation = meilleure résolution parmi celles que le vendeur offre
+  // pour la catégorie du produit, et non classe de score maximal du modèle.
+  // Sans catégorie, ou en règle générale : `acceptedTypes`, comme avant.
+  const restricted = categoryRestriction(returnPolicy, productCategory)
+  const recommendation = restricted
+    ? selectRecommendationAmong(prediction, toResolutions(restricted))
+    : selectRecommendation(prediction, returnPolicy?.acceptedTypes)
   const decision: AIDecision | null = recommendation.ok ? recommendation.resolution : null
   const aiScore = recommendation.ok ? recommendation.score : null
 
@@ -253,25 +280,19 @@ export async function applyMLDecision(
     })
   }
 
-  const existingPrediction = (claim.prediction as Prisma.JsonObject | null) ?? {}
-
   // Drapeau « remboursement éligible » — informatif pour le vendeur. Il ne
   // modifie ni le statut, ni aiDecision, ni claim.type.
   const daysToReturn = claim.orderDate
     ? Math.max(0, Math.floor((Date.now() - claim.orderDate.getTime()) / 86_400_000))
     : 0
-  const productCategory =
-    typeof existingPrediction.productCategory === 'string'
-      ? existingPrediction.productCategory
-      : undefined
   const refundEligible =
     claim.type === 'REFUND' &&
     decision !== 'Reject' &&
-    checkReturnPolicy(returnPolicy, {
-      daysToReturn,
-      productCategory,
-      claimType: claim.type ?? undefined,
-    }).ok
+    checkReturnPolicy(
+      returnPolicy,
+      { daysToReturn, productCategory, claimType: claim.type ?? undefined },
+      { categoryRules: true },
+    ).ok
 
   // 1. Résultat de la prédiction — toujours écrit, quel que soit le statut.
   //    `resolutionSource: MODEL` : cette décision vient du modèle, elle n'est

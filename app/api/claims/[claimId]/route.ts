@@ -20,6 +20,7 @@ import { notifyCustomer }            from '@/lib/services/notification'
 import { log }                       from '@/lib/logger'
 import { VENDOR_DECISIONS, isVendorDecision, type VendorDecision } from '@/lib/constants'
 import { checkVendorDecision }       from '@/lib/claim-transitions'
+import { categoryRestriction }       from '@/lib/category-rules'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
 
 const ALLOWED_STATUSES = ['APPROVED', 'REJECTED', 'IN_PROGRESS'] as const
@@ -99,8 +100,14 @@ export async function PATCH(
 
   const returnPolicy = await prisma.returnPolicy.findUnique({
     where:  { vendorId: claim.vendorId },
-    select: { acceptedTypes: true },
+    select: { acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
   })
+
+  // Catégorie enregistrée à la soumission. Absente (ancienne réclamation) ou
+  // en règle générale : `categoryTypes` est nul et rien ne change.
+  const storedPrediction = claim.prediction as Prisma.JsonObject | null
+  const productCategory  =
+    typeof storedPrediction?.productCategory === 'string' ? storedPrediction.productCategory : null
 
   const rejection = checkVendorDecision({
     from:            claim.status,
@@ -109,6 +116,7 @@ export async function PATCH(
     currentDecision: claim.aiDecision,
     requestedType:   claim.type,
     acceptedTypes:   returnPolicy?.acceptedTypes,
+    categoryTypes:   categoryRestriction(returnPolicy, productCategory),
   })
   if (rejection) {
     log.warn('claims.decision_refused', {

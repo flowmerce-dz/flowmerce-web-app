@@ -268,16 +268,18 @@ Le champ `type` (EXCHANGE / REFUND / REPAIR) représente le **souhait du client*
 
 ### Politique de retour (`lib/services/return-policy.ts`)
 
-Chaque vendeur configure sa politique de retour. Lors de la soumission d'une réclamation, quatre règles sont évaluées dans l'ordre (les trois premières peuvent refuser, la quatrième requalifie) :
+Chaque vendeur configure sa politique de retour. Lors de la soumission d'une réclamation, les règles sont évaluées dans l'ordre :
 
 1. **Fenêtre de rétractation** — Si la réclamation arrive après `maxClaimDays` jours depuis la commande, elle est refusée avec le code `DELAY_EXCEEDED`.
-2. **Catégorie non remboursable** — Si la catégorie produit figure dans `nonRefundableCategories`, la réclamation est refusée avec `NON_REFUNDABLE_CATEGORY`.
-3. **Type de réclamation non accepté** — Si le type demandé (ex. REFUND) ne fait pas partie des `acceptedTypes` du vendeur, refus avec `CLAIM_TYPE_NOT_ACCEPTED`.
-4. **Échange uniquement** — Si la catégorie est dans `exchangeOnlyCategories`, le type est forcé en EXCHANGE même si le client a demandé un remboursement (`forceExchange: true`).
+2. **Catégorie « Aucun retour »** — Si la catégorie produit figure dans `nonRefundableCategories`, la réclamation est refusée avec `NON_REFUNDABLE_CATEGORY`, quel que soit le type demandé (nom de colonne et code inchangés : ils font partie de l'API publique).
+3. **Catégorie « Échange uniquement »** — Si la catégorie est dans `exchangeOnlyCategories` et que le type demandé n'est pas `EXCHANGE`, refus avec `EXCHANGE_ONLY_CATEGORY`. La demande n'est jamais convertie en échange : **aucune réclamation n'est créée**, et le client (ou la boutique) renvoie la demande avec `EXCHANGE`.
+4. **Type de réclamation non accepté** — Si le type demandé (ex. REFUND) ne fait pas partie des `acceptedTypes` du vendeur, refus avec `CLAIM_TYPE_NOT_ACCEPTED`.
 
-Si aucune règle ne s'applique, la réclamation est acceptée et passe à l'étape suivante. En l'absence de politique configurée, tout est accepté (`forceExchange: false`).
+Les types autorisés pour une catégorie viennent d'un seul calcul, `effectiveAcceptedTypes(policy, category)`, partagé par la soumission et la décision (recommandation du modèle et résolutions proposées au vendeur) : règle générale → `acceptedTypes` (vide = aucune restriction), échange uniquement → `EXCHANGE`, aucun retour → rien. Les règles par catégorie se règlent dans « Politique de retour » (`POST /api/return-policy`, champs `exchangeOnlyCategories` et `nonRefundableCategories`, facultatifs : absents, ils ne sont pas modifiés), dès que le marchand vend au moins deux catégories.
 
-Les autres champs de `ReturnPolicy` — `processingDays`, `fraudScoreThreshold`, `fraudReturnThreshold`, `allowRefusalOnDelivery`, `partialRefundEnabled` / `partialRefundRules` — n'entrent pas dans `checkReturnPolicy` : ils alimentent l'affichage vendeur, le seuil `Is_Suspicious` envoyé au ML, et la politique avancée.
+`/api/predict` applique la règle 2 et la règle 4 avec un type déduit du motif ; la règle 3 ne le concerne pas. En l'absence de politique configurée, tout est accepté.
+
+Les autres champs de `ReturnPolicy` — `processingDays`, `fraudScoreThreshold`, `fraudReturnThreshold`, `allowRefusalOnDelivery`, `partialRefundEnabled` / `partialRefundRules` — n'entrent pas dans `checkReturnPolicy` : ils alimentent l'affichage vendeur, le seuil `Is_Suspicious` envoyé au ML et le résumé `meta.policy` du formulaire.
 
 ---
 
@@ -434,8 +436,9 @@ Flowmerce est la **source de vérité unique** pour les retours : le formulaire 
                                      → Flowmerce valide et répond claim_id + statut
 ```
 
-- **`GET /api/v1/return-form`** — identifie le vendeur par sa clé API (Bearer **ou** `x-api-key`), construit le formulaire via `buildReturnForm(vendor, returnPolicy)` (`lib/services/return-form-builder.ts`) : sections `order` / `reason` / `resolution` / `description` / `consent`, options de motifs et de résolutions **filtrées** par la politique (`acceptedReturnReasons`, `acceptedTypes`), règles de validation pilotées par le JSON, et `meta.policy` résumé (délai, catégories non remboursables, échange seul…). Le JSON n'expose **jamais** les données sensibles de la politique.
+- **`GET /api/v1/return-form`** — identifie le vendeur par sa clé API (Bearer **ou** `x-api-key`), construit le formulaire via `buildReturnForm(vendor, returnPolicy)` (`lib/services/return-form-builder.ts`) : sections `order` / `reason` / `category` (si le marchand vend au moins deux catégories) / `resolution` / `description` / `consent`, options de motifs et de résolutions **filtrées** par la politique (`acceptedReturnReasons`, `acceptedTypes`), règles de validation pilotées par le JSON, et `meta.policy` résumé (délai, catégories non remboursables, échange seul…). Le JSON n'expose **jamais** les données sensibles de la politique.
 - **`POST /api/v1/returns`** — reçoit un body générique `{ orderId, productId, answers: { fieldId: valeur } }`. Chaque réponse est **revalidée côté serveur contre la définition du formulaire** (champs requis, types, longueurs, HTML, options valides), puis mappée vers `checkReturnPolicy` → `ingestClaim` (score de fraude, déduplication sur `vendorId + orderId`, appel ML, auto-approve `AI_AUTO`). Aucune règle de politique n'est dupliquée dans la route.
+- **Catégorie du produit (`product_category`, formulaire v3)** — le marchand qui vend **au moins deux catégories** voit apparaître le champ `product_category` (select obligatoire, options = ses catégories, libellés en français), avant la résolution souhaitée. Avec **une seule** catégorie, le champ est absent et la catégorie est prise d'office (une valeur envoyée est ignorée). **Sans** catégorie (ancien compte), pas de champ ni de règle par catégorie. Une valeur manquante ou étrangère au marchand vaut `400`.
 - **Consentement** — les deux canaux exigent l'accord explicite du client final sur l'usage de ses données (décision, entraînement du modèle, rapprochement inter-boutiques). Il est accepté depuis `answers.data_consent` (formulaire embarqué, champ de la section `consent`) **ou** depuis `data_consent` à la racine du body (portail hébergé, qui affiche son propre bloc explicatif). Son absence vaut `400 CONSENT_REQUIRED` ; la validation du formulaire ne suffit pas à l'exiger, `isPresent(false)` étant vrai, d'où le contrôle strict dans `submitReturn`. L'instant de l'acceptation est persisté dans `Claim.dataConsentAt`.
 
 ### Versionnage et compatibilité
@@ -443,7 +446,7 @@ Flowmerce est la **source de vérité unique** pour les retours : le formulaire 
 Le JSON du formulaire porte deux entiers au premier niveau :
 
 ```json
-{ "version": 2, "min_compatible_version": 1, "sections": [...], "merchant_fields": [...] }
+{ "version": 3, "min_compatible_version": 1, "sections": [...], "merchant_fields": [...] }
 ```
 
 | Champ | Sens |
@@ -468,6 +471,8 @@ Les évolutions **additives** ne changent pas `version` : nouvelle propriété s
 > **Historique.** Le contrat est resté en `v1` de l'origine jusqu'à l'ajout de la section `consent`. L'ajout de `field.source` et le passage de `shipping_method` en optionnel avaient brièvement fait passer `version` à `2` ; ces deux évolutions étant additives, l'incrément n'était pas justifié et a été annulé.
 >
 > **`v2` — section `consent`.** Le formulaire porte désormais une case à cocher obligatoire `data_consent`, par laquelle le client final accepte l'usage de ses données. L'ajout est additif au **rendu** (un moteur `v1` sait afficher une case à cocher, d'où un `min_compatible_version` inchangé) mais pas à la **soumission** : `POST /api/v1/returns` refuse un envoi sans `data_consent: true` avec un `400 CONSENT_REQUIRED`. Une intégration qui boucle sur `sections` n'a rien à faire ; une intégration qui code ses champs en dur doit transmettre le champ.
+>
+> **`v3` — champ `product_category`.** Pour un marchand qui vend au moins deux catégories, la section `category` porte un select obligatoire `product_category`, placé avant la résolution. Même raisonnement que `v2` : additif au rendu (`min_compatible_version` reste à `1`), exigé à la soumission pour ces marchands (`400` s'il manque ou n'est pas l'une de ses catégories).
 
 #### Champs boutique — `merchant_fields`
 
@@ -531,7 +536,7 @@ Réponse `201` : `{ success, claim_id, status, message }` — `status` ∈ `PEND
 | `401` | Clé API manquante, invalide ou révoquée |
 | `403` | Compte vendeur non approuvé |
 | `409` | Une demande de retour existe déjà pour cette commande |
-| `422` | Refus par la politique du vendeur (`DELAY_EXCEEDED`, `CLAIM_TYPE_NOT_ACCEPTED`…) |
+| `422` | Refus par la politique du vendeur (`DELAY_EXCEEDED`, `NON_REFUNDABLE_CATEGORY`, `EXCHANGE_ONLY_CATEGORY`, `CLAIM_TYPE_NOT_ACCEPTED`…). `EXCHANGE_ONLY_CATEGORY` ne crée aucune réclamation, sur l'API comme sur la page hébergée : renvoyez la demande avec `desired_resolution: "EXCHANGE"`. |
 | `429` | Rate limit dépassé (voir ci-dessous) |
 
 **Rate limiting** — compteurs persistés en base (`ReturnRateLimit`) sur `POST /api/v1/returns` :

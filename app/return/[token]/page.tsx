@@ -91,7 +91,12 @@ interface ReturnForm {
   merchant_fields?: FormField[]
   meta: {
     shop:   { name: string; slug: string; website?: string | null }
-    policy: { max_claim_days: number; processing_days: number }
+    policy: {
+      max_claim_days:  number
+      processing_days: number
+      /** Catégories « Échange uniquement » : seul l'échange y est proposé. */
+      exchange_only_categories?: string[]
+    }
   }
 }
 
@@ -114,6 +119,12 @@ type FieldValue = string | boolean
 // une section, et le bloc explicatif ci-dessous. On retire la première et on
 // envoie l'accord à la racine du body.
 const CONSENT_FIELD_ID = 'data_consent'
+
+// Catégorie du produit (marchand à plusieurs catégories) et résolution
+// demandée : la première peut restreindre la seconde.
+const CATEGORY_FIELD_ID   = 'product_category'
+const RESOLUTION_FIELD_ID = 'desired_resolution'
+const EXCHANGE            = 'EXCHANGE'
 
 // ── Icônes du récapitulatif, par id de champ ────────────────────────────────
 const FIELD_ICONS: Record<string, LucideIcon> = {
@@ -374,8 +385,35 @@ export default function ReturnPage() {
 
   const blocked = missingRequired || !consent
 
+  // Catégorie « Échange uniquement » : seul l'échange est proposé. Le serveur
+  // refait ce contrôle à la soumission ; ici, on évite au client un refus.
+  const exchangeOnly = useMemo(
+    () => new Set(form?.meta.policy.exchange_only_categories ?? []),
+    [form],
+  )
+  const isExchangeOnly = (category: FieldValue | undefined) =>
+    typeof category === 'string' && exchangeOnly.has(category)
+  const restrictToExchange = isExchangeOnly(answers[CATEGORY_FIELD_ID])
+
   const setAnswer = (id: string, value: FieldValue) =>
-    setAnswers(a => ({ ...a, [id]: value }))
+    setAnswers(a => {
+      const next = { ...a, [id]: value }
+      // Changer de catégorie désélectionne une résolution devenue interdite.
+      if (id === CATEGORY_FIELD_ID && isExchangeOnly(value)) {
+        const resolution = next[RESOLUTION_FIELD_ID]
+        if (typeof resolution === 'string' && resolution !== '' && resolution !== EXCHANGE) {
+          next[RESOLUTION_FIELD_ID] = ''
+        }
+      }
+      return next
+    })
+
+  // Le champ tel qu'il est proposé : options de résolution réduites à
+  // l'échange quand la catégorie choisie l'impose.
+  const shownField = (field: FormField): FormField =>
+    field.id === RESOLUTION_FIELD_ID && restrictToExchange
+      ? { ...field, options: field.options.filter(o => o.value === EXCHANGE) }
+      : field
 
   const handleSubmit = async () => {
     if (blocked) return
@@ -600,10 +638,15 @@ export default function ReturnPage() {
                     </label>
                   )}
                   <Field
-                    field={field}
+                    field={shownField(field)}
                     value={answers[field.id] ?? ''}
                     onChange={v => setAnswer(field.id, v)}
                   />
+                  {field.id === RESOLUTION_FIELD_ID && restrictToExchange && (
+                    <p className="mt-2 text-[12px] text-body">
+                      Pour cette catégorie, la boutique propose uniquement l’échange.
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

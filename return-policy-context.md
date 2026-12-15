@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
 }
 ```
 
-> Il existe aussi `app/api/return-policy/advanced/route.ts` (route complémentaire, non détaillée ici).
+> L'ancienne route `app/api/return-policy/advanced` a été supprimée (aucun appelant) : les règles par catégorie passent par `POST /api/return-policy`.
 
 ## 3. Composant React : `app/dashboard/return-policy/page.tsx`
 
@@ -839,5 +839,5 @@ export async function validateApiKey(rawKey: string | null): Promise<ApiKeyResul
 ## Notes
 
 - **Validation des clés** : les clés sont stockées hachées (`hashApiKey` dans `lib/utils.ts`) et vérifiées avec `validateApiKey()`. Utilisée par : `/api/checkout-session`, `/api/return-sessions`, `/api/predict`, `/api/claims/create`, `/api/fraud/report-refusal`.
-- **Route advanced** : `app/api/return-policy/advanced/route.ts` existe en complément de la route principale.
+- **Route advanced** : supprimée (aucun appelant) ; `exchangeOnlyCategories` et `nonRefundableCategories` passent par `POST /api/return-policy`.
 - **Champs non couverts par le formulaire actuel** : `acceptedReturnReasons`, `exchangeOnlyCategories`, `nonRefundableCategories`, `partialRefundEnabled`, `partialRefundRules`, `processingDays`, `allowRefusalOnDelivery` — présents dans le schéma Prisma mais pas dans le formulaire ni le schéma Zod de la route principale.

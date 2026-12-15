@@ -1,4 +1,7 @@
 import type { ReturnPolicy } from '@prisma/client';
+import type { ClaimTypeValue } from '@/lib/constants';
+import { categoryLabel } from '@/lib/vendor-categories';
+import { categoryRestriction, categoryRuleOf } from '@/lib/category-rules';
 
 type PolicyData = Pick<ReturnPolicy,
   | 'maxClaimDays'
@@ -17,9 +20,10 @@ export type PolicyCheckResult =
 // ne changeront pas). Elles peuvent donc être enregistrées en base sans
 // risque.
 //
-// CLAIM_TYPE_NOT_ACCEPTED en est volontairement absent : il se corrige en
-// changeant `desired_resolution`. Créer une réclamation dessus ferait butter
-// le réessai légitime sur la contrainte unique (vendorId, orderId).
+// CLAIM_TYPE_NOT_ACCEPTED et EXCHANGE_ONLY_CATEGORY en sont volontairement
+// absents : ils se corrigent en changeant `desired_resolution`. Créer une
+// réclamation dessus ferait butter le réessai légitime sur la contrainte
+// unique (vendorId, orderId).
 // ─────────────────────────────────────────────────────────────
 export const PERMANENT_POLICY_CODES = [
   'DELAY_EXCEEDED',
@@ -30,8 +34,14 @@ export function isPermanentPolicyViolation(code: string): boolean {
   return (PERMANENT_POLICY_CODES as readonly string[]).includes(code);
 }
 
-const norm = (s?: string | null) => (s ?? '').toLowerCase().trim();
-
+/**
+ * Contrôle d'une demande contre la politique du vendeur.
+ *
+ * `opts.categoryRules` active la règle « Échange uniquement » (code
+ * `EXCHANGE_ONLY_CATEGORY`) et le calcul des types par catégorie. La soumission
+ * et la décision l'activent ; `/api/predict` non, parce qu'il passe un type
+ * déduit du motif et non choisi par le client : son comportement est inchangé.
+ */
 export function checkReturnPolicy(
   policy: PolicyData | null,
   input: {
@@ -39,6 +49,7 @@ export function checkReturnPolicy(
     productCategory?: string;
     claimType?:       string;
   },
+  opts: { categoryRules?: boolean } = {},
 ): PolicyCheckResult {
   if (!policy) return { ok: true, forceExchange: false };
 
@@ -54,30 +65,44 @@ export function checkReturnPolicy(
     };
   }
 
-  // 2. Catégorie non remboursable
-  const normCat       = norm(productCategory);
-  const nonRefundable = policy.nonRefundableCategories.map(norm);
-  if (normCat && nonRefundable.includes(normCat)) {
+  const rule = categoryRuleOf(policy, productCategory);
+
+  // 2. Catégorie « Aucun retour »
+  if (rule === 'NO_RETURN') {
     return {
       ok:      false,
       code:    'NON_REFUNDABLE_CATEGORY',
-      message: `La catégorie "${productCategory}" est non remboursable selon la politique du vendeur.`,
+      message: `La catégorie « ${categoryLabel(productCategory!)} » n'accepte aucun retour selon la politique du vendeur.`,
       extra:   { category: productCategory },
     };
   }
 
-  // 3. Type de réclamation non accepté
-  if (claimType && policy.acceptedTypes.length > 0 && !policy.acceptedTypes.includes(claimType as ReturnPolicy['acceptedTypes'][number])) {
-    return {
-      ok:      false,
-      code:    'CLAIM_TYPE_NOT_ACCEPTED',
-      message: `Ce type de réclamation (${claimType}) n'est pas accepté par ce vendeur.`,
-    };
+  // 3. Type de réclamation : par catégorie si demandé, sinon règle générale.
+  if (claimType) {
+    // Règle générale : condition historique, à l'identique (liste vide = tout
+    // passe). Seule une catégorie restreinte passe par le calcul par catégorie.
+    const restricted = opts.categoryRules ? categoryRestriction(policy, productCategory) : null;
+    const refused = restricted
+      ? !restricted.includes(claimType as ClaimTypeValue)
+      : policy.acceptedTypes.length > 0 &&
+        !policy.acceptedTypes.includes(claimType as ReturnPolicy['acceptedTypes'][number]);
+    if (refused) {
+      if (opts.categoryRules && rule === 'EXCHANGE_ONLY' && claimType !== 'EXCHANGE') {
+        return {
+          ok:      false,
+          code:    'EXCHANGE_ONLY_CATEGORY',
+          message: `Pour la catégorie « ${categoryLabel(productCategory!)} », la boutique propose uniquement l'échange. Choisissez « Échange » comme résolution.`,
+          extra:   { category: productCategory, allowed_resolutions: ['EXCHANGE'] },
+        };
+      }
+      return {
+        ok:      false,
+        code:    'CLAIM_TYPE_NOT_ACCEPTED',
+        message: `Ce type de réclamation (${claimType}) n'est pas accepté par ce vendeur.`,
+      };
+    }
   }
 
-  // 4. Catégorie échange uniquement
-  const exchangeOnly = policy.exchangeOnlyCategories.map(norm);
-  const forceExchange = !!(normCat && exchangeOnly.includes(normCat));
-
-  return { ok: true, forceExchange };
+  // 4. Information : la catégorie n'admet que l'échange.
+  return { ok: true, forceExchange: rule === 'EXCHANGE_ONLY' };
 }

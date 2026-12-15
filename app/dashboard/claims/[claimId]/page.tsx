@@ -24,6 +24,8 @@ import {
   type ClaimStatusValue, type VendorDecision,
 } from '@/lib/constants'
 import { grantableResolutions } from '@/lib/claim-transitions'
+import { categoryRestriction } from '@/lib/category-rules'
+import { categoryLabel } from '@/lib/vendor-categories'
 import {
   AlertTriangle, ArrowLeft, Bell, Brain, FileText, History, Package, ShieldAlert, Sparkles, User,
 } from 'lucide-react'
@@ -144,11 +146,22 @@ export default async function ClaimDetailPage({
 
   const isDecided = claim.status === 'APPROVED' || claim.status === 'REJECTED'
 
-  // Résolutions qu'une correction peut accorder : même règle que le serveur
-  // (lib/claim-transitions.ts), plus le refus, toujours possible.
-  const returnPolicy = isDecided
-    ? await prisma.returnPolicy.findUnique({ where: { vendorId: claim.vendorId }, select: { acceptedTypes: true } })
+  // Catégorie enregistrée à la soumission (absente sur les anciennes
+  // réclamations). Quand sa règle restreint les résolutions, les décisions
+  // proposées le sont aussi — même calcul que le serveur.
+  const productCategory = typeof prediction?.productCategory === 'string' && prediction.productCategory.trim()
+    ? prediction.productCategory
     : null
+  const returnPolicy = await prisma.returnPolicy.findUnique({
+    where:  { vendorId: claim.vendorId },
+    select: { acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
+  })
+  const categoryTypes = categoryRestriction(returnPolicy, productCategory)
+  const decidable = categoryTypes ? grantableResolutions(null, null, categoryTypes) : undefined
+
+  // Résolutions qu'une correction peut accorder : même règle que le serveur
+  // (lib/claim-transitions.ts), plus le refus, toujours possible. La
+  // correction ne tient pas compte de la catégorie (circuit inchangé).
   const amendable: VendorDecision[] = [
     ...new Set<VendorDecision>([...grantableResolutions(returnPolicy?.acceptedTypes, claim.type), 'Reject']),
   ]
@@ -206,6 +219,7 @@ export default async function ClaimDetailPage({
               aiDecision={displayDecision}
               aiScore={claim.aiScore}
               claimType={claim.type}
+              allowed={decidable}
             />
           )}
         </div>
@@ -443,6 +457,7 @@ export default async function ClaimDetailPage({
             <CardTitle><TitleIcon icon={Package} />Commande</CardTitle>
             <dl className="m-0 divide-y divide-line">
               <Field label="Produit">{claim.productName ?? 'Non précisé'}</Field>
+              {productCategory && <Field label="Catégorie">{categoryLabel(productCategory)}</Field>}
               <Field label="Commande" mono>{claim.orderId}</Field>
               {claim.orderDate && <Field label="Date">{formatDate(claim.orderDate)}</Field>}
               {productPrice != null && (

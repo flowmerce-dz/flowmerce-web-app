@@ -40,3 +40,26 @@ export const vendorCategoriesSchema = z
   )
   .min(1, CATEGORIES_REQUIRED_MESSAGE)
   .transform((list) => [...new Set(list)]);
+
+const LABEL_BY_FOLDED_VALUE = new Map<string, string>(
+  SUGGESTED_CATEGORIES.map((c) => [c.value.toLowerCase(), c.label]),
+);
+
+/**
+ * Libellé français d'une catégorie (« Vêtements » pour `Clothing`), sans tenir
+ * compte de la casse. Une valeur hors liste (ancien compte, saisie libre d'une
+ * intégration) est restituée telle quelle.
+ */
+export function categoryLabel(value: string): string {
+  return LABEL_BY_FOLDED_VALUE.get(value.trim().toLowerCase()) ?? value;
+}
+
+/**
+ * Catégories reconnues d'un marchand, sans doublon, dans l'ordre d'affichage.
+ * Les valeurs hors `VENDOR_CATEGORIES` (anciens comptes) sont écartées : elles
+ * ne peuvent porter ni règle ni option de formulaire.
+ */
+export function vendorCategoryList(categories: readonly string[] | null | undefined): VendorCategory[] {
+  const owned = new Set(categories ?? []);
+  return SUGGESTED_CATEGORIES.map((c) => c.value).filter((v) => owned.has(v));
+}

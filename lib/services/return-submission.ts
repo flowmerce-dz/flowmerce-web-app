@@ -28,7 +28,13 @@
 
 import { NextResponse, type NextRequest } from 'next/server'
 import { checkRateLimit }            from '@/lib/rate-limit'
-import { buildReturnForm, merchantFieldIds, CONSENT_FIELD_ID } from '@/lib/services/return-form-builder'
+import {
+  buildReturnForm,
+  merchantFieldIds,
+  CONSENT_FIELD_ID,
+  PRODUCT_CATEGORY_FIELD_ID,
+}                                    from '@/lib/services/return-form-builder'
+import { vendorCategoryList }        from '@/lib/vendor-categories'
 import {
   isPresent,
   validateReturnFormAnswers,
@@ -261,9 +267,15 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   const productName   = str('product_name')
   const reason        = str('reason')
   const description   = str('description')
-  const productCategory = str('product_category') || null
   const orderAddress    = str('order_address')    || null
   const shopName        = ctx.prefill.shopName || str('shop_name') || ctx.vendor.companyName
+
+  // Catégorie du produit réclamé, déterminée une fois pour toutes : la même
+  // valeur sert à la politique, à l'enregistrement et au ML.
+  const { productCategory, categoryRules } = resolveProductCategory(
+    ctx.vendor.vendorCategories,
+    str(PRODUCT_CATEGORY_FIELD_ID) || null,
+  )
 
   // Données de commande : le prefill prime, sinon les réponses.
   const productPrice    = ctx.prefill.productPrice    ?? numOrNull('product_price')
@@ -352,11 +364,16 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   }
 
   // ── 8. Politique de retour ───────────────────────────────────────────────
-  const policyCheck = checkReturnPolicy(ctx.returnPolicy, {
-    daysToReturn,
-    productCategory: productCategory ?? undefined,
-    claimType:       desiredResolution,
-  })
+  const policyCheck = checkReturnPolicy(
+    ctx.returnPolicy,
+    {
+      daysToReturn,
+      // Ancien compte sans catégorie : pas de règle par catégorie.
+      productCategory: categoryRules ? productCategory ?? undefined : undefined,
+      claimType:       desiredResolution,
+    },
+    { categoryRules },
+  )
 
   const policyFailure: PolicyFailure | null = policyCheck.ok
     ? null
@@ -372,6 +389,13 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     return policy422(policyFailure)
   }
 
+  // « Échange uniquement » avec une autre résolution : refusé sans rien créer,
+  // y compris face au client final. Sa demande n'est jamais convertie en
+  // échange à son insu ; il la corrige et renvoie, le jeton reste valable.
+  if (policyFailure?.code === 'EXCHANGE_ONLY_CATEGORY') {
+    return policy422(policyFailure)
+  }
+
   const policyViolation = policyFailure
     ? { code: policyFailure.code, message: policyFailure.message, notify: !isMerchant }
     : null
@@ -380,7 +404,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   const mlPayload = buildMLPayload({
     customerId,
     shopName,
-    productCategory:  productCategory ?? ctx.vendor.vendorCategories?.[0] ?? null,
+    productCategory,
     productPrice,
     productQuantity,
     orderTotal,
@@ -538,6 +562,30 @@ function policy422(failure: PolicyFailure): NextResponse {
     { error: failure.message, code: failure.code, ...failure.extra },
     { status: 422 },
   )
+}
+
+/**
+ * Catégorie du produit réclamé, selon les catégories du marchand :
+ *   · une seule   → elle, d'office ; une autre valeur transmise est ignorée ;
+ *   · plusieurs   → celle choisie dans le formulaire (champ obligatoire, dont
+ *                   les options sont les catégories du marchand : la
+ *                   validation du formulaire l'a déjà garanti) ;
+ *   · aucune      → ancien compte : la valeur transmise, comme avant, mais
+ *                   sans règle par catégorie.
+ */
+export function resolveProductCategory(
+  vendorCategories: readonly string[] | null | undefined,
+  submitted: string | null,
+): { productCategory: string | null; categoryRules: boolean } {
+  const owned = vendorCategoryList(vendorCategories)
+  if (owned.length === 1) return { productCategory: owned[0], categoryRules: true }
+  if (owned.length >= 2) {
+    // Redondant avec la validation du formulaire, gardé par prudence : une
+    // valeur étrangère au marchand ne porte jamais de règle.
+    const chosen = owned.find((c) => c === submitted) ?? null
+    return { productCategory: chosen, categoryRules: true }
+  }
+  return { productCategory: submitted, categoryRules: false }
 }
 
 function resultMessage(claim: { autoApproved: boolean; autoRejected: boolean }): string {
