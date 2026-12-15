@@ -22,6 +22,7 @@ import {
   ChevronDown, ShieldCheck, Cpu, Network, Send,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { readRefusal, RefusedResult, type Refusal } from './submit-result'
 
 // ── Vocabulaire visuel partagé ──────────────────────────────────────────────
 const FOCUS =
@@ -316,6 +317,7 @@ export default function ReturnPage() {
   const [consent, setConsent]             = useState(false)
   const [submitting, setSubmitting]       = useState(false)
   const [result, setResult]               = useState<{ success: boolean; claimId?: string; message: string; telegramUrl?: string } | null>(null)
+  const [refusal, setRefusal]             = useState<Refusal | null>(null)
 
   useEffect(() => {
     fetch(`/api/return/${token}/vendor-info`)
@@ -457,7 +459,12 @@ export default function ReturnPage() {
         body:    JSON.stringify({ answers: payload, data_consent: true }),
       })
       const data = await res.json()
-      if (res.ok && data.success) {
+      // Refus d'office (201, `rejected: true`) : enregistré mais refusé, à
+      // distinguer du succès comme de l'erreur.
+      const refused = readRefusal(res.ok, data)
+      if (refused) {
+        setRefusal(refused)
+      } else if (res.ok && data.success) {
         // Lien Telegram accepté uniquement vers t.me (fourni par notre API).
         const telegramUrl =
           typeof data.telegramUrl === 'string' && data.telegramUrl.startsWith('https://t.me/')
@@ -499,6 +506,13 @@ export default function ReturnPage() {
       <p className="mt-1.5 text-[14px] text-body">
         {vendor?.error ?? "Ce lien de retour n'est pas valide ou a expiré."}
       </p>
+    </Standalone>
+  )
+
+  // ── Refus d'office par la politique de retour ────────────────
+  if (refusal) return (
+    <Standalone>
+      <RefusedResult refusal={refusal} customerEmail={vendor.customerEmail} />
     </Standalone>
   )
 
