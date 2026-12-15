@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Bell, FileText, Inbox, Key, LayoutDashboard, ShieldCheck, Users } from "lucide-react";
+import { BarChart3, Bell, FileText, Inbox, Key, LayoutDashboard, ShieldCheck, Store, Users } from "lucide-react";
 import { SITE_LINKS } from "@/components/layout/siteLinks";
 
 const FOCUS =
@@ -56,6 +56,13 @@ const NAV_LINKS = [
     label: "Notifications",
     sublabel: "Telegram et autres canaux",
     Icon: Bell,
+    exact: false,
+  },
+  {
+    href: "/dashboard/profile",
+    label: "Profil",
+    sublabel: "Boutique et catégories",
+    Icon: Store,
     exact: false,
   },
 ];
