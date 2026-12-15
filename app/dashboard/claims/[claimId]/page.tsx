@@ -18,6 +18,7 @@ import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
 import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
+import { PhoneVerificationBadge } from '@/components/claims/PhoneVerificationBadge'
 import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
 import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
 import { carrierLabel }          from '@/lib/delivery/carrier-label'
@@ -496,7 +497,14 @@ export default async function ClaimDetailPage({
             <dl className="m-0 divide-y divide-line">
               <Field label="Nom">{claim.customerName}</Field>
               <Field label="E-mail"><span className="break-all">{claim.customerEmail}</span></Field>
-              {claim.customerPhone && <Field label="Téléphone">{claim.customerPhone}</Field>}
+              {(claim.customerPhone || claim.customerPhoneVerified === false) && (
+                <Field label="Téléphone">
+                  <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2 gap-y-1">
+                    {claim.customerPhone}
+                    <PhoneVerificationBadge verified={claim.customerPhoneVerified} />
+                  </span>
+                </Field>
+              )}
               {customerWilaya && <Field label="Wilaya">{customerWilaya}</Field>}
               {customerAge !== null && <Field label="Âge">{customerAge} ans</Field>}
               {customerGender && <Field label="Genre">{customerGender}</Field>}

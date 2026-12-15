@@ -100,7 +100,10 @@ export async function POST(req: NextRequest) {
     prisma.returnSession.findFirst({
       where: {
         orderId,
-        vendor: { vendorId },  // ReturnSession.vendor → ApiKey → vendorId
+        OR: [
+          { vendor: { vendorId } },  // ReturnSession.vendor → ApiKey → vendorId
+          { merchantId: vendorId },  // session du portail public, sans clé API
+        ],
       },
       select:  { id: true, customerEmail: true, customerPhone: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

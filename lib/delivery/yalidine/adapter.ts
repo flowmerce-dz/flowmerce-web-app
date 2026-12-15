@@ -36,7 +36,12 @@ import {
   previewYalidineOperation,
   yalidineErrorMessage,
 } from './operations'
-import { fetchYalidineParcelHistory, fetchYalidineParcelStatus, findYalidineOriginalShipment } from './shipments'
+import {
+  fetchYalidineParcelHistory,
+  fetchYalidineParcelStatus,
+  findYalidineOriginalShipment,
+  findYalidineShipmentByTracking,
+} from './shipments'
 import { yalidineStatusPhase } from './states'
 
 export const YalidineCredentialsSchema = z.object({
@@ -118,6 +123,8 @@ export function createYalidineFamilyAdapter<P extends DeliveryProvider>(
     errorMessage: (err, phase) => yalidineErrorMessage(err, phase, displayName),
 
     findOriginalShipment: (credentials, orderId, options) => findYalidineOriginalShipment(auth(credentials), orderId, options),
+    // Portail de retour sans compte : GET /parcels/:tracking.
+    findShipmentByTracking: (credentials, tracking, options) => findYalidineShipmentByTracking(auth(credentials), tracking, options),
 
     previewOperation: (credentials, type, target) => previewYalidineOperation(auth(credentials), type, target),
     buildOperation:   (credentials, type, input) => buildYalidineOperation(auth(credentials), type, input),

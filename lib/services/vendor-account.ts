@@ -13,6 +13,7 @@ import { z } from 'zod'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorCategory } from '@/lib/constants'
+import { nextFreePublicSlug } from '@/lib/services/public-slug'
 
 export const BCRYPT_ROUNDS = 12
 
@@ -71,6 +72,9 @@ export async function createVendorAccount(
   const existing = await db.user.findUnique({ where: { email: data.email } })
   if (existing) throw new EmailAlreadyUsedError()
 
+  // Lien public du portail de retour (`/r/<slug>`), attribué une fois pour toutes.
+  const publicSlug = await nextFreePublicSlug(db, data.companyName)
+
   return db.user.create({
     data: {
       name:     data.name,
@@ -84,6 +88,7 @@ export async function createVendorAccount(
           address:     data.address,
           website:     data.website || null,
           status:      'PENDING',
+          publicSlug,
           // Vide pour un compte créé par l'admin : le marchand les choisit à
           // l'activation. Fournies seulement par l'inscription publique (fermée).
           vendorCategories: data.categories ?? [],
