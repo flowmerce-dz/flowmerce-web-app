@@ -577,7 +577,7 @@ describe('ingestClaim', () => {
 
       expect(result.ok).toBe(true)
       expect(created.fraudScore).toBe(15)
-      expect(mockLog.error).toHaveBeenCalledWith('claim_ingestion.product_issue_explain_error', expect.anything())
+      expect(mockLog.error).toHaveBeenCalledWith('fraud_score.product_issue_explain_error', expect.objectContaining({ origin: 'ingestion', vendorId: 'vendor-1' }))
     })
   })
 

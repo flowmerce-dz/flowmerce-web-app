@@ -252,12 +252,16 @@ export interface ExplainableClaim {
   customerPhone: string | null
 }
 
-// Seules les réclamations ACCEPTÉES par le marchand prouvent un problème
-// produit : une réclamation en attente n'a été examinée par personne, et une
-// réclamation refusée a été jugée injustifiée. Sans ce filtre, des demandes
-// fabriquées — jamais acceptées — suffiraient à faire baisser un score de
-// fraude partagé entre toutes les boutiques.
-export const EVIDENCE_STATUSES = ['APPROVED', 'IN_PROGRESS'] as const
+// Seules les réclamations ACCEPTÉES par le marchand (APPROVED) prouvent un
+// problème produit. Les autres statuts n'ont reçu aucune acceptation :
+//   • PENDING     : la demande n'a été examinée par personne ;
+//   • IN_PROGRESS : le marchand l'examine, il ne l'a pas encore acceptée
+//                   (lib/claim-transitions.ts : IN_PROGRESS précède
+//                   APPROVED ou REJECTED) ;
+//   • REJECTED    : la demande a été jugée injustifiée.
+// Sans ce filtre, des demandes fabriquées — jamais acceptées — suffiraient à
+// faire baisser un score de fraude partagé entre toutes les boutiques.
+export const EVIDENCE_STATUSES = ['APPROVED'] as const
 
 const keyOf    = (c: ExplainableClaim) => productKey(c.productName)
 const reasonOf = (c: ExplainableClaim) => extractReturnReason(c.mlInput, c.description)
@@ -269,7 +273,8 @@ const reasonOf = (c: ExplainableClaim) => extractReturnReason(c.mlInput, c.descr
  * boutique par boutique.
  *
  * Garde-fous contre l'auto-disculpation :
- *   • la preuve ne retient que des réclamations acceptées (EVIDENCE_STATUSES) ;
+ *   • la preuve ne retient que des réclamations acceptées par le marchand
+ *     (EVIDENCE_STATUSES : APPROVED seulement, ni en attente ni en examen) ;
  *   • le client évalué en est retiré, avec toute identité qui lui est liée par
  *     e-mail ou téléphone : il ne peut pas fabriquer le problème qui l'excuse ;
  *   • un retour du client que le marchand a refusé n'est jamais excusé.

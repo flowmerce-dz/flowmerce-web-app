@@ -7,6 +7,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { claim: { findMany: mockFindMany } } }
 import {
   customerIdentities,
   detectProductIssues,
+  EVIDENCE_STATUSES,
   explainCustomerPastReturns,
   explainReturns,
   PRODUCT_RELATED_REASONS,
@@ -272,8 +273,29 @@ describe("anti-manipulation : un client ne peut pas s'excuser lui-même", () => 
     const refused = claims(4, 'Mauvaise taille', { status: 'REJECTED' })
     expect(explainReturns(own, [...own, ...pending, ...refused]).explained).toEqual([])
 
-    const accepted = claims(3, 'Mauvaise taille', { status: 'IN_PROGRESS' })
+    const accepted = claims(3, 'Mauvaise taille', { status: 'APPROVED' })
     expect(explainReturns(own, [...own, ...pending, ...accepted]).explained).toHaveLength(1)
+  })
+
+  it('seul APPROVED compte comme preuve', () => {
+    expect(EVIDENCE_STATUSES).toEqual(['APPROVED'])
+  })
+
+  // IN_PROGRESS = « en cours d'examen » par le marchand, AVANT toute
+  // acceptation (lib/claim-transitions.ts) : ce n'est pas une preuve.
+  it('des réclamations IN_PROGRESS ne créent jamais un problème produit', () => {
+    const inReview = claims(8, 'Mauvaise taille', { status: 'IN_PROGRESS' })
+
+    // Volume et part qui suffiraient en confiance haute si elles étaient acceptées.
+    expect(detectProductIssues(inReview.map(asReturn))).toHaveLength(1)
+    expect(detectProductIssues(inReview.map(asReturn), { evidenceStatuses: EVIDENCE_STATUSES })).toEqual([])
+
+    const own = claims(1, 'Mauvaise taille')
+    expect(explainReturns(own, [...own, ...inReview])).toEqual({ discount: 0, explained: [] })
+
+    // Ni seules, ni en complément de réclamations acceptées trop peu nombreuses.
+    const approved = claims(2, 'Mauvaise taille')
+    expect(explainReturns(own, [...own, ...approved, ...inReview]).explained).toEqual([])
   })
 
   it("n'excuse jamais un retour du client que le marchand a refusé", () => {

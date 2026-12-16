@@ -14,12 +14,8 @@ import { after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { env } from '@/lib/env'
-import {
-  findOrCreateFraudRecord,
-  computeAdjustedFraudScore,
-  recomputeNetworkSignals,
-} from '@/lib/fraud-score'
-import { explainCustomerPastReturns, NO_EXPLANATION } from '@/lib/services/product-issues'
+import { findOrCreateFraudRecord, recomputeNetworkSignals } from '@/lib/fraud-score'
+import { computeCustomerFraudScore } from '@/lib/services/customer-fraud-score'
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
 import { notifyCustomer, notifyVendorNewClaim, type NotificationPayload } from '@/lib/services/notification'
@@ -183,14 +179,14 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   )
 
   // 1 bis. Retours précédents expliqués par un problème collectif sur un
-  // produit : ils ne doivent pas pénaliser le client. Best-effort — un échec
-  // de lecture retombe sur le score brut, exactement le comportement antérieur.
-  const explanation = await explainCustomerPastReturns(customerEmailNorm, customerPhoneNorm)
-    .catch((e) => {
-      log.error('claim_ingestion.product_issue_explain_error', { err: String(e) })
-      return NO_EXPLANATION
-    })
-  const adjusted = computeAdjustedFraudScore(fraudRecord, explanation.discount)
+  // produit : ils ne doivent pas pénaliser le client. Même calcul que
+  // /api/predict (computeCustomerFraudScore). Best-effort — un échec de
+  // lecture retombe sur le score brut, exactement le comportement antérieur.
+  const { adjusted, explanation } = await computeCustomerFraudScore(
+    fraudRecord,
+    { email: customerEmailNorm, phone: customerPhoneNorm },
+    { origin: 'ingestion', vendorId: input.vendor.id },
+  )
 
   const fraudScore  = adjusted.adjustedScore
   // Nombre RÉEL de retours (Customer_Past_Returns) : c'est un fait, il n'est

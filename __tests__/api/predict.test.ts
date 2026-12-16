@@ -22,9 +22,23 @@ const mockFraud = {
   findFraudRecord:         vi.fn(),
   findOrCreateFraudRecord: vi.fn(),
   computeFraudScore:       vi.fn(),
+  // Sans retour expliqué, score ajusté = score brut simulé. Avec remise : −5
+  // par retour expliqué, comme la composante « nombre de retours ».
+  computeAdjustedFraudScore: vi.fn((record: { totalClaims?: number }, discount: number) => {
+    const raw = mockFraud.computeFraudScore(record) as number
+    return {
+      rawScore:            raw,
+      adjustedScore:       discount > 0 ? Math.max(raw - discount * 5, 0) : raw,
+      pastReturns:         record.totalClaims ?? 0,
+      adjustedPastReturns: Math.max((record.totalClaims ?? 0) - discount, 0),
+    }
+  }),
 }
 
+const mockExplain = vi.fn()
+
 const mockML = { callMLPredict: vi.fn() }
+const mockLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 
 const keyRecord = {
   id:       'key-1',
@@ -40,11 +54,15 @@ const keyRecord = {
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/fraud-score', () => mockFraud)
+vi.mock('@/lib/services/product-issues', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/product-issues')>()),
+  explainCustomerPastReturns: (...args: unknown[]) => mockExplain(...args),
+}))
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/api-key-auth', () => ({
   validateApiKey: vi.fn().mockResolvedValue({ ok: true, keyRecord }),
 }))
-vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/logger', () => ({ log: mockLog }))
 
 const corpsValide = {
   Customer_Gender:       'Female',
@@ -75,6 +93,7 @@ function requete(body: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockExplain.mockResolvedValue({ discount: 0, explained: [] })
   mockML.callMLPredict.mockResolvedValue({
     ok: true,
     prediction: {
@@ -137,6 +156,61 @@ describe('POST /api/predict', () => {
       expect.objectContaining({ Fraud_Score: 42 }),
       expect.anything(),
     )
+  })
+
+  // ── Ajustement par problème produit ─────────────────────────────────────
+  it('applique le score ajusté par les retours expliqués, sans rien révéler de ces retours', async () => {
+    mockFraud.findFraudRecord.mockResolvedValue({ id: 'fraud-1', totalClaims: 4 })
+    mockFraud.computeFraudScore.mockReturnValue(45)
+    mockExplain.mockResolvedValue({
+      discount: 2,
+      explained: [
+        { claimId: 'c-autre-boutique', vendorId: 'vendor-2', productKey: 'nike air', reason: 'Mauvaise taille', confidence: 'high', discount: 1 },
+        { claimId: 'c-meme-boutique',  vendorId: 'vendor-1', productKey: 'nike air', reason: 'Mauvaise taille', confidence: 'high', discount: 1 },
+      ],
+    })
+
+    const { POST } = await import('@/app/api/predict/route')
+    const res  = await POST(requete({ ...corpsValide, customer_email: ' Client@Example.com ' }))
+    const body = await res.json()
+
+    // Identité normalisée comme dans les réclamations stockées.
+    expect(mockExplain).toHaveBeenCalledWith('client@example.com', null)
+    expect(mockML.callMLPredict).toHaveBeenCalledWith(
+      expect.objectContaining({ Fraud_Score: 35 }),
+      expect.anything(),
+    )
+    expect(body.fraud_score_applied).toEqual({ value: 35, source: 'flowmerce_network' })
+
+    // Rien d'une autre boutique — ni de celle-ci — dans la réponse.
+    const raw = JSON.stringify(body)
+    for (const secret of ['c-autre-boutique', 'vendor-2', 'c-meme-boutique', 'nike air', 'explained', 'discount']) {
+      expect(raw).not.toContain(secret)
+    }
+  })
+
+  it("retombe sur le score brut si la lecture des retours expliqués échoue", async () => {
+    mockFraud.findFraudRecord.mockResolvedValue({ id: 'fraud-1', totalClaims: 4 })
+    mockFraud.computeFraudScore.mockReturnValue(45)
+    mockExplain.mockRejectedValue(new Error('db down'))
+
+    const { POST } = await import('@/app/api/predict/route')
+    const res  = await POST(requete({ ...corpsValide, customer_email: 'client@example.com' }))
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(mockML.callMLPredict).toHaveBeenCalledWith(
+      expect.objectContaining({ Fraud_Score: 45 }),
+      expect.anything(),
+    )
+    expect(body.fraud_score_applied).toEqual({ value: 45, source: 'flowmerce_network' })
+    expect(mockLog.error).toHaveBeenCalledWith(
+      'fraud_score.product_issue_explain_error',
+      expect.objectContaining({ origin: 'api_predict', vendorId: 'vendor-1' }),
+    )
+    // Toujours en lecture seule.
+    expect(mockFraud.findOrCreateFraudRecord).not.toHaveBeenCalled()
+    expect(mockPrisma.customerFraudRecord.create).not.toHaveBeenCalled()
   })
 
   it('propage le score au seuil vendeur : Is_Suspicious devient 1', async () => {
