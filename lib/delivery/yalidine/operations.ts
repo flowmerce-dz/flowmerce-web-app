@@ -173,6 +173,12 @@ async function centerAddress(auth: YalidineAuth, centerId: number): Promise<stri
   return address.slice(0, 255)
 }
 
+/** Construit la référence déterministe propre à la réclamation (ex. FLW-CLM123-ECH). */
+function claimReference(claimId: string, type: DeliveryOperationType): string {
+  const suffix = type === 'EXCHANGE' ? 'ECH' : 'REN'
+  return `FLW-${claimId.toUpperCase()}-${suffix}`
+}
+
 /** Relit le colis d'origine et construit le colis à créer, sans rien créer. */
 export async function buildYalidineOperation(
   auth:  YalidineAuth,
@@ -191,10 +197,10 @@ export async function buildYalidineOperation(
 
   const parcel     = await getParcel(auth, input.externalParcelId)
   const stopdeskId = stopdeskOf(parcel, carrier)
-  if (!parcel.product_list) throw new OperationInputError(`Produit du colis d’origine inconnu chez ${carrier}.`)
+  if (!parcel.product_list) throw new OperationInputError(`Produit du colis d'origine inconnu chez ${carrier}.`)
   const [length, width, height, weight] = [parcel.length, parcel.width, parcel.height, parcel.weight].map(toUint)
   if (length === null || width === null || height === null || weight === null) {
-    throw new OperationInputError(`Dimensions ou poids du colis d’origine inconnus chez ${carrier}.`)
+    throw new OperationInputError(`Dimensions ou poids du colis d'origine inconnus chez ${carrier}.`)
   }
   const declared = toUint(input.flowmercePrice ?? parcel.declared_value)
   if (declared === null) throw new OperationInputError('Valeur déclarée du produit inconnue.')
@@ -209,9 +215,11 @@ export async function buildYalidineOperation(
   const places  = await placeNames(auth, parcel)
   const address = await centerAddress(auth, stopdeskId)
 
-  const baseOrderId = parcel.order_id ?? `FLW-${input.claimId.slice(-10).toUpperCase()}`
+  // Référence déterministe par réclamation (pas par commande d'origine) pour éviter
+  // qu'une deuxième réclamation sur la même commande ne récupère le colis de la première.
+  const orderId = claimReference(input.claimId, type)
   return {
-    order_id:         `${baseOrderId}-${type === 'EXCHANGE' ? 'ECH' : 'REN'}`,
+    order_id:         orderId,
     from_wilaya_name: places.from,
     firstname:        r.firstName,
     familyname:       r.lastName,
@@ -280,16 +288,25 @@ export async function findYalidineExchangeReturnParcel(
  * plusieurs colis sous un même order_id : sans ce contrôle, une nouvelle
  * tentative créerait un doublon. Plusieurs colis : refus, le marchand
  * vérifie. Lève un `YalidineError` si la recherche échoue (rien n'est créé).
+ *
+ * Pour la compatibilité ascendante, on recherche aussi l'ancien format
+ * basé sur le n° de commande d'origine (<order_id>-ECH/REN).
  */
-async function existingParcel(auth: YalidineAuth, orderId: string): Promise<string | null> {
-  const page = await findParcelsByOrderId(auth, orderId)
-  const own  = page.items.filter((p) =>
-    p.order_id === orderId && p.is_exchange !== true && p.parcel_sub_type?.toLowerCase() !== 'exchange')
-  if (own.length > 1 || page.hasMore) {
-    const carrier = apiOf(auth).name
-    throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${orderId} chez ${carrier}. Vérifiez dans votre espace ${carrier}.`)
+async function existingParcel(auth: YalidineAuth, orderId: string, legacyOrderId?: string): Promise<string | null> {
+  const searchIds = [orderId]
+  if (legacyOrderId && legacyOrderId !== orderId) searchIds.push(legacyOrderId)
+
+  for (const id of searchIds) {
+    const page = await findParcelsByOrderId(auth, id)
+    const own  = page.items.filter((p) =>
+      p.order_id === id && p.is_exchange !== true && p.parcel_sub_type?.toLowerCase() !== 'exchange')
+    if (own.length > 1 || page.hasMore) {
+      const carrier = apiOf(auth).name
+      throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${id} chez ${carrier}. Vérifiez dans votre espace ${carrier}.`)
+    }
+    if (own.length === 1) return own[0].tracking
   }
-  return own[0]?.tracking ?? null
+  return null
 }
 
 /**
@@ -299,6 +316,9 @@ async function existingParcel(auth: YalidineAuth, orderId: string): Promise<stri
  * `YalidineError` si la création elle-même échoue.
  */
 export async function createYalidineOperation(auth: YalidineAuth, request: YalidineParcelInput): Promise<CreatedOperation> {
+  // Pour la compatibilité, on extrait l'ancien format potentiel depuis le colis d'origine
+  // Mais ici on n'a pas accès au colis d'origine. La recherche legacy se fait
+  // dans findExistingYalidineOperation qui a le contexte complet.
   const tracking = (await existingParcel(auth, request.order_id)) ?? (await createParcel(auth, request)).tracking
   return withReturnParcel(auth, tracking, request.order_id, request.has_exchange)
 }
@@ -316,6 +336,11 @@ async function withReturnParcel(auth: YalidineAuth, tracking: string, orderId: s
  * Opération déjà créée sous cet order_id (`…-ECH` / `…-REN`) : son colis
  * principal, et pour un échange son colis annexe s'il est retrouvé. `null` :
  * aucun. Plusieurs colis : `OperationInputError`. Lève un `YalidineError`.
+*
+ * Pour les opérations créées AVANT ce correctif, la référence stockée est
+ * l'ancien format (<order_id_original>-ECH/REN). Pour les nouvelles, c'est
+ * le format par réclamation (FLW-<claimId>-ECH/REN). On recherche exactement
+ * la référence fournie (qui vient de `externalReference` stocké en base).
  */
 export async function findExistingYalidineOperation(
   auth:    YalidineAuth,

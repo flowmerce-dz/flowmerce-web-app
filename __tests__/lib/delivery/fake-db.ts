@@ -19,6 +19,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
     if (v instanceof Date) return row[k] instanceof Date && (row[k] as Date).getTime() === v.getTime()
     if (v && typeof v === 'object' && 'not' in (v as object)) return row[k] !== (v as { not: unknown }).not
     if (v && typeof v === 'object' && 'in' in (v as object)) return (v as { in: unknown[] }).in.includes(row[k])
+    if (v && typeof v === 'object' && 'notIn' in (v as object)) return !(v as { notIn: unknown[] }).notIn.includes(row[k])
     return row[k] === v
   })
 }

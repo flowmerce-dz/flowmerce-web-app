@@ -180,7 +180,8 @@ describe('opérations (adaptateur)', () => {
 
   it('échange : lecture du colis, du centre, puis POST https://api.guepex.app/v1/parcels', async () => {
     const body = await guepexAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())
-    expect(body).toMatchObject({ order_id: 'CMD-1-ECH', is_stopdesk: true, stopdesk_id: 31001, has_exchange: true })
+    const ref = 'FLW-CLM_000000000000000000GPX-ECH'
+    expect(body).toMatchObject({ order_id: ref, is_stopdesk: true, stopdesk_id: 31001, has_exchange: true })
     // Champ propre à Guepex, facultatif : jamais envoyé.
     expect(body).not.toHaveProperty('economic')
 
@@ -247,7 +248,8 @@ describe('de bout en bout', () => {
 
   it('refus du transporteur : motif enregistré au nom de Guepex', async () => {
     seed()
-    fake.state.createResult['CMD-1-ECH'] = { success: false, message: 'Centre fermé' }
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { success: false, message: 'Centre fermé' }
     expect(await create()).toMatchObject({ ok: false, error: 'Guepex a refusé la demande : Centre fermé' })
     expect(h.db.t.operations).toMatchObject([{ requestStatus: 'FAILED', errorMessage: 'Guepex a refusé la demande : Centre fermé' }])
   })

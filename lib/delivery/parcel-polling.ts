@@ -169,6 +169,9 @@ interface Targets {
   returnSearches: ReturnSearchTarget[]
 }
 
+/** Statuts logistiques terminaux : ces opérations ne sont plus interrogées. */
+const TERMINAL_LOGISTIC_STATUSES: ReadonlySet<string> = new Set(['COMPLETED', 'FAILED'])
+
 /**
  * Colis non terminés d'opérations créées chez un transporteur suivi par
  * interrogation (opérations avec au moins un colis : les étapes manuelles
@@ -181,9 +184,10 @@ async function pollTargets(claimId?: string): Promise<Targets> {
   const ops = await prisma.deliveryOperation.findMany({
     where: {
       ...(claimId ? { claimId } : {}),
-      provider:      { in: providers },
-      requestStatus: 'CREATED',
-      parcels:       { some: {} },
+      provider:         { in: providers },
+      requestStatus:    'CREATED',
+      logisticStatus:   { notIn: ['COMPLETED', 'FAILED'] },
+      parcels:          { some: {} },
     },
     select: {
       id: true, provider: true, type: true, logisticStatus: true,
@@ -196,7 +200,6 @@ async function pollTargets(claimId?: string): Promise<Targets> {
 
   const targets: Targets = { parcels: [], returnSearches: [] }
   for (const op of ops) {
-    if (op.logisticStatus === 'COMPLETED') continue
     const adapter = DELIVERY_ADAPTERS[op.provider]
     for (const p of op.parcels) {
       if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName, p.role))) continue

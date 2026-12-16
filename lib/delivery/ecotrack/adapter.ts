@@ -28,6 +28,7 @@
 import { z } from 'zod'
 import type { DeliveryProviderAdapter } from '@/lib/delivery/types'
 import { maskSecret } from '@/lib/delivery/types'
+import { DeliveryProviderError, OperationInputError, type DeliveryErrorCode } from '@/lib/delivery/errors'
 import { verifyEcotrackToken, ECOTRACK_TRACKINGS_BATCH, EcotrackError, type EcotrackAuth } from './client'
 import {
   ecotrackCompany,
@@ -180,8 +181,31 @@ export function createEcotrackAdapter(
     buildOperation:   (credentials, type, input) => buildEcotrackOperation(auth(credentials), type, input, credentials.selfValidate),
     createOperation:  (credentials, _type, request) => createEcotrackOperation(auth(credentials), request),
     operationReference: (request) => request.order.reference,
-    findExistingOperation: (credentials, type, { reference, since, signal }) =>
-      findExistingEcotrackOperation(auth(credentials), type, reference, { since, signal }),
+    findExistingOperation: async (credentials, type, { reference, since, signal }) => {
+      const result = await findExistingEcotrackOperation(auth(credentials), type, reference, { since, signal })
+      switch (result.status) {
+        case 'found':
+          return result.operation
+        case 'notFound':
+          return null
+        case 'incomplete':
+          // Recherche tronquée : on ne peut pas affirmer l'absence.
+          // On lève une erreur 'search_incomplete' pour que le code métier
+          // marque l'opération UNKNOWN au lieu de créer un doublon.
+          throw new DeliveryProviderError(
+            'search_incomplete' as const,
+            'Recherche Ecotrack incomplète : impossible de confirmer l\'absence de l\'opération.',
+            undefined,
+            'search_truncated'
+          )
+        case 'multiple':
+          throw new OperationInputError(
+            `Plusieurs commandes portent déjà la référence ${reference} chez ${nameOf(credentials)}. Vérifiez dans votre espace ${nameOf(credentials)}.`
+          )
+        case 'error':
+          throw new EcotrackError(result.code as DeliveryErrorCode, nameOf(credentials))
+      }
+    },
 
     parcelPhase: ecotrackStatusPhase,
     parcelStateLabel: (raw) =>

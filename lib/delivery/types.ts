@@ -171,6 +171,15 @@ export type OriginalShipmentLookup =
       code:   DeliveryErrorCode | 'internal'
       parcel: { externalParcelId: string; trackingNumber: string | null } | null
     }
+  /**
+   * Recherche incomplète (pagination tronquée) : on ne peut pas affirmer
+   * l'absence ni la présence du colis.
+   */
+  | {
+      status: 'incomplete'
+      code:   'search_truncated'
+      parcel: null
+    }
 
 // ── Colis retrouvé par son seul n° de suivi (portail sans compte) ────────────
 

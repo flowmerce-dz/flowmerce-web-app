@@ -15,6 +15,9 @@ export type DeliveryErrorCode =
   | 'timeout'
   /** Autre statut, ou réponse qui n'a pas la forme attendue. */
   | 'unexpected'
+  /** Recherche anti-doublon incomplète (pagination tronquée) : l'absence
+   *  de résultat ne prouve pas que l'opération n'existe pas. */
+  | 'search_incomplete'
 
 /**
  * Éléments de réponse d'un code `unexpected`, pour le journal seulement :
@@ -180,6 +183,7 @@ export function createOutcome(err: unknown): 'failed' | 'unknown' {
       return err.status !== undefined && err.status >= 400 && err.status < 500 ? 'failed' : 'unknown'
     case 'timeout':
     case 'unreachable':
+    case 'search_incomplete':
       return 'unknown'
   }
 }

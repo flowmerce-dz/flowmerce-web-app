@@ -82,6 +82,8 @@ export function ecotrackErrorMessage(err: unknown, phase: 'read' | 'create', fal
       return phase === 'create'
         ? `${carrier} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${carrier} n’a pas répondu à temps. Réessayez.`
+    case 'search_incomplete':
+      return `${carrier} n'a pas pu terminer la recherche anti-doublon. Statut incertain, vérification en cours.`
     case 'unexpected':
       if (err.detail) return `${carrier} a refusé la demande : ${err.detail}`
       if (err.status && err.status >= 400 && err.status < 500) return `${carrier} a refusé la demande (HTTP ${err.status}).`
@@ -193,6 +195,18 @@ export async function previewEcotrackOperation(
   }
 }
 
+/** Construit la référence déterministe propre à la réclamation (ex. FLW-CLM123-ECH). */
+function claimReference(claimId: string, type: DeliveryOperationType): string {
+  // Suffixes distincts par type d'opération pour éviter les collisions chez le transporteur
+  // (notamment REFUND vs REPAIR_PICKUP qui utilisaient tous deux -PCK).
+  const suffix = type === 'EXCHANGE' ? 'ECH'
+    : type === 'REFUND' ? 'RMB'
+    : type === 'REPAIR_PICKUP' ? 'PCK'
+    : type === 'REPAIR_RESEND' ? 'REN'
+    : 'PCK'
+  return `FLW-${claimId.toUpperCase()}-${suffix}`
+}
+
 /** Relit le colis d'origine et construit la commande à créer, sans rien créer. */
 export async function buildEcotrackOperation(
   auth:         EcotrackAuth,
@@ -221,13 +235,18 @@ export async function buildEcotrackOperation(
     : (await detectOriginalStopDesk(auth, order.tracking)) ?? 0
   const product = clip(input.catalogProduct?.name ?? productLabel(order))
   const ref = input.claimId.slice(-10).toUpperCase()
-  const suffix = type === 'EXCHANGE' ? 'ECH' : type === 'REPAIR_RESEND' ? 'REN' : 'PCK'
+
+  // Référence déterministe par réclamation (pas par commande d'origine) pour éviter
+  // qu'une deuxième réclamation sur la même commande ne récupère le colis de la première.
+  // Aussi, différencie remboursement (REF) et récupération (PCK) qui partageaient
+  // le suffixe -PCK.
+  const reference = claimReference(input.claimId, type)
 
   return {
     role:     plan.role,
     validate: !selfValidate,
     order: {
-      reference: clip(`${order.reference ?? `FLW-${ref}`}-${suffix}`),
+      reference: clip(reference),
       ...fields,
       stop_desk: stopDesk,
       montant,
@@ -272,40 +291,70 @@ export async function createEcotrackOperation(auth: EcotrackAuth, request: Ecotr
 }
 
 /**
- * Commande déjà créée sous cette `reference` (`…-ECH`, `-REN`, `-PCK`) :
+ * Résultat de la recherche d'une opération existante chez Ecotrack.
+ * - `found` : l'opération a été trouvée
+ * - `notFound` : recherche complète, aucune commande trouvée
+ * - `incomplete` : recherche tronquée (limite de pages atteinte), on ne sait pas
+ * - `multiple` : plusieurs commandes trouvées (erreur)
+ * - `error` : erreur lors de la recherche
+ */
+export type FindExistingResult =
+  | { status: 'found'; operation: CreatedOperation }
+  | { status: 'notFound' }
+  | { status: 'incomplete'; code: 'search_truncated' }
+  | { status: 'multiple'; count: number }
+  | { status: 'error'; code: string }
+
+/**
+ * Commande déjà créée sous cette `reference` (`FLW-<claimId>-ECH/REN/PCK`) :
  * parcours de get/orders (`findOrdersByReference`) autour de la première
  * demande (`since`), ou sur les 90 derniers jours si elle est plus ancienne
- * que la fenêtre. `null` : aucune. Plusieurs : `OperationInputError`. L'état
- * lu (`status`) est repris comme état courant du colis. Lève.
+ * que la fenêtre.
+ *
+ * Renvoie un résultat discriminant entre :
+ * - correspondance trouvée (`found`)
+ * - absence confirmée après recherche complète (`notFound`)
+ * - recherche incomplète (`incomplete`) : ne doit JAMAIS être interprété comme une absence
+ * - plusieurs correspondances (`multiple`) : erreur explicite
+ * - erreur de recherche (`error`)
  */
 export async function findExistingEcotrackOperation(
   auth:      EcotrackAuth,
   type:      DeliveryOperationType,
   reference: string,
   options:   { since: Date; signal?: AbortSignal; now?: Date },
-): Promise<CreatedOperation | null> {
+): Promise<FindExistingResult> {
   const now = options.now ?? new Date()
   const recent = now.getTime() - options.since.getTime() < ECOTRACK_ORDER_WINDOW.after * 86_400_000
-  const orders = await findOrdersByReference(auth, reference, {
+  const result = await findOrdersByReference(auth, reference, {
     signal:    options.signal,
     now,
     orderDate: recent ? options.since : null,
   })
-  if (orders.length === 0) return null
-  if (orders.length > 1) {
-    throw new OperationInputError(
-      `Plusieurs commandes portent déjà la référence ${reference} chez ${auth.company.name}. Vérifiez dans votre espace ${auth.company.name}.`,
-    )
+
+  if (result.orders.length > 1) {
+    return { status: 'multiple', count: result.orders.length }
   }
-  const order = orders[0]
+  if (result.orders.length === 0) {
+    if (result.complete) {
+      return { status: 'notFound' }
+    }
+    // Recherche incomplète : on ne peut pas affirmer l'absence
+    return { status: 'incomplete', code: 'search_truncated' }
+  }
+
+  const order = result.orders[0]
   return {
-    parcels: [{
-      role:             PLAN[type].role,
-      externalParcelId: order.tracking,
-      trackingNumber:   order.tracking,
-      ...(order.status ? { initialState: order.status } : {}),
-    }],
-    deliveryPrice: null,
-    returnPrice:   null,
+    status: 'found',
+    operation: {
+      parcels: [{
+        role:             PLAN[type].role,
+        externalParcelId: order.tracking,
+        trackingNumber:   order.tracking,
+        ...(order.status ? { initialState: order.status } : {}),
+      }],
+      deliveryPrice: null,
+      returnPrice:   null,
+    }
   }
 }

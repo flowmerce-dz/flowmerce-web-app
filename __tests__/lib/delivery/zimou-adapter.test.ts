@@ -530,7 +530,7 @@ describe('renvoi après réparation : nouveau POST /v3/packages, price 0, même 
       wilaya:            31,
       commune:           3101,
       delivery_type:     'Express',
-      order_id:          'CMD-1-REN',
+      order_id:          `FLW-${CLAIM.toUpperCase()}-REN`,
       // Renvoi : toujours 0, quel que soit le montant saisi.
       price:             0,
       free_delivery:     false,
@@ -601,9 +601,11 @@ describe('renvoi après réparation : nouveau POST /v3/packages, price 0, même 
 
   it('nouvelle tentative après un premier envoi abouti : colis repris, pas de doublon', async () => {
     const pkg  = zimouPackage()
-    const done = zimouPackage({ order_id: 'CMD-1-REN', status_id: 1, status_name: 'EN PREPARATION' })
+    const ref = `FLW-${CLAIM.toUpperCase()}-REN`
+    const done = zimouPackage({ order_id: ref, status_id: 1, status_name: 'EN PREPARATION' })
     fake.state.packages.push(pkg, done)
     const body = await zimouAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput(String(pkg.id)))
+    expect(body.order_id).toBe(ref)
     const created = await zimouAdapter.createOperation(CREDS, 'REPAIR_RESEND', body)
     expect(created.parcels).toEqual([{ role: 'NEW', externalParcelId: String(done.id), trackingNumber: done.tracking_code }])
     expect(fake.state.created).toHaveLength(0)
@@ -612,7 +614,8 @@ describe('renvoi après réparation : nouveau POST /v3/packages, price 0, même 
   it('refus 422 : motif de Zimou affiché, sans le token', async () => {
     const pkg = zimouPackage()
     fake.state.packages.push(pkg)
-    fake.state.createResult['CMD-1-REN'] = {
+    const ref = `FLW-${CLAIM.toUpperCase()}-REN`
+    fake.state.createResult[ref] = {
       status: 422, body: { message: 'The given data was invalid.', errors: { commune: ['La commune ne correspond pas à la wilaya.'] } },
     }
     const body = await zimouAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput(String(pkg.id)))
@@ -675,8 +678,9 @@ describe('échange : désactivé par défaut (ZIMOU_EXCHANGE_ENABLED)', () => {
     expect(preview).not.toHaveProperty('recipientRequired')
 
     const body = await zimouAdapter.buildOperation(CREDS, 'EXCHANGE', opInput(String(pkg.id), { amount: 500.4 }))
+    // Référence déterministe par réclamation (FLW-<claimId>-ECH)
     expect(body).toMatchObject({
-      order_id: 'CMD-1-ECH', price: 500, returned_product: 'Nike Air Max 42', name: 'Nike Air Max 42',
+      order_id: expect.stringMatching(/^FLW-.+-ECH$/), price: 500, returned_product: 'Nike Air Max 42', name: 'Nike Air Max 42',
       delivery_type: 'Point relais', office_id: 412, client_first_name: 'Benali', client_last_name: 'Ahmed',
     })
     vi.stubEnv('ZIMOU_EXCHANGE_ENABLED', '1')
@@ -719,7 +723,7 @@ describe('de bout en bout', () => {
       .toEqual({ ok: true, operationId: expect.any(String) })
     expect(h.db.t.operations).toMatchObject([{ provider: 'ZIMOU', type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'CREATED' }])
     expect(h.db.t.parcels).toMatchObject([{ role: 'NEW', trackingNumber: expect.stringMatching(/^ZIM-/) }])
-    expect(fake.state.created).toMatchObject([{ order_id: 'CMD-1-ECH', returned_product: 'Nike Air Max 42', price: 300 }])
+    expect(fake.state.created).toMatchObject([{ order_id: expect.stringMatching(/^FLW-.+-ECH$/), returned_product: 'Nike Air Max 42', price: 300 }])
     // Colis retour non suivi : livré = échange terminé.
     expect(computeLogisticStatus('ZIMOU', 'EXCHANGE', [{ role: 'NEW', rawStateName: 'LIVRÉ', isReturn: false }])).toBe('COMPLETED')
     expectOnlyZimou()
@@ -745,7 +749,7 @@ describe('de bout en bout', () => {
 
     expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'REPAIR_RESEND', amount: 0, feePayer: 'VENDOR' }))
       .toEqual({ ok: true, operationId: expect.any(String) })
-    expect(fake.state.created).toMatchObject([{ order_id: 'CMD-1-REN', price: 0, free_delivery: true, delivery_type: 'Express' }])
+    expect(fake.state.created).toMatchObject([{ order_id: expect.stringMatching(/^FLW-.+-REN$/), price: 0, free_delivery: true, delivery_type: 'Express' }])
     expect(h.db.t.operations.find((o) => o.type === 'REPAIR_RESEND')).toMatchObject({ provider: 'ZIMOU', requestStatus: 'CREATED' })
   })
 
@@ -753,7 +757,9 @@ describe('de bout en bout', () => {
     seed('Repair')
     const pickup = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'REPAIR_PICKUP', amount: 0, feePayer: 'VENDOR' })
     await confirmManualStep({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, operationId: (pickup as { operationId: string }).operationId })
-    fake.state.createResult['CMD-1-REN'] = { status: 422, body: { message: 'Office fermé.' } }
+    // La référence est maintenant basée sur la réclamation
+    const renRef = `FLW-${CLAIM.toUpperCase()}-REN`
+    fake.state.createResult[renRef] = { status: 422, body: { message: 'Office fermé.' } }
     expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'REPAIR_RESEND', amount: 0, feePayer: 'VENDOR' }))
       .toMatchObject({ ok: false, error: 'Zimou Express a refusé la demande : Office fermé.' })
   })

@@ -267,7 +267,8 @@ describe('erreurs : success:false en HTTP 200, 429, quotas 50/min', () => {
   it('success:false en HTTP 200 : jamais tenu pour un succès, code métier et motif gardés', async () => {
     const order = ecotrackOrder()
     fake.state.orders.push(order)
-    fake.state.createResult['CMD-1-ECH'] = { status: 200, body: { success: false, error: 10002, message: 'Pas de livraison pour la wilaya sélectionnée' } }
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 200, body: { success: false, error: 10002, message: 'Pas de livraison pour la wilaya sélectionnée' } }
     const body = await ecotrackAdapter.buildOperation(CREDS, 'EXCHANGE', opInput(order.tracking))
     const err  = await ecotrackAdapter.createOperation(CREDS, 'EXCHANGE', body).catch((e) => e)
     expect(err).toBeInstanceOf(EcotrackError)
@@ -286,7 +287,8 @@ describe('erreurs : success:false en HTTP 200, 429, quotas 50/min', () => {
   it('422 : motif par champ affiché, sans le token', async () => {
     const order = ecotrackOrder()
     fake.state.orders.push(order)
-    fake.state.createResult['CMD-1-ECH'] = {
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = {
       status: 422, body: { message: 'The given data was invalid.', errors: { telephone: [`Téléphone invalide ${FAKE_ECOTRACK_TOKEN}`] } },
     }
     const body = await ecotrackAdapter.buildOperation(CREDS, 'EXCHANGE', opInput(order.tracking))
@@ -642,14 +644,15 @@ describe('vérification par parcours : get/orders paginé, correspondance exacte
 // ── Opérations ───────────────────────────────────────────────────────────────
 
 describe('opérations : demandes construites', () => {
-  it('échange : type 2, produit_a_recuperer, montant choisi, client, commune et mode (domicile) du colis d’origine', async () => {
+  it("échange : type 2, produit_a_recuperer, montant choisi, client, commune et mode (domicile) du colis d'origine", async () => {
     const o = ecotrackOrder({ phone: '+213 555 12 34 56', phone_2: '0661000000' })
     fake.state.orders.push(o)
     const req = await ecotrackAdapter.buildOperation(CREDS, 'EXCHANGE', opInput(o.tracking, { amount: 700.4 }))
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
     expect(req).toEqual({
       role: 'NEW', validate: true,
       order: {
-        reference: 'CMD-1-ECH', nom_client: 'Ahmed Benali', telephone: '0555123456', telephone_2: '0661000000',
+        reference: ref, nom_client: 'Ahmed Benali', telephone: '0555123456', telephone_2: '0661000000',
         adresse: '12 rue des Oliviers', commune: 'Bir Mourad Raïs', code_wilaya: 16, stop_desk: 0,
         montant: 700, type: 2, produit: 'Nike Air Max 42', produit_a_recuperer: 'Nike Air Max 42',
         remarque: 'Flowmerce – réclamation 000000ECOT (échange)',
@@ -662,18 +665,21 @@ describe('opérations : demandes construites', () => {
   it('remboursement et réparation étape 1 : PICKUP (type 3), montant 0, colis retour', async () => {
     const o = ecotrackOrder()
     fake.state.orders.push(o)
+    const refundRef = `FLW-${CLAIM.toUpperCase()}-RMB`
+    const pickupRef = `FLW-${CLAIM.toUpperCase()}-PCK`
     const refund = await ecotrackAdapter.buildOperation(CREDS, 'REFUND', opInput(o.tracking, { amount: 8900 }))
-    expect(refund).toMatchObject({ role: 'RETURN', order: { type: 3, montant: 0, reference: 'CMD-1-PCK' } })
+    expect(refund).toMatchObject({ role: 'RETURN', order: { type: 3, montant: 0, reference: refundRef } })
     expect(refund.order).not.toHaveProperty('produit_a_recuperer')
     const pickup = await ecotrackAdapter.buildOperation(CREDS, 'REPAIR_PICKUP', opInput(o.tracking))
-    expect(pickup).toMatchObject({ role: 'RETURN', order: { type: 3, montant: 0 } })
+    expect(pickup).toMatchObject({ role: 'RETURN', order: { type: 3, montant: 0, reference: pickupRef } })
   })
 
   it('renvoi : type 1, montant 0 ; un autre montant est refusé avant tout appel de création', async () => {
     const o = ecotrackOrder()
     fake.state.orders.push(o)
+    const ref = `FLW-${CLAIM.toUpperCase()}-REN`
     expect(await ecotrackAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput(o.tracking)))
-      .toMatchObject({ role: 'NEW', order: { type: 1, montant: 0, reference: 'CMD-1-REN' } })
+      .toMatchObject({ role: 'NEW', order: { type: 1, montant: 0, reference: ref } })
     await expect(ecotrackAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput(o.tracking, { amount: 500 })))
       .rejects.toThrow('Renvoi Anderson Delivery sans encaissement')
   })
@@ -924,7 +930,8 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
 
   it('refus en HTTP 200 (10002) : opération FAILED, motif au nom de la société, nouvelle tentative permise', async () => {
     seed('Exchange')
-    fake.state.createResult['CMD-1-ECH'] = { status: 200, body: { success: false, error: 10002, message: 'Pas de livraison pour la wilaya sélectionnée' } }
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 200, body: { success: false, error: 10002, message: 'Pas de livraison pour la wilaya sélectionnée' } }
     expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' }))
       .toMatchObject({ ok: false, error: 'Anderson Delivery a refusé la demande : Pas de livraison pour la wilaya sélectionnée' })
     expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED' })
@@ -932,12 +939,13 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
     expect(availableActions(await claimRow(), true)).toEqual(['EXCHANGE'])
   })
 
-  it('refus certain puis relance : get/orders cherché AVANT create/order (référence CMD-1-ECH)', async () => {
+  it('refus certain puis relance : get/orders cherché AVANT create/order (référence par réclamation)', async () => {
     seed('Exchange')
-    fake.state.createResult['CMD-1-ECH'] = { status: 200, body: { success: false, error: 10002, message: 'Wilaya fermée' } }
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 200, body: { success: false, error: 10002, message: 'Wilaya fermée' } }
     await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
-    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED', externalReference: 'CMD-1-ECH' })
-    delete fake.state.createResult['CMD-1-ECH']
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED', externalReference: ref })
+    delete fake.state.createResult[ref]
     fake.state.requests.length = 0
 
     expect((await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })).ok).toBe(true)
@@ -947,13 +955,14 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
 
   it('issue inconnue (5xx) : UNKNOWN « Statut incertain », second clic sans nouvel appel create/order', async () => {
     seed('Exchange')
-    fake.state.createResult['CMD-1-ECH'] = { status: 503, body: {} }
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 503, body: {} }
     const first = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
     expect(first).toEqual({ ok: false, code: 'uncertain', error: 'Statut incertain, vérification en cours.' })
     expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'UNKNOWN' })
     expect(availableActions(await claimRow(), true)).toEqual([])
 
-    delete fake.state.createResult['CMD-1-ECH']
+    delete fake.state.createResult[ref]
     const again = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
     expect(again).toMatchObject({ ok: false, code: 'uncertain' })
     expect(fake.state.created).toHaveLength(1)
@@ -961,13 +970,14 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
 
   it('créée chez Ecotrack mais réponse perdue : la vérification la retrouve par référence et la rattache', async () => {
     seed('Exchange')
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
     // La commande existe chez Ecotrack (traitée), mais la réponse est un 504.
-    const lost = ecotrackOrder({ reference: 'CMD-1-ECH', tracking: 'ECQLOST1', status: 'prete_a_expedier' })
+    const lost = ecotrackOrder({ reference: ref, tracking: 'ECQLOST1', status: 'prete_a_expedier' })
     fake.state.orders.push(lost)
-    fake.state.createResult['CMD-1-ECH'] = { status: 504, body: {} }
+    fake.state.createResult[ref] = { status: 504, body: {} }
     await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
     expect(h.db.t.operations[0].requestStatus).toBe('UNKNOWN')
-    delete fake.state.createResult['CMD-1-ECH']
+    delete fake.state.createResult[ref]
 
     const opId = h.db.t.operations[0].id
     expect(await reconcileClaimOperations(VENDOR, CLAIM)).toEqual([opId])
@@ -976,22 +986,29 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
     expect(fake.state.created).toHaveLength(1)
   })
 
-  it('référence partagée avec une autre réclamation de la même commande : jamais rattachée à la mauvaise', async () => {
+  it('deux réclamations sur la même commande : chacune crée son propre colis (référence par réclamation)', async () => {
     seed('Exchange')
-    // Opération d'une autre réclamation (même commande, même type), déjà suivie.
-    const foreign = ecotrackOrder({ reference: 'CMD-1-ECH', tracking: 'ECQOTHER' })
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    // Opération d'une autre réclamation (même commande d'origine, même type), déjà suivie.
+    // L'autre réclamation a sa propre référence basée sur SON claimId.
+    const otherClaimId = 'clm_other'
+    const otherRef = `FLW-${otherClaimId.toUpperCase()}-ECH`
+    const foreign = ecotrackOrder({ reference: otherRef, tracking: 'ECQOTHER' })
     fake.state.orders.push(foreign)
-    h.db.t.claims.push({ id: 'clm_other', vendorId: VENDOR })
-    h.db.t.operations.push({ id: 'op-other', claimId: 'clm_other', provider: 'ECOTRACK', type: 'EXCHANGE', requestStatus: 'CREATED', updatedAt: new Date(), createdAt: new Date() })
+    h.db.t.claims.push({ id: otherClaimId, vendorId: VENDOR })
+    h.db.t.operations.push({ id: 'op-other', claimId: otherClaimId, provider: 'ECOTRACK', type: 'EXCHANGE', requestStatus: 'CREATED', externalReference: otherRef, updatedAt: new Date(), createdAt: new Date() })
     h.db.t.parcels.push({ id: 'pc-other', operationId: 'op-other', role: 'NEW', externalParcelId: 'ECQOTHER', trackingNumber: 'ECQOTHER' })
 
-    fake.state.createResult['CMD-1-ECH'] = { status: 503, body: {} }
-    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    // La réclamation actuelle crée son propre colis (référence différente)
+    const first = await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(first.ok).toBe(true)
     const mine = h.db.t.operations.find((o) => o.claimId === CLAIM)!
-    expect(mine.requestStatus).toBe('UNKNOWN')
-    expect(await reconcileClaimOperations(VENDOR, CLAIM)).toEqual([])
-    expect(h.db.t.parcels.filter((p) => p.operationId === mine.id)).toHaveLength(0)
-    expect(h.mockLog.warn).toHaveBeenCalledWith('delivery.operation_lookup_foreign', expect.objectContaining({ operationId: mine.id }))
+    expect(mine.requestStatus).toBe('CREATED')
+    expect(mine.externalReference).toBe(ref)
+    expect(h.db.t.parcels.filter((p) => p.operationId === mine.id)).toHaveLength(1)
+    // Pas de warning 'delivery.operation_lookup_foreign' car les références sont différentes
+    const foreignWarnings = h.mockLog.warn.mock.calls.filter((c) => c[0] === 'delivery.operation_lookup_foreign')
+    expect(foreignWarnings).toHaveLength(0)
   })
 
   it('mode de livraison : prérempli dans le brouillon, choix du marchand envoyé à la création', async () => {

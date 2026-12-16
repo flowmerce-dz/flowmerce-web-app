@@ -723,8 +723,13 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
     } catch (err) {
       await onProviderError(vendorId, provider, err, 'delivery.operation_lookup_failed', logCtx)
       const message = err instanceof OperationInputError ? err.message : adapter.errorMessage(err, 'read')
-      await prisma.deliveryOperation.update({ where: { id: slot.id }, data: { requestStatus: 'FAILED', errorMessage: message } })
-      return { ok: false, code: 'zr', error: message }
+      // Recherche incomplète (ex. Ecotrack pagination tronquée) : on ne peut pas
+      // affirmer l'absence → issue inconnue, pas d'échec certain.
+      const isIncompleteSearch = err instanceof DeliveryProviderError && err.code === 'search_incomplete'
+      const requestStatus = isIncompleteSearch ? 'UNKNOWN' : 'FAILED'
+      const errorMessage = isIncompleteSearch ? UNCERTAIN_MESSAGE : message
+      await prisma.deliveryOperation.update({ where: { id: slot.id }, data: { requestStatus, errorMessage } })
+      return { ok: false, code: isIncompleteSearch ? 'uncertain' : 'zr', error: errorMessage }
     }
     if (existing && (await trackedElsewhere(slot.id, provider, vendorId, existing))) {
       // Celle d'une autre réclamation : la nôtre n'existe pas, elle est créée.

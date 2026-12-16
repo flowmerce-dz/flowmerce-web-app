@@ -98,10 +98,10 @@ describe('construction de la demande (sans rien créer)', () => {
 
   beforeEach(() => { yal.state.parcels.push(stopdeskParcel()) })
 
-  it('échange : point relais d’origine, adresse du centre, has_exchange, produit à reprendre, nom et téléphone de la réclamation', async () => {
+  it("échange : point relais d'origine, adresse du centre, has_exchange, produit à reprendre, nom et téléphone de la réclamation", async () => {
     const body = await yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())
     expect(body).toEqual({
-      order_id: 'CMD-1-ECH', from_wilaya_name: 'Alger',
+      order_id: 'FLW-CLM_000000000000000000ABC-ECH', from_wilaya_name: 'Alger',
       firstname: 'Ahmed', familyname: 'Benali', contact_phone: '0555123456', address: CENTER_ADDRESS,
       to_wilaya_name: 'Oran', to_commune_name: 'Oran', product_list: 'Nike Air Max 42',
       price: 0, do_insurance: false, declared_value: 8900, length: 30, width: 20, height: 12, weight: 2,
@@ -114,10 +114,10 @@ describe('construction de la demande (sans rien créer)', () => {
     expect(posts()).toHaveLength(0)
   })
 
-  it('renvoi après réparation : point relais, pas d’échange, frais à la charge du client', async () => {
+  it("renvoi après réparation : point relais, pas d'échange, frais à la charge du client", async () => {
     const body = await yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ feePayer: 'CUSTOMER', amount: 500 }))
     expect(body).toMatchObject({
-      order_id: 'CMD-1-REN', is_stopdesk: true, stopdesk_id: 31001, address: CENTER_ADDRESS,
+      order_id: 'FLW-CLM_000000000000000000ABC-REN', is_stopdesk: true, stopdesk_id: 31001, address: CENTER_ADDRESS,
       has_exchange: false, freeshipping: false, price: 500,
     })
     expect(body).not.toHaveProperty('product_to_collect')
@@ -198,12 +198,13 @@ describe('création chez Yalidine', () => {
     externalParcelId: 'yal-AAA111', matchedProductSku: null, claimId: 'clm_000000000000000000abc',
     amount: 0, quantity: 1, productId: null, catalogProduct: null, flowmercePrice: 8900, feePayer: 'VENDOR', recipient: RECIPIENT,
   })
-  const annex = (tracking: string) => yalParcel({ tracking, order_id: 'CMD-1-ECH', is_exchange: true, parcel_sub_type: 'exchange', last_status: 'En préparation' })
+  const ref = 'FLW-CLM_000000000000000000ABC-ECH'
+  const annex = (tracking: string) => yalParcel({ tracking, order_id: ref, is_exchange: true, parcel_sub_type: 'exchange', last_status: 'En préparation' })
 
   beforeEach(() => { yal.state.parcels.push(stopdeskParcel()) })
 
   it('échange : un seul POST ; colis annexe retrouvé → colis retour (RETURN)', async () => {
-    yal.state.exchangeAnnex['CMD-1-ECH'] = annex('yal-RET1')
+    yal.state.exchangeAnnex[ref] = annex('yal-RET1')
     const created = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())
     expect(created).toEqual({
       parcels: [
@@ -214,9 +215,9 @@ describe('création chez Yalidine', () => {
       returnPrice: null,
     })
     expect(posts()).toHaveLength(1)
-    expect(posts()[0].body).toEqual([expect.objectContaining({ order_id: 'CMD-1-ECH', has_exchange: true })])
+    expect(posts()[0].body).toEqual([expect.objectContaining({ order_id: ref, has_exchange: true })])
     expect(lookups()).toHaveLength(1)
-    expect(lookups()[0].url.searchParams.get('order_id')).toBe('CMD-1-ECH')
+    expect(lookups()[0].url.searchParams.get('order_id')).toBe(ref)
   })
 
   it('colis annexe introuvable → suivi sur le colis principal seul', async () => {
@@ -259,26 +260,27 @@ describe('création chez Yalidine', () => {
   })
 
   it('order_id non unique chez Yalidine (doc §3.1) : colis déjà créé par un premier envoi → repris, aucun POST', async () => {
-    // Premier envoi abouti malgré un délai dépassé : le colis existe sous CMD-1-ECH.
-    yal.state.parcels.push(yalParcel({ tracking: 'yal-FIRST', order_id: 'CMD-1-ECH', last_status: 'En préparation' }))
+    // Premier envoi abouti malgré un délai dépassé : le colis existe sous la référence par réclamation.
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-FIRST', order_id: ref, last_status: 'En préparation' }))
     const created = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())
     expect(created.parcels[0]).toEqual({ role: 'NEW', externalParcelId: 'yal-FIRST', trackingNumber: 'yal-FIRST' })
     expect(posts()).toHaveLength(0)
   })
 
-  it('avant de créer : recherche sous l’order_id du nouveau colis ; un colis annexe seul ne compte pas', async () => {
+  it("avant de créer : recherche sous l'order_id du nouveau colis ; un colis annexe seul ne compte pas", async () => {
     yal.state.parcels.push(annex('yal-RETOLD'))
     const created = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())
     expect(posts()).toHaveLength(1)
     expect(created.parcels[0].externalParcelId).toBe('yal-NEW1')
     const search = yal.state.requests.find((r) => r.url.pathname === '/v1/parcels' && r.method === 'GET' && !r.url.searchParams.has('is_exchange'))
-    expect(search?.url.searchParams.get('order_id')).toBe('CMD-1-ECH')
+    expect(search?.url.searchParams.get('order_id')).toBe('FLW-CLM_000000000000000000ABC-ECH')
   })
 
   it('plusieurs colis déjà sous cet order_id : refus, rien n’est créé', async () => {
+    const ref = 'FLW-CLM_000000000000000000ABC-ECH'
     yal.state.parcels.push(
-      yalParcel({ tracking: 'yal-D1', order_id: 'CMD-1-ECH' }),
-      yalParcel({ tracking: 'yal-D2', order_id: 'CMD-1-ECH' }),
+      yalParcel({ tracking: 'yal-D1', order_id: ref }),
+      yalParcel({ tracking: 'yal-D2', order_id: ref }),
     )
     await expect(yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build())).rejects.toThrow('Plusieurs colis portent déjà')
     expect(posts()).toHaveLength(0)
@@ -292,7 +294,8 @@ describe('création chez Yalidine', () => {
   })
 
   it('refus de Yalidine pour ce colis → YalidineError avec son motif', async () => {
-    yal.state.createResult['CMD-1-ECH'] = { success: false, message: 'Centre fermé' }
+    const ref = 'FLW-CLM_000000000000000000ABC-ECH'
+    yal.state.createResult[ref] = { success: false, message: 'Centre fermé' }
     const err = await yalidineAdapter.createOperation(CREDS, 'EXCHANGE', await build()).catch((e) => e)
     expect(err).toBeInstanceOf(YalidineError)
     expect(yalidineErrorMessage(err, 'create')).toBe('Yalidine a refusé la demande : Centre fermé')
@@ -420,7 +423,8 @@ describe('de bout en bout', () => {
 
     it('création : PENDING puis CREATED, colis principal et colis retour enregistrés, un seul POST', async () => {
       seed()
-      yal.state.exchangeAnnex['CMD-1-ECH'] = yalParcel({ tracking: 'yal-RET1', order_id: 'CMD-1-ECH', is_exchange: true })
+      const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+      yal.state.exchangeAnnex[ref] = yalParcel({ tracking: 'yal-RET1', order_id: ref, is_exchange: true })
       expect(await create()).toEqual({ ok: true, operationId: expect.any(String) })
       expect(h.db.t.operations).toMatchObject([{ provider: 'YALIDINE', type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'CREATED', manualStep: null }])
       expect(h.db.t.parcels.map((p) => [p.role, p.externalParcelId])).toEqual([['NEW', 'yal-NEW1'], ['RETURN', 'yal-RET1']])
@@ -449,10 +453,11 @@ describe('de bout en bout', () => {
 
     it('refus Yalidine → FAILED avec motif, nouvelle tentative possible sur la même ligne', async () => {
       seed()
-      yal.state.createResult['CMD-1-ECH'] = { success: false, message: 'Centre fermé' }
+      const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+      yal.state.createResult[ref] = { success: false, message: 'Centre fermé' }
       expect(await create()).toMatchObject({ ok: false, code: 'zr', error: 'Yalidine a refusé la demande : Centre fermé' })
       expect(h.db.t.operations).toMatchObject([{ requestStatus: 'FAILED', errorMessage: 'Yalidine a refusé la demande : Centre fermé' }])
-      delete yal.state.createResult['CMD-1-ECH']
+      delete yal.state.createResult[ref]
       expect((await create()).ok).toBe(true)
       expect(h.db.t.operations).toHaveLength(1)
       expect(h.db.t.operations[0].requestStatus).toBe('CREATED')
@@ -550,7 +555,7 @@ describe('de bout en bout', () => {
 
       expect(await create({ type: 'REPAIR_RESEND', amount: 500, feePayer: 'CUSTOMER' })).toMatchObject({ ok: true })
       expect(posts()).toHaveLength(1)
-      expect(posts()[0].body).toEqual([expect.objectContaining({ order_id: 'CMD-1-REN', is_stopdesk: true, stopdesk_id: 31001, has_exchange: false, price: 500 })])
+      expect(posts()[0].body).toEqual([expect.objectContaining({ order_id: expect.stringMatching(/^FLW-.+-REN$/), is_stopdesk: true, stopdesk_id: 31001, has_exchange: false, price: 500 })])
       expect(lookups()).toHaveLength(0)
       expect(h.db.t.operations.find((o) => o.type === 'REPAIR_RESEND')).toMatchObject({ requestStatus: 'CREATED', manualStep: null })
     })

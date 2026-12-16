@@ -159,6 +159,12 @@ export async function previewZimouOperation(
   return { products, preselectedProductId: products[0]?.productId ?? null, estimatedFees: null }
 }
 
+/** Construit la référence déterministe propre à la réclamation (ex. FLW-CLM123-ECH). */
+function claimReference(claimId: string, type: DeliveryOperationType): string {
+  const suffix = type === 'EXCHANGE' ? 'ECH' : 'REN'
+  return `FLW-${claimId.toUpperCase()}-${suffix}`
+}
+
 /** Relit le colis d'origine et construit le colis à créer, sans rien créer. */
 export async function buildZimouOperation(
   auth:  ZimouAuth,
@@ -174,11 +180,14 @@ export async function buildZimouOperation(
   if (!Number.isFinite(amount) || amount < 0) throw new OperationInputError('Montant à encaisser invalide.')
   const ref = input.claimId.slice(-10).toUpperCase()
 
+  // Référence déterministe par réclamation (pas par commande d'origine) pour éviter
+  // qu'une deuxième réclamation sur la même commande ne récupère le colis de la première.
+  const orderId = claimReference(input.claimId, type)
   return {
     type:             'ecommerce',
     ...fields,
     ...(pkg.client_phone2 ? { client_phone2: pkg.client_phone2 } : {}),
-    order_id:         `${pkg.order_id ?? `FLW-${ref}`}-${exchange ? 'ECH' : 'REN'}`,
+    order_id:         orderId,
     // Échange : montant encaissé auprès du client ; renvoi : 0 (frais seuls).
     price:            amount,
     // true : livraison incluse dans le prix, payée par le marchand (doc §3).
@@ -195,15 +204,24 @@ export async function buildZimouOperation(
  * Colis déjà créé sous cet order_id : celui d'un premier envoi qui a abouti
  * malgré une erreur. Plusieurs : refus, le marchand vérifie. Lève un
  * `ZimouError` si la recherche échoue (rien n'est créé).
+*
+ * Pour la compatibilité ascendante avec les opérations créées avant ce
+ * correctif, on accepte aussi l'ancien format basé sur le n° de commande
+ * d'origine. Mais à la création, on ne passe que la nouvelle référence
+ * déterministe par réclamation.
  */
-async function existingPackage(auth: ZimouAuth, orderId: string): Promise<ZimouPackage | null> {
-  // `hasMore` ignoré : la recherche est générique, des pages restantes ne
-  // signifient pas qu'un colis porte exactement ce n° (suffixé -ECH / -REN).
-  const { packages } = await findPackagesByOrderId(auth, orderId)
-  if (packages.length > 1) {
-    throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${orderId} chez ${CARRIER}. Vérifiez dans votre espace ${CARRIER}.`)
+async function existingPackage(auth: ZimouAuth, orderId: string, legacyOrderId?: string): Promise<ZimouPackage | null> {
+  const searchIds = [orderId]
+  if (legacyOrderId && legacyOrderId !== orderId) searchIds.push(legacyOrderId)
+
+  for (const id of searchIds) {
+    const { packages } = await findPackagesByOrderId(auth, id)
+    if (packages.length > 1) {
+      throw new OperationInputError(`Plusieurs colis portent déjà le n° de commande ${id} chez ${CARRIER}. Vérifiez dans votre espace ${CARRIER}.`)
+    }
+    if (packages.length === 1) return packages[0]
   }
-  return packages[0] ?? null
+  return null
 }
 
 /** Création chez Zimou : le nouveau colis (rôle NEW), repris s'il existe déjà. Lève. */

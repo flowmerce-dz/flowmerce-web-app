@@ -134,24 +134,41 @@ async function byTracking(
   return fromOrder(auth, order, signal)
 }
 
+/** Résultat d'une recherche par référence, avec indicateur de complétude. */
+export interface FindOrdersResult {
+  orders:      EcotrackOrder[]
+  /** `true` si toutes les pages ont été lues (pas de `hasMore` ou limite non atteinte). */
+  complete:    boolean
+  /** `true` si la limite maximale de pages a été atteinte alors qu'il restait des pages. */
+  truncated:   boolean
+}
+
 /**
  * Commandes portant EXACTEMENT ce n° de commande, créées autour de la date de
  * commande si elle est connue, sinon ces 90 derniers jours.
+ * Renvoie aussi un indicateur de complétude : si la recherche a été tronquée
+ * (limite de pages atteinte avec `hasMore`), `complete` est `false` et
+ * `truncated` est `true`. Dans ce cas, l'absence de résultat ne prouve pas
+ * que la commande n'existe pas.
  */
 export async function findOrdersByReference(
   auth:    EcotrackAuth,
   orderId: string,
   options: { signal?: AbortSignal; now?: Date; orderDate?: Date | null } = {},
-): Promise<EcotrackOrder[]> {
+): Promise<FindOrdersResult> {
   const range = ecotrackSearchRange(options.orderDate, options.now)
   const wanted = orderId.trim()
   const matches: EcotrackOrder[] = []
+  let truncated = false
   for (let page = 1; page <= ECOTRACK_SEARCH_MAX_PAGES; page++) {
     const res = await getOrdersPage(auth, { page, ...range }, options)
     matches.push(...res.orders.filter((o) => o.reference === wanted))
     if (!res.hasMore) break
+    if (page === ECOTRACK_SEARCH_MAX_PAGES) {
+      truncated = true
+    }
   }
-  return matches
+  return { orders: matches, complete: !truncated, truncated }
 }
 
 /** 2. Parcours de get/orders, puis la commande trouvée (`fromOrder`). */
@@ -162,10 +179,15 @@ async function byReference(
   found:   { order: EcotrackOrder | null },
   orderDate: Date | null | undefined,
 ): Promise<OriginalShipmentLookup> {
-  const orders = await findOrdersByReference(auth, orderId, { signal, orderDate })
-  if (orders.length > 1) return { status: 'multiple', count: orders.length }
-  if (orders.length === 0) return { status: 'not_found' }
-  const order = found.order = orders[0]
+  const result = await findOrdersByReference(auth, orderId, { signal, orderDate })
+  if (result.orders.length > 1) return { status: 'multiple', count: result.orders.length }
+  if (result.orders.length === 0) {
+    // Si la recherche est incomplète, on ne peut pas affirmer "not_found"
+    return result.complete
+      ? { status: 'not_found' }
+      : { status: 'incomplete', code: 'search_truncated', parcel: null }
+  }
+  const order = found.order = result.orders[0]
   return fromOrder(auth, order, signal)
 }
 
