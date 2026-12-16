@@ -26,6 +26,12 @@ export interface WhatsAppTemplateMessage {
   template:   string
   language:   string
   bodyParams: string[]
+  /**
+   * Partie variable de l'adresse du premier bouton (bouton URL dynamique du
+   * modèle, `{{1}}` en fin d'adresse). À ne fournir que si le modèle approuvé
+   * chez Meta en a un : sinon Meta refuse l'envoi.
+   */
+  buttonUrlParam?: string
 }
 
 export type WhatsAppSendResult =
@@ -101,6 +107,14 @@ export async function sendWhatsAppTemplate(msg: WhatsAppTemplateMessage): Promis
               type: 'body',
               parameters: msg.bodyParams.map((text) => ({ type: 'text', text })),
             },
+            ...(msg.buttonUrlParam
+              ? [{
+                  type:       'button',
+                  sub_type:   'url',
+                  index:      '0',
+                  parameters: [{ type: 'text', text: msg.buttonUrlParam }],
+                }]
+              : []),
           ],
         },
       }),

@@ -10,6 +10,14 @@ const nextConfig: NextConfig = {
   // clients HTTP qui suivent les redirections s'en accommodaient, mais pas
   // `curl` sans `-L` — c'est-à-dire l'exemple d'intégration de notre propre
   // documentation, qui ne soumettait donc rien du tout.
+
+  // Le lien WhatsApp « Détails » porte un jeton dans son chemin : ces requêtes
+  // ne sont pas journalisées par le serveur de développement.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/mes-retours\/lien\//],
+    },
+  },
   images: {
     remotePatterns: [
       {
@@ -41,6 +49,23 @@ const nextConfig: NextConfig = {
       // max-age, donc quasi irréversibles. Les ajouter une fois confirmé
       // qu'aucun sous-domaine ne sert en clair.
       { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
+    ],
+  },
+  // Historique client : jeton de lien WhatsApp dans l'URL, données personnelles
+  // dans la page — jamais en cache, jamais transmis en Referer. Next applique
+  // la dernière règle correspondante : elles viennent après la règle générale.
+  {
+    source: '/mes-retours',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  {
+    source: '/mes-retours/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
     ],
   }];
 }

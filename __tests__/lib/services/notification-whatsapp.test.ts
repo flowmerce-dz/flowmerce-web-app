@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-const { mockLog, sendMail, mockPrisma, sendWhatsAppTemplate, isWhatsAppConfigured } = vi.hoisted(() => ({
+const { mockLog, sendMail, mockPrisma, sendWhatsAppTemplate, isWhatsAppConfigured, mockEnv, createHistoryLink } = vi.hoisted(() => ({
+  mockEnv:              { GMAIL_USER: 'flowmerce@gmail.com', GMAIL_APP_PASSWORD: 'x'.repeat(16) } as Record<string, unknown>,
+  createHistoryLink:    vi.fn(),
   mockLog:              { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   sendMail:             vi.fn(),
   mockPrisma:           { vendor: { findUnique: vi.fn() } },
@@ -8,7 +10,8 @@ const { mockLog, sendMail, mockPrisma, sendWhatsAppTemplate, isWhatsAppConfigure
   isWhatsAppConfigured: vi.fn(),
 }))
 
-vi.mock('@/lib/env', () => ({ env: { GMAIL_USER: 'flowmerce@gmail.com', GMAIL_APP_PASSWORD: 'x'.repeat(16) } }))
+vi.mock('@/lib/env', () => ({ env: mockEnv }))
+vi.mock('@/lib/customer-history', () => ({ createHistoryLink: (...a: unknown[]) => createHistoryLink(...a) }))
 vi.mock('@/lib/logger', () => ({ log: mockLog }))
 const { telegramDecision, telegramStatus, logNotification } = vi.hoisted(() => ({
   telegramDecision: vi.fn(), telegramStatus: vi.fn(), logNotification: vi.fn(),
@@ -49,9 +52,72 @@ beforeEach(() => {
   vi.stubEnv('SMTP_USER', 'user')
   vi.stubEnv('SMTP_PASS', 'pass')
   vi.stubEnv('MAIL_FROM', 'Flowmerce <test@flowmerce.test>')
+  delete mockEnv.WHATSAPP_DECISION_LINK_ENABLED
   sendMail.mockResolvedValue({})
   isWhatsAppConfigured.mockReturnValue(true)
   sendWhatsAppTemplate.mockResolvedValue({ ok: true, messageId: 'wamid.X' })
+})
+
+describe('notifyCustomer — bouton « Détails » (lien vers /mes-retours)', () => {
+  beforeEach(() => {
+    createHistoryLink.mockResolvedValue('fmh_lien')
+  })
+
+  it.each([
+    ['absent',  undefined],
+    ['à false', false],
+  ])('réglage %s : envoi identique à l’existant (mêmes paramètres, même journal)', async (_label, value) => {
+    if (value !== undefined) mockEnv.WHATSAPP_DECISION_LINK_ENABLED = value
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(createHistoryLink).not.toHaveBeenCalled()
+    expect(sendWhatsAppTemplate).toHaveBeenCalledTimes(1)
+    expect(sendWhatsAppTemplate.mock.calls[0][0]).toEqual({
+      to:         '0555123456',
+      template:   'decision_reclamation',
+      language:   'fr',
+      bodyParams: buildDecisionParams({
+        customerName: 'Karim Benali', orderId: 'CMD-10234', status: 'APPROVED', decision: 'Exchange',
+      }),
+    })
+    expect(logNotification).toHaveBeenCalledWith({
+      claimId: 'claim-1', channel: 'WHATSAPP', kind: 'DECISION', recipient: 'CUSTOMER',
+      ok: true, providerMessageId: 'wamid.X', error: null,
+    })
+    expect(mockLog.warn).not.toHaveBeenCalledWith('notification.decision_link_unavailable', expect.anything())
+  })
+
+  it('réglage désactivé (modèle Meta à adresse fixe) : aucun lien créé, aucun paramètre de bouton', async () => {
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(createHistoryLink).not.toHaveBeenCalled()
+    expect(sendWhatsAppTemplate.mock.calls[0][0]).not.toHaveProperty('buttonUrlParam')
+  })
+
+  it('réglage activé : lien créé pour le numéro du client, envoyé en paramètre du bouton', async () => {
+    mockEnv.WHATSAPP_DECISION_LINK_ENABLED = true
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(createHistoryLink).toHaveBeenCalledWith('0555123456', 'claim-1')
+    expect(sendWhatsAppTemplate.mock.calls[0][0]).toMatchObject({ buttonUrlParam: 'fmh_lien' })
+  })
+
+  it('réglage activé, lien impossible à créer : pas de message WhatsApp (Meta le refuserait), l’e-mail part quand même', async () => {
+    mockEnv.WHATSAPP_DECISION_LINK_ENABLED = true
+    createHistoryLink.mockResolvedValue(null)
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+    expect(sendWhatsAppTemplate).not.toHaveBeenCalled()
+    expect(sendMail).toHaveBeenCalledTimes(1)
+    expect(mockLog.warn).toHaveBeenCalledWith('notification.decision_link_unavailable', { orderId: 'CMD-10234' })
+    expect(logNotification).toHaveBeenCalledWith({
+      claimId: 'claim-1', channel: 'WHATSAPP', kind: 'DECISION', recipient: 'CUSTOMER',
+      ok: false, error: 'decision_link_unavailable',
+    })
+  })
+
+  it('réglage activé, réclamation inconnue : pas de lien, pas de message WhatsApp', async () => {
+    mockEnv.WHATSAPP_DECISION_LINK_ENABLED = true
+    await notifyCustomer(decisionPayload)
+    expect(createHistoryLink).not.toHaveBeenCalled()
+    expect(sendWhatsAppTemplate).not.toHaveBeenCalled()
+  })
 })
 
 describe('notifyCustomer — WhatsApp', () => {
