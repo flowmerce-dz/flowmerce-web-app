@@ -30,8 +30,10 @@ import {
   checkAppEnvTarget,
   generatePartnerToken,
   hashPartnerToken,
+  localFlowmerceUrl,
   parseSeedArgs,
   updateAppEnvContent,
+  writeAppEnv,
 } from '@/scripts/youcan-local/seed'
 
 const VALUES = {
@@ -174,6 +176,101 @@ describe('updateAppEnvContent', () => {
 
   it.each(['a b', 'a\nb', 'a"b', '$X', 'a#b', ''])('refuse la valeur %j', (value) => {
     expect(() => updateAppEnvContent('', { FLOWMERCE_CLIENT_ID: value })).toThrow()
+  })
+})
+
+describe('localFlowmerceUrl (FLOWMERCE_BASE_URL depuis NEXT_PUBLIC_BASE_URL)', () => {
+  it('vaut http://localhost:3001 par défaut', () => {
+    expect(LOCAL_FLOWMERCE_URL).toBe('http://localhost:3001')
+  })
+
+  it.each([
+    ['http://localhost:3001', 'http://localhost:3001'],
+    ['http://localhost:3005', 'http://localhost:3005'],
+    ['http://localhost:4000/', 'http://localhost:4000'],
+    ['http://127.0.0.1:3002', 'http://127.0.0.1:3002'],
+    ['http://LOCALHOST:3003', 'http://localhost:3003'],
+  ])('reprend %j : %j', (raw, expected) => {
+    expect(localFlowmerceUrl(raw)).toBe(expected)
+  })
+
+  it.each([
+    undefined,
+    null,
+    3005,
+    '',
+    'localhost:3005',
+    'https://localhost:3005',
+    'http://localhost',
+    'http://localhost:80',
+    'http://flowmerce.example:3005',
+    'http://localhost.evil.example:3005',
+    'http://192.168.1.10:3005',
+    'http://localhost:3005/app',
+    'http://localhost:3005?x=1',
+    'http://localhost:3005#x',
+    'http://user:pass@localhost:3005',
+    ' http://localhost:3005',
+    'http://localhost:3005\n',
+  ])('garde http://localhost:3001 pour %j', (raw) => {
+    expect(localFlowmerceUrl(raw)).toBe(LOCAL_FLOWMERCE_URL)
+  })
+
+  it('donne une valeur acceptée par updateAppEnvContent', () => {
+    expect(() => updateAppEnvContent('', { FLOWMERCE_BASE_URL: localFlowmerceUrl('http://127.0.0.1:3002/') })).not.toThrow()
+  })
+})
+
+describe('writeAppEnv (après la transaction)', () => {
+  const SECRET = 'fms_secret-qui-ne-doit-jamais-sortir'
+  const values = { ...VALUES, FLOWMERCE_CLIENT_SECRET: SECRET }
+  const fsError = (code: string) =>
+    Object.assign(new Error(`${code}: operation not permitted, open 'C:\\app\\.env' ${SECRET}`), { code })
+
+  it('relit le fichier puis l’écrit, mis à jour', () => {
+    const write = vi.fn()
+    const res = writeAppEnv('C:\\app\\.env', values, { read: () => 'X=1\n', write })
+    expect(res).toEqual({ ok: true })
+    expect(write).toHaveBeenCalledExactlyOnceWith('C:\\app\\.env', updateAppEnvContent('X=1\n', values))
+  })
+
+  it.each([
+    ['l’écriture', 'EPERM', 'write'],
+    ['l’écriture', 'EBUSY', 'write'],
+    ['la relecture', 'ENOENT', 'read'],
+  ] as const)('échec de %s (%s) : nouveau secret en base, relancer le seed, sans secret ni message brut', (_label, code, step) => {
+    const files = {
+      read: step === 'read' ? () => { throw fsError(code) } : () => 'X=1\n',
+      write: step === 'write' ? () => { throw fsError(code) } : vi.fn(),
+    }
+    const res = writeAppEnv('C:\\app\\.env', values, files)
+    expect(res.ok).toBe(false)
+    if (res.ok) return
+    expect(res.error).toContain(`(${code})`)
+    expect(res.error).toContain('C:\\app\\.env')
+    expect(res.error).toContain('La base a déjà reçu un nouveau secret')
+    expect(res.error).toContain('relancez le seed')
+    expect(res.error).not.toContain(SECRET)
+    expect(res.error).not.toContain('operation not permitted')
+  })
+
+  it('erreur sans code lisible : « erreur inconnue », toujours sans secret', () => {
+    const res = writeAppEnv('C:\\app\\.env', values, {
+      read: () => 'X=1\n',
+      write: () => { throw Object.assign(new Error(SECRET), { code: `x ${SECRET}` }) },
+    })
+    expect(res).toMatchObject({ ok: false })
+    if (res.ok) return
+    expect(res.error).toContain('(erreur inconnue)')
+    expect(res.error).not.toContain(SECRET)
+  })
+
+  it('valeur refusée par updateAppEnvContent : même message, rien d’écrit', () => {
+    const write = vi.fn()
+    const res = writeAppEnv('C:\\app\\.env', { FLOWMERCE_CLIENT_SECRET: `${SECRET} $X` }, { read: () => '', write })
+    expect(res).toMatchObject({ ok: false })
+    expect(write).not.toHaveBeenCalled()
+    if (!res.ok) expect(res.error).not.toContain(SECRET)
   })
 })
 

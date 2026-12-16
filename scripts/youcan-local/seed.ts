@@ -33,10 +33,15 @@
 // chaque exécution et seule son empreinte est enregistrée. Après la
 // transaction, le .env de l'app reçoit FLOWMERCE_BASE_URL, FLOWMERCE_CLIENT_ID,
 // FLOWMERCE_CLIENT_SECRET et FLOWMERCE_REDIRECT_URI ; FLOWMERCE_API_URL (ancien
-// nom) en est retiré, les autres lignes restent intactes. Le chemin doit
-// exister, s'appeler .env, être hors de ce dépôt et ignoré par git dans son
-// propre dépôt : sinon rien n'est écrit, ni en base ni dans le fichier. Le
-// secret n'est jamais affiché.
+// nom) en est retiré, les autres lignes restent intactes. FLOWMERCE_BASE_URL
+// reprend NEXT_PUBLIC_BASE_URL (fournie par le lanceur) quand c'est une adresse
+// http://localhost:<port> ou http://127.0.0.1:<port>, sinon
+// http://localhost:3001. Le chemin doit exister, s'appeler .env, être hors de
+// ce dépôt et ignoré par git dans son propre dépôt : sinon rien n'est écrit, ni
+// en base ni dans le fichier. Si l'écriture du fichier échoue après la
+// transaction (EPERM sous Windows…), le seed le dit et sort en erreur : la base
+// a déjà reçu le nouveau secret, il faut relancer le seed. Le secret n'est
+// jamais affiché.
 //
 // La clé brute est affichée une seule fois, et seule son empreinte SHA-256 est
 // enregistrée. Ce script ne charge aucun fichier .env : son environnement vient
@@ -80,7 +85,34 @@ export const LOCAL_PARTNER_ID       = 'youcan-local-partner'
 export const LOCAL_PARTNER_NAME     = 'YouCan (local)'
 export const LOCAL_PARTNER_EMAIL    = 'partenaire.youcan@flowmerce.test'
 export const LOCAL_PARTNER_REDIRECT = 'http://localhost:3000/flowmerce/callback'
+/** Adresse de Flowmerce local par défaut, quand NEXT_PUBLIC_BASE_URL ne convient pas. */
 export const LOCAL_FLOWMERCE_URL    = 'http://localhost:3001'
+
+const LOCAL_FLOWMERCE_HOSTS = ['localhost', '127.0.0.1']
+
+/**
+ * FLOWMERCE_BASE_URL écrite dans le .env de l'app : l'origine de
+ * NEXT_PUBLIC_BASE_URL (fournie par le lanceur depuis .env.youcan.local) si
+ * c'est exactement http://localhost:<port> ou http://127.0.0.1:<port>, avec ou
+ * sans « / » final. Toute autre valeur (absente, https, autre hôte, chemin,
+ * query, identifiants, espaces, port absent) donne LOCAL_FLOWMERCE_URL.
+ */
+export function localFlowmerceUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return LOCAL_FLOWMERCE_URL
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return LOCAL_FLOWMERCE_URL
+  }
+  if (url.protocol !== 'http:' || !LOCAL_FLOWMERCE_HOSTS.includes(url.hostname) || url.port === '') {
+    return LOCAL_FLOWMERCE_URL
+  }
+  // Origine nue seulement : identifiants, chemin, query, fragment ou espaces sont refusés.
+  const exact = raw.toLowerCase()
+  if (exact !== url.origin && exact !== `${url.origin}/`) return LOCAL_FLOWMERCE_URL
+  return url.origin
+}
 
 /** Variables retirées du .env de l'app : FLOWMERCE_API_URL est l'ancien nom de FLOWMERCE_BASE_URL. */
 export const APP_ENV_OBSOLETE_KEYS: readonly string[] = ['FLOWMERCE_API_URL']
@@ -225,6 +257,45 @@ export function updateAppEnvContent(
   }
 
   return out.map((line) => line.text + line.eol).join('')
+}
+
+export type AppEnvFiles = {
+  read:  (file: string) => string
+  write: (file: string, content: string) => void
+}
+
+const NODE_FILES: AppEnvFiles = {
+  read:  (file) => readFileSync(file, 'utf8'),
+  write: (file, content) => writeFileSync(file, content, 'utf8'),
+}
+
+/**
+ * Écrit les valeurs dans le .env de l'app, APRÈS la transaction : relu juste
+ * avant l'écriture. En cas d'échec (EPERM sous Windows, fichier verrouillé ou
+ * supprimé…), le message dit que la base a déjà reçu un nouveau secret et qu'il
+ * faut relancer le seed. Il ne cite que le code de l'erreur et le chemin :
+ * jamais une valeur, ni le message brut de l'erreur.
+ */
+export function writeAppEnv(
+  file: string,
+  values: Readonly<Record<string, string>>,
+  files: AppEnvFiles = NODE_FILES,
+): { ok: true } | { ok: false; error: string } {
+  try {
+    files.write(file, updateAppEnvContent(files.read(file), values))
+    return { ok: true }
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code
+    const reason = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : 'erreur inconnue'
+    return {
+      ok: false,
+      error: [
+        `le .env de l'app n'a pas pu être écrit (${reason}) : ${file}`,
+        `La base a déjà reçu un nouveau secret pour « ${LOCAL_PARTNER_NAME} » : l'ancien secret du .env ne fonctionne plus (401 invalid_client).`,
+        'Fermez ce qui garde ce fichier ouvert (éditeur, youcan app dev), puis relancez le seed : il tirera un nouveau secret et de nouvelles clés, et réécrira le fichier.',
+      ].join('\n'),
+    }
+  }
 }
 
 // ── Base ─────────────────────────────────────────────────────────────────────
@@ -392,15 +463,18 @@ async function main(): Promise<number> {
     })
 
     // 3. .env de l'app, après la transaction : relu juste avant l'écriture
+    const baseUrl = localFlowmerceUrl(process.env.NEXT_PUBLIC_BASE_URL)
     if (appEnvPath !== null && clientSecret !== null && partner !== null) {
-      const before = readFileSync(appEnvPath, 'utf8')
-      const after = updateAppEnvContent(before, {
-        FLOWMERCE_BASE_URL:      LOCAL_FLOWMERCE_URL,
+      const written = writeAppEnv(appEnvPath, {
+        FLOWMERCE_BASE_URL:      baseUrl,
         FLOWMERCE_CLIENT_ID:     partner.clientId,
         FLOWMERCE_CLIENT_SECRET: clientSecret,
         FLOWMERCE_REDIRECT_URI:  LOCAL_PARTNER_REDIRECT,
       })
-      writeFileSync(appEnvPath, after, 'utf8')
+      if (!written.ok) {
+        console.error(`Échec : ${written.error}`)
+        return 1
+      }
     }
 
     if (!withTestVendors) {
@@ -444,6 +518,7 @@ async function main(): Promise<number> {
       console.log(`  Statut        : ${partner.status}`)
       console.log(`  client_id     : ${partner.clientId}`)
       console.log(`  redirect_uri  : ${LOCAL_PARTNER_REDIRECT}`)
+      console.log(`  Flowmerce     : ${baseUrl} (FLOWMERCE_BASE_URL)`)
       console.log(`  secret écrit dans ${appEnvPath}`)
       console.log('  Le secret change à chaque exécution et n\'est jamais affiché.')
       console.log('  Relancez « youcan app dev » pour que l\'app relise ce fichier.')

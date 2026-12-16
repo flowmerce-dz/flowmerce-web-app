@@ -182,18 +182,23 @@ node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs script
 | `client_id` | `fmc_…`, créé une fois puis conservé |
 | `client_secret` | `fms_…`, nouveau à chaque exécution. Seule son empreinte est enregistrée, il n'est jamais affiché |
 
-Après la transaction, le seed écrit dans le `.env` de l'app `FLOWMERCE_BASE_URL=http://localhost:3001`, `FLOWMERCE_CLIENT_ID`, `FLOWMERCE_CLIENT_SECRET` et `FLOWMERCE_REDIRECT_URI=http://localhost:3000/flowmerce/callback`. Il retire `FLOWMERCE_API_URL`, l'ancien nom de `FLOWMERCE_BASE_URL`. Toutes les autres lignes restent intactes, en particulier `FLOWMERCE_ENCRYPTION_KEY`, et les fins de ligne sont conservées. Avant toute écriture, le seed vérifie que le fichier existe, qu'il s'appelle `.env`, qu'il est hors de ce dépôt et que git l'ignore dans le dépôt de l'app. Sinon, il refuse et n'écrit rien, ni en base ni dans le fichier. Il affiche le `client_id` et « secret écrit dans <chemin> ».
+Après la transaction, le seed écrit dans le `.env` de l'app `FLOWMERCE_BASE_URL`, `FLOWMERCE_CLIENT_ID`, `FLOWMERCE_CLIENT_SECRET` et `FLOWMERCE_REDIRECT_URI=http://localhost:3000/flowmerce/callback`. `FLOWMERCE_BASE_URL` reprend `NEXT_PUBLIC_BASE_URL` de `.env.youcan.local` (fournie par le lanceur) quand c'est exactement `http://localhost:<port>` ou `http://127.0.0.1:<port>`. Sinon, elle vaut `http://localhost:3001`. Le seed affiche la valeur retenue. Il retire `FLOWMERCE_API_URL`, l'ancien nom de `FLOWMERCE_BASE_URL`. Toutes les autres lignes restent intactes, en particulier `FLOWMERCE_ENCRYPTION_KEY`, et les fins de ligne sont conservées. Avant toute écriture, le seed vérifie que le fichier existe, qu'il s'appelle `.env`, qu'il est hors de ce dépôt et que git l'ignore dans le dépôt de l'app. Sinon, il refuse et n'écrit rien, ni en base ni dans le fichier. Il affiche le `client_id` et « secret écrit dans <chemin> ».
+
+Si l'écriture du fichier échoue après la transaction (par exemple `EPERM` sous Windows, quand un éditeur ou `youcan app dev` garde le fichier ouvert), le seed sort en erreur avec le code de l'erreur et le chemin. **La base a déjà reçu le nouveau secret** : celui du `.env` ne fonctionne plus. Fermez ce qui garde le fichier ouvert, puis relancez le seed. Le secret n'est jamais affiché, même dans ce cas.
 
 **Après la commande, relancez `youcan app dev`** : l'app ne relit son `.env` qu'au démarrage. **Relancer la commande change le secret** : l'ancien cesse aussitôt de fonctionner (réponse 401 `invalid_client`), relancez donc `youcan app dev` à chaque fois.
 
+**Libérez le port 3000 avant de lancer l'app.** Si 3000 est occupé, `youcan app dev` prend le port libre suivant, alors que la `redirect_uri` enregistrée chez Flowmerce est figée sur `http://localhost:3000/flowmerce/callback`. Le retour de Flowmerce n'atteindrait pas l'app, et la connexion n'aboutirait pas. Sous PowerShell, `Get-NetTCPConnection -LocalPort 3000` montre le processus qui occupe le port.
+
 Parcours de connexion :
 
-1. Démarrez Flowmerce local (`next dev` par le lanceur, port 3001), puis l'app (`youcan app dev`, port 3000).
-2. Dans l'app, cliquez sur le bouton de connexion à Flowmerce. L'app prépare la demande et ouvre la page d'autorisation Flowmerce, `http://localhost:3001/connect/authorize?request=fmr_…`.
-3. Sur cette page, connectez-vous avec le vendeur A, B ou C (e-mails dans le tableau « Vendeurs de test ») et le mot de passe `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local`. A et B sont APPROVED, C est PENDING. Après la connexion, vous revenez sur la page d'autorisation.
+1. Démarrez Flowmerce local (`next dev` par le lanceur, port 3001), puis l'app (`youcan app dev`, port 3000 libéré).
+2. Dans l'app Flowmerce de l'admin YouCan, vérifiez le formulaire, acceptez les conditions et cliquez sur « Connecter Flowmerce ». L'app prépare la demande et ouvre un **nouvel onglet** sur la page d'autorisation Flowmerce, `http://localhost:3001/connect/authorize?request=fmr_…`. Si aucun onglet ne s'ouvre, utilisez le lien « Si rien ne s'est ouvert, continuez vers Flowmerce » affiché par l'app. La demande est valable 10 minutes.
+3. Dans cet onglet, connectez-vous avec le vendeur A, B ou C (e-mails dans le tableau « Vendeurs de test ») et le mot de passe `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local`. A et B sont APPROVED, C est PENDING. Après la connexion, vous revenez sur la page d'autorisation.
    - La page propose « Se connecter » quand l'adresse e-mail transmise par l'app est celle d'un compte Flowmerce existant.
    - Si cette adresse est inconnue de Flowmerce, la page propose plutôt de créer un compte avec un code reçu par e-mail. En local, aucun e-mail ne part. Connectez-vous donc d'abord sur http://localhost:3001/auth/login avec A, B ou C, puis relancez la connexion depuis l'app : la page propose alors d'autoriser la liaison pour le compte connecté.
-4. Cliquez sur « Autoriser ». Flowmerce renvoie le vendeur vers `http://localhost:3000/flowmerce/callback`, avec le code et le `state` de la demande. L'app échange ensuite ce code contre la clé API de la liaison.
+4. Cliquez sur « Autoriser » (ou « Refuser »). Flowmerce renvoie **ce même onglet** vers le retour de l'app, `http://localhost:3000/flowmerce/callback`, avec le code et le `state` de la demande. Ce retour termine la connexion : l'app retrouve la demande par son `state` et échange le code, une seule fois et avec le vérificateur PKCE, contre la clé API de la liaison. La boutique est celle de la demande. L'onglet affiche ensuite le résultat dans une page simple : « Boutique connectée à Flowmerce », « Connexion refusée », « Demande expirée », etc. Recharger cette page réaffiche le même résultat sans nouvel échange. Le code n'est valable que 60 secondes après l'autorisation.
+5. Fermez cet onglet, revenez dans l'admin YouCan, sur l'app Flowmerce, et cliquez sur « Vérifier la connexion ». L'app relit l'état de la connexion et affiche la boutique connectée. Elle relit aussi l'état quand son onglet redevient visible, mais ce signal n'arrive pas toujours dans l'iframe de l'admin : le bouton reste le moyen sûr.
 
 ---
 
@@ -223,6 +228,9 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 | Lanceur : « Environnement refusé » | Une variable du shell ou de `.env.youcan.local` n'est pas locale, ou une variable d'envoi est renseignée | Lisez la ligne `✗` : elle nomme la variable. Retirez-la du shell, ou corrigez `.env.youcan.local` |
 | Lanceur : « script .cmd ou .bat » ou `ENOENT` | La commande est un outil de `node_modules/.bin` | Lancez-le par `npx <outil>` |
 | `npm ci` : `EPERM` ou `EBUSY` | Un serveur ou l'éditeur garde des fichiers de `node_modules` ouverts | Arrêtez le serveur de développement, puis relancez |
+| Seed : « le .env de l'app n'a pas pu être écrit » | Le `.env` de l'app est verrouillé ou a disparu après la transaction ; la base a déjà le nouveau secret | Fermez ce qui garde le fichier ouvert (éditeur, `youcan app dev`), puis relancez le seed |
+| Après « Autoriser », l'onglet affiche une erreur de connexion sur `localhost:3000/flowmerce/callback` | `youcan app dev` écoute sur un autre port, car 3000 était occupé au lancement | Libérez le port 3000, relancez `youcan app dev`, puis recommencez la connexion depuis l'app |
+| La page de retour affiche « Demande expirée » ou « Connexion impossible » | Demande de plus de 10 minutes, code de plus de 60 secondes, ou demande déjà utilisée | Fermez l'onglet et recommencez la connexion depuis l'app Flowmerce dans YouCan |
 
 ---
 
