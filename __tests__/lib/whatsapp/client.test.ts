@@ -127,6 +127,28 @@ describe('sendWhatsAppTemplate', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('bouton à adresse variable : paramètre envoyé dans un composant button (index 0)', async () => {
+    configure()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ messages: [{ id: 'wamid.Y' }] }), { status: 200 }))
+    const { sendWhatsAppTemplate } = await import('@/lib/whatsapp/client')
+    await sendWhatsAppTemplate({ ...message, buttonUrlParam: 'fmh_token' })
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.template.components).toEqual([
+      { type: 'body', parameters: message.bodyParams.map((text) => ({ type: 'text', text })) },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'fmh_token' }] },
+    ])
+  })
+
+  it('sans paramètre de bouton : seul le composant body est envoyé (modèles actuels)', async () => {
+    configure()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ messages: [{ id: 'wamid.Z' }] }), { status: 200 }))
+    const { sendWhatsAppTemplate } = await import('@/lib/whatsapp/client')
+    await sendWhatsAppTemplate(message)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.template.components).toHaveLength(1)
+    expect(body.template.components[0].type).toBe('body')
+  })
+
   it('envoie le modèle avec ses paramètres de corps et renvoie l’identifiant Meta', async () => {
     configure()
     fetchMock.mockResolvedValue(

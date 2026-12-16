@@ -18,6 +18,10 @@ vi.mock('@/lib/telegram/notify', () => ({
 }))
 vi.mock('@/lib/services/notification-log', () => ({ logNotification: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+// notification.ts lit WHATSAPP_DECISION_LINK_ENABLED dans lib/env ; le lien
+// WhatsApp (lib/customer-history) n'est pas en jeu ici.
+vi.mock('@/lib/env', () => ({ env: {} }))
+vi.mock('@/lib/customer-history', () => ({ createHistoryLink: vi.fn() }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { notifyCustomer } from '@/lib/services/notification'

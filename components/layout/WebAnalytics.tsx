@@ -10,12 +10,14 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
  * composant serveur.
  *
  * Ce que la redaction protège — l'événement envoyé porte l'URL complète de la
- * page (cf. `BeforeSendEvent.url`), et deux de nos routes en mettent trop :
+ * page (cf. `BeforeSendEvent.url`), et certaines de nos routes en mettent trop :
  *
  *   · /return/<token>        le jeton vaut autorisation de déposer une
  *                            réclamation au nom d'un client. Il n'a rien à
  *                            faire dans un tableau de bord tiers, et l'URL
  *                            désigne à elle seule un client identifiable.
+ *   · /mes-retours/lien/<jeton>  lien WhatsApp « Détails » : il ouvre
+ *                            l'historique des retours d'un client.
  *   · /dashboard/claims/<id> et /admin/clients/<id> — identifiants internes
  *                            de réclamation et de vendeur.
  *
@@ -29,11 +31,12 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
 
 const REDACTED: { pattern: RegExp; replacement: string }[] = [
   { pattern: /^\/return\/[^/]+/,                replacement: '/return/[token]' },
+  { pattern: /^\/mes-retours\/lien\/[^/]+/,     replacement: '/mes-retours/lien/[token]' },
   { pattern: /^\/dashboard\/claims\/[^/]+/,     replacement: '/dashboard/claims/[claimId]' },
   { pattern: /^\/admin\/clients\/[^/]+/,        replacement: '/admin/clients/[vendorId]' },
 ]
 
-function redact(event: BeforeSendEvent): BeforeSendEvent {
+export function redact(event: BeforeSendEvent): BeforeSendEvent {
   let url: URL
   try {
     url = new URL(event.url)

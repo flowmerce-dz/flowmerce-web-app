@@ -19,10 +19,10 @@ import Image from 'next/image'
 import {
   Store, Package, Hash, Calendar, User, Mail, Phone, MapPin, CreditCard, Truck,
   Banknote, Fingerprint, AlertTriangle, XCircle, CheckCircle2, RotateCcw, Loader2,
-  ChevronDown, ShieldCheck, Cpu, Network, Send,
+  ChevronDown, ShieldCheck, Cpu, Network,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { readRefusal, RefusedResult, type Refusal } from './submit-result'
+import { readRefusal, RefusedResult, SubmittedResult, type Refusal } from './submit-result'
 
 // ── Vocabulaire visuel partagé ──────────────────────────────────────────────
 const FOCUS =
@@ -519,49 +519,7 @@ export default function ReturnPage() {
   // ── Succès ───────────────────────────────────────────────────
   if (result?.success) return (
     <Standalone>
-      <span
-        aria-hidden
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft"
-      >
-        <CheckCircle2 size={22} className="text-success" />
-      </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande envoyée</h1>
-      <p className="mt-1.5 text-[14px] text-body">{result.message}</p>
-
-      {result.claimId && (
-        <div className="mt-5 rounded-control border border-line bg-page px-4 py-3">
-          <p className={META_LABEL}>Numéro de dossier</p>
-          <p className="mt-1 font-mono text-[15px] font-bold text-ink">
-            #{result.claimId.slice(-10).toUpperCase()}
-          </p>
-        </div>
-      )}
-
-      <p className="mt-3 flex items-center justify-center gap-2 rounded-control bg-brand-soft px-4 py-3 text-[13px] text-brand-ink">
-        <Mail size={14} className="shrink-0" aria-hidden />
-        <span>
-          Confirmation envoyée à <strong className="font-semibold">{vendor.customerEmail}</strong>
-        </span>
-      </p>
-
-      {result.telegramUrl && (
-        <div className="mt-3">
-          <a
-            href={result.telegramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`inline-flex w-full items-center justify-center gap-2 rounded-control bg-brand px-4 py-2.5 text-[14px] font-semibold text-on-brand transition-colors hover:bg-brand-dark ${FOCUS}`}
-          >
-            <Send size={15} aria-hidden />
-            Suivre sur Telegram
-          </a>
-          <p className="mt-1.5 text-[12px] text-faint">
-            Recevez la décision directement sur Telegram. Le lien est valable 30 minutes.
-          </p>
-        </div>
-      )}
-
-      <p className="mt-5 text-[13px] text-faint">Vous pouvez fermer cet onglet.</p>
+      <SubmittedResult result={result} customerEmail={vendor.customerEmail} />
     </Standalone>
   )
 
