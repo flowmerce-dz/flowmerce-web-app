@@ -986,6 +986,69 @@ describe('opérations : de bout en bout avec le code métier commun', () => {
     expect(fake.state.created).toHaveLength(1)
   })
 
+  /** Commandes d'autres références : plus de 10 pages de 40, la recherche est tronquée. */
+  const fillBeyondSearchLimit = () => {
+    for (let i = 0; i < 40 * (ECOTRACK_SEARCH_MAX_PAGES + 2); i++) {
+      fake.state.orders.push(ecotrackOrder({ reference: `AUTRE-${i}`, status: 'en_livraison' }))
+    }
+  }
+  const getOrdersCalls = () => fake.state.requests.filter((r) => r.url.pathname === '/api/v1/get/orders')
+
+  it('recherche par référence : absence affirmée seulement après un parcours complet', async () => {
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    const lookup = () => ecotrackAdapter.findExistingOperation!(CREDS, 'EXCHANGE', { reference: ref, since: new Date() })
+    for (let i = 0; i < 3; i++) fake.state.orders.push(ecotrackOrder({ reference: `AUTRE-${i}` }))
+    expect(await lookup()).toBeNull()
+
+    fillBeyondSearchLimit()
+    fake.state.requests.length = 0
+    await expect(lookup()).rejects.toMatchObject({ code: 'search_incomplete' })
+    expect(getOrdersCalls()).toHaveLength(ECOTRACK_SEARCH_MAX_PAGES)
+  })
+
+  it('réponse perdue puis recherche tronquée : reste UNKNOWN, jamais FAILED ni recréée', async () => {
+    seed('Exchange')
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 504, body: {} }
+    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(h.db.t.operations[0].requestStatus).toBe('UNKNOWN')
+    delete fake.state.createResult[ref]
+    const createdBefore = fake.state.created.length
+
+    fillBeyondSearchLimit()
+    // Bien au-delà du délai après lequel une opération introuvable passe en FAILED.
+    h.db.t.operations[0].updatedAt = new Date(Date.now() - 60 * 60_000)
+    fake.state.requests.length = 0
+    await reconcileClaimOperations(VENDOR, CLAIM)
+    expect(h.db.t.operations[0].requestStatus).toBe('UNKNOWN')
+    expect(getOrdersCalls()).toHaveLength(ECOTRACK_SEARCH_MAX_PAGES)
+
+    // Second clic : toujours incertain, aucun nouvel appel create/order.
+    expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' }))
+      .toMatchObject({ ok: false, code: 'uncertain' })
+    expect(fake.state.created).toHaveLength(createdBefore)
+    expect(fake.state.requests.some((r) => r.url.pathname === '/api/v1/create/order')).toBe(false)
+  })
+
+  it('relance après un refus, recherche tronquée : UNKNOWN « incertain », aucun create/order', async () => {
+    seed('Exchange')
+    const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
+    fake.state.createResult[ref] = { status: 200, body: { success: false, error: 10002, message: 'Wilaya fermée' } }
+    await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' })
+    expect(h.db.t.operations[0].requestStatus).toBe('FAILED')
+    delete fake.state.createResult[ref]
+    const createdBefore = fake.state.created.length
+
+    fillBeyondSearchLimit()
+    fake.state.requests.length = 0
+    expect(await createOperation({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR' }))
+      .toEqual({ ok: false, code: 'uncertain', error: 'Statut incertain, vérification en cours.' })
+    expect(h.db.t.operations[0].requestStatus).toBe('UNKNOWN')
+    expect(fake.state.created).toHaveLength(createdBefore)
+    expect(fake.state.requests.some((r) => r.url.pathname === '/api/v1/create/order')).toBe(false)
+    expect(availableActions(await claimRow(), true)).toEqual([])
+  })
+
   it('deux réclamations sur la même commande : chacune crée son propre colis (référence par réclamation)', async () => {
     seed('Exchange')
     const ref = `FLW-${CLAIM.toUpperCase()}-ECH`

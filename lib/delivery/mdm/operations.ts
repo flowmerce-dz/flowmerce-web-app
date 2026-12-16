@@ -121,6 +121,8 @@ export function mdmErrorMessage(err: unknown, phase: 'read' | 'create'): string 
       return phase === 'create'
         ? `${MDM_CARRIER} n’a pas répondu à temps.`
         : `${MDM_CARRIER} n’a pas répondu à temps. Réessayez.`
+    case 'search_incomplete':
+      return `${MDM_CARRIER} n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.detail) return `${MDM_CARRIER} a refusé la demande : ${err.detail}`
       if (err.status && err.status >= 400 && err.status < 500) return `${MDM_CARRIER} a refusé la demande (HTTP ${err.status}).`

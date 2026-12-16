@@ -110,17 +110,30 @@ export function createFakeDb() {
         t.operations.push(row)
         return { ...row }
       },
-      // `select` ignoré ; `orderBy: { updatedAt }` et `take` respectés ; relations claim et parcels jointes.
-      // `parcels: { some: {} }` : opérations qui ont au moins un colis.
-      findMany: async ({ where, orderBy, take }: { where: Record<string, unknown>; orderBy?: { updatedAt?: 'asc' | 'desc' }; take?: number }) => {
+      // `select` ignoré ; `orderBy` (objet ou liste, sur updatedAt / id), `skip` et `take` respectés ;
+      // relations claim et parcels jointes. `parcels: { some: {} }` : opérations qui ont au moins un colis.
+      findMany: async ({ where, orderBy, skip, take }: {
+        where: Record<string, unknown>
+        orderBy?: Record<string, 'asc' | 'desc'> | Record<string, 'asc' | 'desc'>[]
+        skip?: number
+        take?: number
+      }) => {
         const { parcels: parcelFilter, ...rest } = where
         let rows = t.operations.filter((r) => matches(r, rest)
           && (!parcelFilter || t.parcels.some((p) => p.operationId === r.id)))
-        if (orderBy?.updatedAt) {
-          const dir = orderBy.updatedAt === 'asc' ? 1 : -1
-          rows = [...rows].sort((a, b) => dir * ((a.updatedAt as Date).getTime() - (b.updatedAt as Date).getTime()))
+        const keys = (Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : []).flatMap((o) => Object.entries(o))
+        if (keys.length > 0) {
+          const value = (r: Row, k: string) => (r[k] instanceof Date ? (r[k] as Date).getTime() : String(r[k]))
+          rows = [...rows].sort((a, b) => {
+            for (const [k, dir] of keys) {
+              const [x, y] = [value(a, k), value(b, k)]
+              if (x !== y) return (x < y ? -1 : 1) * (dir === 'asc' ? 1 : -1)
+            }
+            return 0
+          })
         }
-        return rows.slice(0, take ?? rows.length).map((o) => ({
+        const from = skip ?? 0
+        return rows.slice(from, from + (take ?? rows.length)).map((o) => ({
           ...o,
           claim:   { vendorId: t.claims.find((c) => c.id === o.claimId)?.vendorId },
           parcels: t.parcels.filter((p) => p.operationId === o.id),

@@ -36,7 +36,7 @@
 //
 // Rien n'est journalisé hormis des identifiants et des codes d'erreur.
 
-import type { DeliveryOperationType, DeliveryProvider } from '@prisma/client'
+import type { DeliveryOperationType, DeliveryParcelRole, DeliveryProvider } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
@@ -170,63 +170,109 @@ interface Targets {
 }
 
 /** Statuts logistiques terminaux : ces opérations ne sont plus interrogées. */
-const TERMINAL_LOGISTIC_STATUSES: ReadonlySet<string> = new Set(['COMPLETED', 'FAILED'])
+const TERMINAL_LOGISTIC_STATUSES = ['COMPLETED', 'FAILED']
+/** Opérations lues par lot en base. */
+const SCAN_BATCH = 500
+/**
+ * Garde-fou : opérations parcourues au plus par passage (lectures en base
+ * seulement). Au-delà, un avertissement est journalisé.
+ */
+const MAX_SCANNED = 20_000
 
 /**
  * Colis non terminés d'opérations créées chez un transporteur suivi par
  * interrogation (opérations avec au moins un colis : les étapes manuelles
  * seules n'en ont pas ; hors opérations terminées), et échanges dont le colis
  * retour reste à trouver.
+ *
+ * Les opérations sont parcourues par lots : une opération dont tous les colis
+ * sont terminés mais qui reste « en cours » (étape manuelle pas encore
+ * confirmée par le marchand) n'a rien à interroger et ne compte pas dans
+ * `MAX_OPERATIONS`. Sans ce parcours, 500 opérations de ce genre, jamais
+ * remises à jour donc toujours en tête du tri, bloqueraient le suivi de
+ * toutes les autres.
  */
 async function pollTargets(claimId?: string): Promise<Targets> {
   const providers = pollingProviders()
-  if (providers.length === 0) return { parcels: [], returnSearches: [] }
-  const ops = await prisma.deliveryOperation.findMany({
-    where: {
-      ...(claimId ? { claimId } : {}),
-      provider:         { in: providers },
-      requestStatus:    'CREATED',
-      logisticStatus:   { notIn: ['COMPLETED', 'FAILED'] },
-      parcels:          { some: {} },
-    },
-    select: {
-      id: true, provider: true, type: true, logisticStatus: true,
-      claim:   { select: { vendorId: true } },
-      parcels: { select: { id: true, role: true, externalParcelId: true, rawStateName: true, updatedAt: true } },
-    },
-    orderBy: { updatedAt: 'asc' },
-    take:    MAX_OPERATIONS,
-  })
-
   const targets: Targets = { parcels: [], returnSearches: [] }
-  for (const op of ops) {
-    const adapter = DELIVERY_ADAPTERS[op.provider]
-    for (const p of op.parcels) {
-      if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName, p.role))) continue
-      targets.parcels.push({
-        parcelId:         p.id,
-        externalParcelId: p.externalParcelId,
-        operationId:      op.id,
-        provider:         op.provider,
-        vendorId:         op.claim.vendorId,
-        updatedAt:        p.updatedAt,
-      })
+  if (providers.length === 0) return targets
+
+  const seen = new Set<string>()
+  let kept = 0
+  for (let skip = 0; kept < MAX_OPERATIONS; skip += SCAN_BATCH) {
+    if (skip >= MAX_SCANNED) {
+      log.warn('delivery.poll_scan_limit', { scanned: skip, kept })
+      break
     }
-    const main = op.parcels.find((p) => p.role === 'NEW')
-    // Colis principal terminé (livré, revenu, échec) : plus rien à attendre du retour.
-    if (op.type === 'EXCHANGE' && op.logisticStatus !== 'FAILED' && main
-        && !TERMINAL_PHASES.has(adapter.parcelPhase(main.rawStateName, main.role))
-        && adapter.exchangeReturnOptional && adapter.findExchangeReturnParcel
-        && !op.parcels.some((p) => p.role === 'RETURN')) {
-      targets.returnSearches.push({
-        operationId:  op.id,
-        provider:     op.provider,
-        vendorId:     op.claim.vendorId,
-        mainParcelId: main.externalParcelId,
-      })
+    const ops = await prisma.deliveryOperation.findMany({
+      where: {
+        ...(claimId ? { claimId } : {}),
+        provider:       { in: providers },
+        requestStatus:  'CREATED',
+        logisticStatus: { notIn: TERMINAL_LOGISTIC_STATUSES },
+        parcels:        { some: {} },
+      },
+      select: {
+        id: true, provider: true, type: true, logisticStatus: true,
+        claim:   { select: { vendorId: true } },
+        parcels: { select: { id: true, role: true, externalParcelId: true, rawStateName: true, updatedAt: true } },
+      },
+      // `id` départage les égalités : l'ordre reste stable d'un lot à l'autre.
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      skip,
+      take:    SCAN_BATCH,
+    })
+
+    for (const op of ops) {
+      if (kept >= MAX_OPERATIONS) break
+      // Une opération mise à jour pendant le parcours peut changer de lot.
+      if (seen.has(op.id)) continue
+      seen.add(op.id)
+      const before = targets.parcels.length + targets.returnSearches.length
+      collectTargets(op, targets)
+      if (targets.parcels.length + targets.returnSearches.length > before) kept++
     }
+    if (ops.length < SCAN_BATCH) break
   }
   return targets
+}
+
+interface PolledOperation {
+  id:             string
+  provider:       DeliveryProvider
+  type:           DeliveryOperationType
+  logisticStatus: string | null
+  claim:          { vendorId: string }
+  parcels:        { id: string; role: DeliveryParcelRole; externalParcelId: string; rawStateName: string | null; updatedAt: Date }[]
+}
+
+/** Colis à interroger d'une opération, et recherche du colis retour d'un échange. */
+function collectTargets(op: PolledOperation, targets: Targets): void {
+  const adapter = DELIVERY_ADAPTERS[op.provider]
+  for (const p of op.parcels) {
+    if (TERMINAL_PHASES.has(adapter.parcelPhase(p.rawStateName, p.role))) continue
+    targets.parcels.push({
+      parcelId:         p.id,
+      externalParcelId: p.externalParcelId,
+      operationId:      op.id,
+      provider:         op.provider,
+      vendorId:         op.claim.vendorId,
+      updatedAt:        p.updatedAt,
+    })
+  }
+  const main = op.parcels.find((p) => p.role === 'NEW')
+  // Colis principal terminé (livré, revenu, échec) : plus rien à attendre du retour.
+  if (op.type === 'EXCHANGE' && op.logisticStatus !== 'FAILED' && main
+      && !TERMINAL_PHASES.has(adapter.parcelPhase(main.rawStateName, main.role))
+      && adapter.exchangeReturnOptional && adapter.findExchangeReturnParcel
+      && !op.parcels.some((p) => p.role === 'RETURN')) {
+    targets.returnSearches.push({
+      operationId:  op.id,
+      provider:     op.provider,
+      vendorId:     op.claim.vendorId,
+      mainParcelId: main.externalParcelId,
+    })
+  }
 }
 
 const isUniqueViolation = (err: unknown) =>

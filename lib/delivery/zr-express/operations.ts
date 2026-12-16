@@ -72,6 +72,8 @@ export function zrErrorMessage(err: unknown, phase: 'read' | 'create'): string {
       return phase === 'create'
         ? 'ZR Express n’a pas répondu à temps. Statut incertain, vérification en cours.'
         : 'ZR Express n’a pas répondu à temps. Réessayez.'
+    case 'search_incomplete':
+      return `ZR Express n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.status === 400 || err.status === 409 || err.status === 422) {
         return `ZR a refusé la demande (HTTP ${err.status})${err.detail ? ` : ${err.detail}` : '.'}`

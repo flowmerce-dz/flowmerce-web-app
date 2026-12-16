@@ -55,6 +55,8 @@ export function zimouErrorMessage(err: unknown, phase: 'read' | 'create'): strin
       return phase === 'create'
         ? `${CARRIER} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${CARRIER} n’a pas répondu à temps. Réessayez.`
+    case 'search_incomplete':
+      return `${CARRIER} n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.detail) return `${CARRIER} a refusé la demande : ${err.detail}`
       if (err.status && err.status >= 400 && err.status < 500) return `${CARRIER} a refusé la demande (HTTP ${err.status}).`

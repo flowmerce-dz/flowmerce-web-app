@@ -75,6 +75,8 @@ export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create', car
       return phase === 'create'
         ? `${carrier} n’a pas répondu à temps. Statut incertain, vérification en cours.`
         : `${carrier} n’a pas répondu à temps. Réessayez.`
+    case 'search_incomplete':
+      return `${carrier} n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.detail) return `${carrier} a refusé la demande : ${err.detail}`
       if (err.status && err.status >= 400 && err.status < 500) return `${carrier} a refusé la demande (HTTP ${err.status}).`

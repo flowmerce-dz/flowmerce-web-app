@@ -41,7 +41,7 @@ const utc = (hhmm: string) => new Date(`2026-12-05T${hhmm}:00+01:00`)
 let seq = 0
 function seedOperation(o: {
   claimId?: string; vendorId?: string; provider?: string; type?: string; logisticStatus?: string | null
-  manualStep?: string | null; parcels?: { tracking: string; role?: 'NEW' | 'RETURN'; rawStateName?: string | null; lastEventAt?: Date | null; updatedAt?: Date }[]
+  manualStep?: string | null; opUpdatedAt?: Date; parcels?: { tracking: string; role?: 'NEW' | 'RETURN'; rawStateName?: string | null; lastEventAt?: Date | null; updatedAt?: Date }[]
 } = {}) {
   const claimId  = o.claimId ?? CLAIM
   const vendorId = o.vendorId ?? VENDOR
@@ -51,7 +51,7 @@ function seedOperation(o: {
   h.db.t.operations.push({
     id: opId, claimId, provider: o.provider ?? 'YALIDINE', type: o.type ?? 'EXCHANGE', requestStatus: 'CREATED',
     logisticStatus: o.logisticStatus === undefined ? 'CREATED' : o.logisticStatus, manualStep: o.manualStep ?? null,
-    manualConfirmedAt: null, completedAt: null, createdAt: now, updatedAt: now,
+    manualConfirmedAt: null, completedAt: null, createdAt: now, updatedAt: o.opUpdatedAt ?? now,
   })
   for (const p of o.parcels ?? [{ tracking: 'yal-NEW1' }]) {
     h.db.t.parcels.push({
@@ -324,6 +324,28 @@ describe('passage quotidien', () => {
     const res = await pollAllParcels({ clock: clock2, budgetMs: 30_000 })
     expect(calls2).toHaveLength(50)
     expect(res.polled).toBe(50)
+  })
+
+  it('plus de 500 opérations sans rien à interroger, plus anciennes : les opérations actives restent suivies', async () => {
+    const old = new Date('2026-11-01T08:00:00Z')
+    // Terminées : exclues par la requête.
+    for (let i = 0; i < 300; i++) {
+      seedOperation({ claimId: `clm-done-${i}`, type: 'REPAIR_RESEND', logisticStatus: 'COMPLETED', opUpdatedAt: old,
+        parcels: [{ tracking: `yal-D${i}`, rawStateName: 'Livré' }] })
+    }
+    // Colis terminés, étape manuelle pas encore confirmée : « en cours » sans fin, jamais remises à jour.
+    for (let i = 0; i < 600; i++) {
+      seedOperation({ claimId: `clm-wait-${i}`, type: 'REFUND', logisticStatus: 'IN_PROGRESS', manualStep: 'REFUND_PAID', opUpdatedAt: old,
+        parcels: [{ tracking: `yal-W${i}`, rawStateName: 'Livré' }] })
+    }
+    seedOperation({ claimId: 'clm-active', type: 'REPAIR_RESEND', parcels: [{ tracking: 'yal-ACTIVE' }] })
+    history('yal-ACTIVE', [['Expédié', '11:00']])
+
+    const clock = fakeClock()
+    const calls = trackCalls(clock)
+    const res = await pollAllParcels({ clock })
+    expect(calls.map((c) => c.tracking)).toEqual(['yal-ACTIVE'])
+    expect(res).toMatchObject({ polled: 1, newEvents: 1, errors: 0 })
   })
 
   it('un marchand en erreur n’empêche pas les autres ; quota atteint : ce compte attend le prochain passage', async () => {

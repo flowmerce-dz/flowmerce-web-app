@@ -84,6 +84,8 @@ export function noestErrorMessage(err: unknown, phase: 'read' | 'create'): strin
       return phase === 'create'
         ? `${NOEST_CARRIER} n’a pas répondu à temps.`
         : `${NOEST_CARRIER} n’a pas répondu à temps. Réessayez.`
+    case 'search_incomplete':
+      return `${NOEST_CARRIER} n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.detail) return `${NOEST_CARRIER} a refusé la demande : ${err.detail}`
       if (err.status && err.status >= 400 && err.status < 500) return `${NOEST_CARRIER} a refusé la demande (HTTP ${err.status}).`
