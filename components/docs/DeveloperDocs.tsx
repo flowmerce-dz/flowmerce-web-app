@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useState, useEffect } from 'react'
+import { flushSync } from 'react-dom'
 import { DocsTabs } from '@/components/docs/DocsTabs'
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -386,6 +387,16 @@ export function DeveloperDocs() {
   function selectLang(lang: Lang) {
     setActiveLang(lang)
     try { localStorage.setItem(LANG_KEY, lang) } catch {}
+  }
+
+  // Le bloc « Suivi sur Telegram » n'est rendu que dans le scénario A : on
+  // l'affiche d'abord, puis on y descend. Sans JavaScript, l'ancre suffit
+  // (le scénario A est celui rendu par défaut).
+  function showTelegramDoc(e: React.MouseEvent<HTMLAnchorElement>) {
+    e.preventDefault()
+    flushSync(() => setScenario('A'))
+    document.getElementById('a-telegram')?.scrollIntoView()
+    history.replaceState(null, '', '#a-telegram')
   }
 
   return (
@@ -820,7 +831,7 @@ if (![1].includes(form.version)) {
   "telegramUrl":           "https://t.me/FlowmerceRetoursBot?start=fmg_…"   // facultatif
 }`}
                   />
-                  <div className="bg-brand-soft border border-line rounded-card p-4 text-sm text-ink">
+                  <div id="a-telegram" className="scroll-mt-24 bg-brand-soft border border-line rounded-card p-4 text-sm text-ink">
                     <p className="font-semibold mb-1">Suivi sur Telegram — <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">telegramUrl</code></p>
                     <p>
                       Quand ce champ est présent, affichez au client un bouton « Suivre sur Telegram » vers ce lien, ouvert dans un nouvel onglet
@@ -1171,6 +1182,42 @@ if (![1].includes(form.version)) {
             </section>
           </div>
         )}
+
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {/* SUIVI PAR LE CLIENT (commun aux deux modes)                         */}
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+
+        <section>
+          <h2 id="suivi-client" className="scroll-mt-24 text-xl font-bold text-ink mb-2">Suivi par le client</h2>
+          <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
+            Le client suit ses demandes de toutes les boutiques Flowmerce sur une page hébergée par Flowmerce.
+            Aucun appel API : il se connecte avec un code envoyé à l&apos;adresse e-mail de sa demande.
+            Il y voit le statut, la décision et le commentaire de la boutique, jamais le score de fraude ni les notes internes.
+          </p>
+          <div className="space-y-4">
+            <p className="text-sm text-ink">
+              <code className="font-mono text-sm [overflow-wrap:anywhere]">https://www.flowmerce-dz.com/mes-retours</code> — même adresse pour
+              toutes les boutiques, sans paramètre ni clé.
+            </p>
+            <CodeBlock
+              lang="HTML"
+              code={`<a href="https://www.flowmerce-dz.com/mes-retours">Suivre mes retours</a>`}
+            />
+            <p className="text-sm text-body leading-relaxed">
+              La page hébergée (scénario B) propose déjà ce lien sur son écran « Demande envoyée ». Avec le formulaire
+              embarqué (scénario A), placez-le vous-même : écran de confirmation, espace client, e-mail de commande.
+              Pour le suivi sur Telegram, affichez aussi le lien{' '}
+              <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">telegramUrl</code> de la réponse :{' '}
+              <a
+                href="#a-telegram"
+                onClick={showTelegramDoc}
+                className="font-medium text-brand-ink hover:underline rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                voir Suivi sur Telegram
+              </a>.
+            </p>
+          </div>
+        </section>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
         {/* SIGNALER UN REFUS À LA LIVRAISON (commun aux deux modes)            */}
