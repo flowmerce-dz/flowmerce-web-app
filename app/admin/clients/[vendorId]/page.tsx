@@ -15,9 +15,17 @@ import {
 import { VendorDetailActions } from "@/components/admin/VendorDetailActions";
 import { DocumentReviewSection } from "@/components/admin/DocumentReviewSection";
 import { VendorClaimsTable } from "@/components/admin/VendorClaimsTable";
+import { fraudLevelFor, thresholdToLevel, type FraudLevel } from "@/lib/fraud-levels";
 
 /** Nombre de réclamations affichées sur la fiche ; le reste vit sur `/claims`. */
 const RECENT_CLAIMS = 5;
+
+/** Couleur du badge « Seuil anti-fraude » : rouge = alerte le plus. */
+const FRAUD_LEVEL_TONE: Record<FraudLevel, { color: string; bg: string; border: string }> = {
+  STRICT:   { color: "text-error",   bg: "bg-error/8",   border: "border-error/25" },
+  BALANCED: { color: "text-warning", bg: "bg-warning/8", border: "border-warning/25" },
+  FLEXIBLE: { color: "text-success", bg: "bg-success/8", border: "border-success/25" },
+};
 
 export default async function AdminVendorDetailPage({
   params,
@@ -78,12 +86,12 @@ export default async function AdminVendorDetailPage({
   const acceptedTypesLabels =
     policy?.acceptedTypes?.map((t) => CLAIM_TYPE_LABELS[t] ?? t).join(", ") ?? "Non configuré";
 
+  // Niveau et libellé : même conversion que la page marchand (lib/fraud-levels).
   const fraudLevel = policy
-    ? policy.fraudScoreThreshold >= 80
-      ? { label: "Tolérant", color: "text-success", bg: "bg-success/8", border: "border-success/25" }
-      : policy.fraudScoreThreshold >= 55
-      ? { label: "Équilibré", color: "text-warning", bg: "bg-warning/8", border: "border-warning/25" }
-      : { label: "Strict", color: "text-error", bg: "bg-error/8", border: "border-error/25" }
+    ? {
+        label: fraudLevelFor(policy.fraudScoreThreshold).label,
+        ...FRAUD_LEVEL_TONE[thresholdToLevel(policy.fraudScoreThreshold)],
+      }
     : null;
 
   const requestedTypes        = vendor.requestedDocuments as string[];

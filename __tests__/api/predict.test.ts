@@ -11,6 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { FRAUD_LEVELS } from '@/lib/fraud-levels'
 
 const mockPrisma = {
   predictionLog: { create: vi.fn().mockResolvedValue({}) },
@@ -221,6 +222,27 @@ describe('POST /api/predict', () => {
       expect.objectContaining({ Fraud_Score: 85, Is_Suspicious: 1 }),
       expect.anything(),
     )
+  })
+
+  // Niveaux de protection (lib/fraud-levels) : un seuil bas alerte davantage.
+  it.each([
+    ['STRICT',   1],
+    ['FLEXIBLE', 0],
+  ])('score de 50 avec le niveau %s : Is_Suspicious = %i', async (id, expected) => {
+    const policy = keyRecord.vendor.returnPolicy
+    const before = policy.fraudScoreThreshold
+    policy.fraudScoreThreshold = FRAUD_LEVELS.find((l) => l.id === id)!.threshold
+    try {
+      const { POST } = await import('@/app/api/predict/route')
+      await POST(requete({ ...corpsValide, Fraud_Score: 50, Is_Suspicious: 0 }))
+
+      expect(mockML.callMLPredict).toHaveBeenCalledWith(
+        expect.objectContaining({ Fraud_Score: 50, Is_Suspicious: expected }),
+        expect.anything(),
+      )
+    } finally {
+      policy.fraudScoreThreshold = before
+    }
   })
 
   // ── Contrat ML ──────────────────────────────────────────────────────────

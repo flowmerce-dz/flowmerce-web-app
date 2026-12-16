@@ -1185,7 +1185,7 @@ if (![1].includes(form.version)) {
             est compté (appel idempotent).
           </p>
           <div className="space-y-4">
-            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://flowmerce.app/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
+            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://www.flowmerce-dz.com/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
             <CodeBlock
               lang="JSON — requête"
               code={`{
