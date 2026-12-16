@@ -78,7 +78,7 @@ const FRAUD_SIGNALS = [
 ];
 
 // Bornes calées sur les seuils configurables réels (FRAUD_LEVELS dans
-// app/dashboard/return-policy) : 40 flexible, 70 équilibré, 85 strict.
+// lib/fraud-levels.ts) : 40 strict, 70 équilibré, 85 flexible.
 const FRAUD_BANDS = [
   { label: "Faible", range: "0 à 39", tone: "text-risk-low-2" },
   { label: "À surveiller", range: "40 à 70", tone: "text-risk-mid-2" },
@@ -169,7 +169,7 @@ function DashboardPreview() {
           <span className="size-2 rounded-full bg-risk-low-2" />
         </div>
         <span className="flex-1 truncate text-center text-xs text-muted">
-          flowmerce.app/dashboard
+          flowmerce-dz.com/dashboard
         </span>
         <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
           Temps réel
@@ -383,8 +383,8 @@ export default function HomePage() {
               </dl>
 
               <p className="mt-6 border-t border-rule pt-5 text-sm text-ink-2">
-                Seuil d’alerte au choix : 40 en mode flexible, 70 en équilibré
-                (par défaut), 85 en strict.
+                Seuil d’alerte au choix : 40 en mode strict, 70 en équilibré
+                (par défaut), 85 en flexible.
               </p>
             </div>
           </div>

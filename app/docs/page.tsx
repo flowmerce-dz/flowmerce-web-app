@@ -61,7 +61,7 @@ const STEPS = [
     icon: ShieldCheck,
     title: "Réglez votre tolérance à la fraude",
     time: "trois niveaux",
-    body: "Le seuil d’alerte se choisit entre 40 en mode flexible, 70 en équilibré (recommandé, valeur par défaut) et 85 en strict. Une alerte se déclenche aussi au-delà de 4 retours pour un même client.",
+    body: "Le seuil d’alerte se choisit entre 40 en mode strict, 70 en équilibré (recommandé, valeur par défaut) et 85 en flexible : plus il est bas, plus les alertes sont nombreuses. Une alerte se déclenche aussi au-delà de 4 retours pour un même client.",
   },
   {
     icon: KeyRound,

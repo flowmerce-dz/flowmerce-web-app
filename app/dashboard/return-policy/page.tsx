@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { categoryLabel, vendorCategoryList } from "@/lib/vendor-categories";
 import { VendorAccessGuard } from "@/components/vendor/VendorAccessGuard";
 import { BTN_PRIMARY, Notice, PageHeader } from "@/components/dashboard/ui";
+import { FRAUD_LEVELS, fraudLevelFor, thresholdToLevel } from "@/lib/fraud-levels";
 import {
   CheckCircle2,
   AlertCircle,
@@ -48,49 +49,6 @@ const CATEGORY_RULES: { value: CategoryRule; label: string; desc: string }[] = [
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
-
-type FraudLevel = "STRICT" | "BALANCED" | "FLEXIBLE";
-
-const FRAUD_LEVELS: {
-  id: FraudLevel;
-  label: string;
-  tagline: string;
-  impact: string;
-  warning?: string;
-  threshold: number;
-  badge?: string;
-}[] = [
-  {
-    id: "STRICT",
-    label: "Strict",
-    tagline: "Réduit fortement les abus",
-    impact: "Meilleure protection de vos revenus",
-    warning: "Peut bloquer certains clients légitimes",
-    threshold: 85,
-  },
-  {
-    id: "BALANCED",
-    label: "Équilibré",
-    tagline: "Bon compromis sécurité / ventes",
-    impact: "Idéal pour la grande majorité des boutiques",
-    threshold: 70,
-    badge: "Recommandé",
-  },
-  {
-    id: "FLEXIBLE",
-    label: "Flexible",
-    tagline: "Favorise les ventes",
-    impact: "Moins de friction, meilleure conversion",
-    warning: "Accepte davantage de risques d'abus",
-    threshold: 40,
-  },
-];
-
-function thresholdToLevel(t: number): FraudLevel {
-  if (t >= 80) return "STRICT";
-  if (t >= 55) return "BALANCED";
-  return "FLEXIBLE";
-}
 
 const defaultPolicy: Policy = {
   allowRefusalOnDelivery: false,
@@ -209,7 +167,7 @@ export default function ReturnPolicyPage() {
     setPolicy((p) => ({ ...p, [key]: value }));
 
   const currentFraudLevel = thresholdToLevel(policy.fraudScoreThreshold);
-  const fraudLevelLabel   = FRAUD_LEVELS.find((f) => f.id === currentFraudLevel)?.label ?? "Équilibré";
+  const fraudLevelLabel   = fraudLevelFor(policy.fraudScoreThreshold).label;
 
   // Règles par catégorie : seulement à partir de deux catégories vendues.
   const ownedCategories = vendorCategoryList(vendorCategories);
