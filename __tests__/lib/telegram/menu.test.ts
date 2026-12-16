@@ -99,6 +99,59 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
     expect(text).toContain('Exchange approved')
   })
 
+  describe('client : « message de la boutique » sur la fiche', () => {
+    const INTERNAL = 'Client connu pour abus, ne pas lui dire.'
+    const T0 = '2026-12-03T10:00:00.000Z'
+    const T1 = '2026-12-04T10:00:00.000Z'
+    async function detail(prediction: unknown) {
+      m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
+      m.prisma.claim.findUnique.mockResolvedValue({
+        orderId: 'CMD-1', productName: 'Casque', status: 'APPROVED', aiDecision: 'Repair', type: 'EXCHANGE',
+        createdAt: new Date('2026-12-02T10:00:00Z'), mlInput: {}, description: '',
+        prediction, vendor: { companyName: 'Boutique X' },
+        decisionEvents: [{ createdAt: new Date(T0), newStatus: 'APPROVED' }],
+      })
+      await press('cd:claim-mine:0', 'fr', 'customer')
+      return edited().text
+    }
+
+    it('motif d’une correction (note interne) : jamais affiché', async () => {
+      const text = await detail({ override: { resolution: 'Repair', mlDecision: 'Exchange', note: INTERNAL, at: T1, by: 'u1' } })
+      expect(text).not.toContain(INTERNAL)
+      expect(text).not.toContain('Message de la boutique')
+    })
+
+    it('commentaire de la décision : affiché, sans changement de la recommandation', async () => {
+      const text = await detail({ vendorNote: 'Merci de votre patience', vendorNoteAt: T0 })
+      expect(text).toContain('💬 Message de la boutique :')
+      expect(text).toContain('« Merci de votre patience »')
+    })
+
+    it('commentaire de la décision : affiché, avec changement de la recommandation', async () => {
+      const text = await detail({
+        override:   { resolution: 'Repair', mlDecision: 'Exchange', note: 'Réparation plutôt', at: T0, by: 'u1' },
+        vendorNote: 'Réparation plutôt', vendorNoteAt: T0,
+      })
+      expect(text).toContain('« Réparation plutôt »')
+    })
+
+    it('commentaire suivi d’une correction : masqué, motif interne jamais affiché', async () => {
+      const text = await detail({
+        override:   { resolution: 'Repair', mlDecision: 'Exchange', note: INTERNAL, at: T1, by: 'u1' },
+        vendorNote: 'Échange accordé', vendorNoteAt: T0,
+      })
+      expect(text).not.toContain('Échange accordé')
+      expect(text).not.toContain(INTERNAL)
+      expect(text).not.toContain('Message de la boutique')
+    })
+
+    it('donnée mal formée : fiche affichée, sans message', async () => {
+      const text = await detail({ vendorNote: 42, override: 'Repair' })
+      expect(text).toContain('<b>CMD-1</b>')
+      expect(text).not.toContain('Message de la boutique')
+    })
+  })
+
   it('vendeur : la fiche est cherchée DANS sa boutique, hors refus d’office', async () => {
     m.prisma.telegramLink.findMany.mockResolvedValue([vendorLink])
     m.prisma.claim.findFirst.mockResolvedValue(null)

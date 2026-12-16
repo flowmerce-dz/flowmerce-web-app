@@ -25,6 +25,7 @@ import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { isVendorDecision, type ClaimTypeValue } from '@/lib/constants'
 import { extractReturnReason } from '@/lib/services/product-returns'
+import { customerVisibleNote } from '@/lib/claim-customer-note'
 import { DECISION_LABELS, TYPE_LABELS, reasonLabel } from '@/lib/whatsapp/claim-templates'
 import {
   answerCallbackQuery,
@@ -213,7 +214,8 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
   const firstEvent    = claim.decisionEvents[0]?.createdAt ?? null
   const decisionEvent = [...claim.decisionEvents].reverse().find((e) => e.newStatus === 'APPROVED' || e.newStatus === 'REJECTED')
   const reason = extractReturnReason(claim.mlInput, claim.description)
-  const note   = (claim.prediction as { override?: { note?: unknown } } | null)?.override?.note
+  // Jamais `override.note` : il peut porter le motif interne d'une correction.
+  const note   = customerVisibleNote(claim.prediction)
 
   const lines = [
     `📦 <b>${esc(claim.orderId)}</b> · ${esc(claim.vendor.companyName)}`,
@@ -228,8 +230,8 @@ async function customerDetailScreen(ctx: ChatContext, claimId: string, backPage:
     const d = decisionTitle(claim.status as 'APPROVED' | 'REJECTED', isVendorDecision(claim.aiDecision) ? claim.aiDecision : null, ctx.lang)
     lines.push('', `${d.emoji} <b>${t.decisionLabel}${sep(ctx.lang)}${d.title}</b>`)
   }
-  if (typeof note === 'string' && note.trim()) {
-    lines.push('', `💬 ${t.shopMessage}${sep(ctx.lang).trimEnd()}`, `« ${esc(note.trim().slice(0, 500))} »`)
+  if (note) {
+    lines.push('', `💬 ${t.shopMessage}${sep(ctx.lang).trimEnd()}`, `« ${esc(note.slice(0, 500))} »`)
   }
 
   return { text: lines.filter((l): l is string => l !== null).join('\n'), keyboard: [back, [{ text: t.btnHome, callback: 'h' }]] }
