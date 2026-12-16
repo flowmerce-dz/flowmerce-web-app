@@ -11,6 +11,8 @@ import {
   FileText,
   GitBranch,
   KeyRound,
+  ListChecks,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   UserPlus,
@@ -70,6 +72,13 @@ const STEPS = [
     body: "C’est elle qui relie vos commandes à Flowmerce. Cinq clés actives maximum, et la valeur complète ne s’affiche qu’une seule fois à la création : copiez-la tout de suite.",
     link: { label: "Générer une clé", href: "/dashboard/api-keys" },
   },
+  {
+    icon: Send,
+    title: "Recevez les réclamations sur Telegram",
+    time: "facultatif",
+    body: "Dans Notifications, cliquez sur « Connecter Telegram », puis sur « Démarrer » dans Telegram. Chaque nouvelle réclamation vous arrive avec la recommandation de l’IA. S’il y a du nouveau, un résumé arrive aussi chaque matin à 9 h. Les messages sont en arabe, en anglais et en français.",
+    link: { label: "Ouvrir les notifications", href: "/dashboard/notifications" },
+  },
 ];
 
 const DAILY = [
@@ -86,7 +95,57 @@ const DAILY = [
   {
     icon: Bell,
     title: "Le client est prévenu",
-    body: "Chaque décision part par email au client, et reste horodatée dans l’historique de la réclamation en cas de litige.",
+    body: "Chaque décision part par e-mail au client, et sur Telegram s’il suit sa demande. Elle reste horodatée dans l’historique de la réclamation en cas de litige.",
+  },
+];
+
+// Suivi par le client : /mes-retours (lib/customer-history.ts, app/mes-retours)
+// et le bot client Telegram (lib/telegram). Chaque ligne correspond à ce que
+// la page et le bot affichent réellement.
+const TRACKING = [
+  {
+    icon: ListChecks,
+    title: "Sur la page Mes retours",
+    body: [
+      "Il saisit l’adresse e-mail de sa demande et reçoit un code à 6 chiffres. Il voit alors ses demandes dans toutes les boutiques qui utilisent Flowmerce. L’accès dure 10 minutes.",
+      "Après l’envoi d’une demande sur le formulaire Flowmerce, le bouton « Suivre mes retours » l’y mène.",
+    ],
+  },
+  {
+    icon: Send,
+    title: "Sur Telegram",
+    body: [
+      "Après l’envoi de sa demande, il appuie sur « Suivre sur Telegram », puis sur « Démarrer ». Le lien est valable 30 minutes.",
+      "Il reçoit le passage en examen, puis votre décision, en arabe, en anglais et en français.",
+      "Le bouton est déjà sur le formulaire Flowmerce. Sur votre propre formulaire, votre développeur l’ajoute.",
+    ],
+  },
+];
+
+const CUSTOMER_SEES = [
+  "Le statut de chaque demande",
+  "Votre décision, une fois prise",
+  "Le commentaire ajouté à votre décision",
+  "L’historique daté de la demande",
+];
+
+const CUSTOMER_NEVER_SEES = [
+  "Son score de fraude",
+  "Vos notes internes",
+  "La recommandation de l’IA avant votre décision",
+];
+
+// Score de fraude : lib/fraud-score.ts (dossier commun à toutes les boutiques)
+// et lib/services/product-issues.ts (retours expliqués par un problème
+// produit). Ni seuils de détection ni garde-fous : ils aideraient un fraudeur.
+const FRAUD_FACTS = [
+  {
+    title: "Partagé, sans rien dévoiler",
+    body: "Chaque boutique voit le score sur 100. Jamais le nom des autres boutiques, leurs commandes ni le détail de leurs retours.",
+  },
+  {
+    title: "Un produit défectueux compte moins",
+    body: "Quand plusieurs autres clients ont eu le même problème sur le même produit, ce retour pèse moins dans le score du client, ou plus du tout. Un changement d’avis, lui, compte normalement.",
   },
 ];
 
@@ -141,6 +200,7 @@ export default function DocsMerchantPage() {
                     "Choisir manuel ou automatique",
                     "Régler le seuil de fraude",
                     "Générer la clé API",
+                    "Recevoir les réclamations sur Telegram",
                     "Traiter les réclamations au quotidien",
                   ].map((t) => (
                     <li key={t} className="flex gap-2">
@@ -252,6 +312,89 @@ export default function DocsMerchantPage() {
                   </Card>
                 );
               })}
+            </div>
+          </section>
+
+          {/* Suivi par le client */}
+          <section>
+            <h2 className="text-2xl font-extrabold tracking-[-0.02em] text-ink mb-2">
+              Votre client suit sa demande
+            </h2>
+            <p className="text-[15px] text-body leading-relaxed mb-6 max-w-2xl">
+              Sans compte, et sans avoir à vous écrire. Il choisit l’un ou l’autre.
+            </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {TRACKING.map((t) => {
+                const Icon = t.icon;
+                return (
+                  <Card key={t.title}>
+                    <Icon size={18} strokeWidth={STROKE} className="text-brand-ink mb-3" aria-hidden />
+                    <h3 className="text-sm font-bold text-ink mb-2">{t.title}</h3>
+                    {t.body.map((p) => (
+                      <p key={p} className="mt-2 first-of-type:mt-0 text-[13px] text-body leading-relaxed">
+                        {p}
+                      </p>
+                    ))}
+                  </Card>
+                );
+              })}
+            </div>
+
+            <Card className="mt-4">
+              <div className="grid gap-6 sm:grid-cols-2">
+                <div>
+                  <h3 className="text-sm font-bold text-ink mb-3">Ce qu’il voit</h3>
+                  <ul className="space-y-2 text-[13px] text-body list-none p-0">
+                    {CUSTOMER_SEES.map((t) => (
+                      <li key={t} className="flex gap-2">
+                        <span aria-hidden className="text-brand-ink">•</span>
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-ink mb-3">Ce qu’il ne voit jamais</h3>
+                  <ul className="space-y-2 text-[13px] text-body list-none p-0">
+                    {CUSTOMER_NEVER_SEES.map((t) => (
+                      <li key={t} className="flex gap-2">
+                        <span aria-hidden className="text-brand-ink">•</span>
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </Card>
+
+            <p className="mt-4 text-[13px] text-faint leading-relaxed">
+              Vous pouvez aussi mettre un lien « Suivre mes retours » sur votre site, dans
+              le menu ou le pied de page par exemple. Il pointe vers{" "}
+              <span className="font-mono [overflow-wrap:anywhere] text-body">https://www.flowmerce-dz.com/mes-retours</span>,
+              la même adresse pour toutes les boutiques : rien à configurer.{" "}
+              <Link href="/mes-retours" className={`font-semibold text-brand-ink hover:underline rounded-control ${FOCUS}`}>
+                Voir la page Mes retours
+              </Link>
+            </p>
+          </section>
+
+          {/* Score de fraude */}
+          <section>
+            <h2 className="text-2xl font-extrabold tracking-[-0.02em] text-ink mb-2">
+              Un score de fraude commun et juste
+            </h2>
+            <p className="text-[15px] text-body leading-relaxed mb-6 max-w-2xl">
+              Le score de risque d’un client est le même dans toutes les boutiques Flowmerce.
+            </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {FRAUD_FACTS.map((f) => (
+                <Card key={f.title}>
+                  <h3 className="text-sm font-bold text-ink mb-2">{f.title}</h3>
+                  <p className="text-[13px] text-body leading-relaxed">{f.body}</p>
+                </Card>
+              ))}
             </div>
           </section>
 
