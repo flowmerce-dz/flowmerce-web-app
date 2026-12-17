@@ -184,15 +184,17 @@ node scripts/youcan-local/run.mjs node node_modules/jiti/lib/jiti-cli.mjs script
 
 Après la transaction, le seed écrit dans le `.env` de l'app `FLOWMERCE_BASE_URL`, `FLOWMERCE_CLIENT_ID`, `FLOWMERCE_CLIENT_SECRET` et `FLOWMERCE_REDIRECT_URI=http://localhost:3000/flowmerce/callback`. `FLOWMERCE_BASE_URL` reprend `NEXT_PUBLIC_BASE_URL` de `.env.youcan.local` (fournie par le lanceur) quand c'est exactement `http://localhost:<port>` ou `http://127.0.0.1:<port>`. Sinon, elle vaut `http://localhost:3001`. Le seed affiche la valeur retenue. Il retire `FLOWMERCE_API_URL`, l'ancien nom de `FLOWMERCE_BASE_URL`. Toutes les autres lignes restent intactes, en particulier `FLOWMERCE_ENCRYPTION_KEY`, et les fins de ligne sont conservées. Avant toute écriture, le seed vérifie que le fichier existe, qu'il s'appelle `.env`, qu'il est hors de ce dépôt et que git l'ignore dans le dépôt de l'app. Sinon, il refuse et n'écrit rien, ni en base ni dans le fichier. Il affiche le `client_id` et « secret écrit dans <chemin> ».
 
-Si l'écriture du fichier échoue après la transaction (par exemple `EPERM` sous Windows, quand un éditeur ou `youcan app dev` garde le fichier ouvert), le seed sort en erreur avec le code de l'erreur et le chemin. **La base a déjà reçu le nouveau secret** : celui du `.env` ne fonctionne plus. Fermez ce qui garde le fichier ouvert, puis relancez le seed. Le secret n'est jamais affiché, même dans ce cas.
+Si l'écriture du fichier échoue après la transaction (par exemple `EPERM` sous Windows, quand un éditeur ou l'app lancée par `pnpm dev` garde le fichier ouvert), le seed sort en erreur avec le code de l'erreur et le chemin. **La base a déjà reçu le nouveau secret** : celui du `.env` ne fonctionne plus. Fermez ce qui garde le fichier ouvert, puis relancez le seed. Le secret n'est jamais affiché, même dans ce cas.
 
-**Après la commande, relancez `youcan app dev`** : l'app ne relit son `.env` qu'au démarrage. **Relancer la commande change le secret** : l'ancien cesse aussitôt de fonctionner (réponse 401 `invalid_client`), relancez donc `youcan app dev` à chaque fois.
+**Lancer l'app : `pnpm dev`, dans le dossier de l'app** (`..\youCan\flowmerce-youcan-app`). La CLI YouCan n'est pas installée globalement : `pnpm dev` lance le script `dev` du `package.json` de l'app, c'est-à-dire `youcan app dev` avec la CLI du projet. La CLI démarre l'app (Nuxt) sur le port 3000 et lui donne `APP_URL`, `YOUCAN_API_KEY` et `YOUCAN_API_SECRET` par l'environnement, sans les écrire dans le `.env` de l'app. Une commande `youcan …` tapée seule échoue (« commande introuvable ») : écrivez `pnpm youcan …` dans le dossier de l'app.
 
-**Libérez le port 3000 avant de lancer l'app.** Si 3000 est occupé, `youcan app dev` prend le port libre suivant, alors que la `redirect_uri` enregistrée chez Flowmerce est figée sur `http://localhost:3000/flowmerce/callback`. Le retour de Flowmerce n'atteindrait pas l'app, et la connexion n'aboutirait pas. Sous PowerShell, `Get-NetTCPConnection -LocalPort 3000` montre le processus qui occupe le port.
+**Après la commande, relancez `pnpm dev`** : l'app ne relit son `.env` qu'au démarrage. **Relancer la commande change le secret** : l'ancien cesse aussitôt de fonctionner (réponse 401 `invalid_client`), relancez donc `pnpm dev` à chaque fois.
+
+**Libérez le port 3000 avant de lancer l'app.** Si 3000 est occupé, la CLI prend le port libre suivant, alors que la `redirect_uri` enregistrée chez Flowmerce est figée sur `http://localhost:3000/flowmerce/callback`. Le retour de Flowmerce n'atteindrait pas l'app, et la connexion n'aboutirait pas. Sous PowerShell, `Get-NetTCPConnection -LocalPort 3000` montre le processus qui occupe le port.
 
 Parcours de connexion :
 
-1. Démarrez Flowmerce local (`next dev` par le lanceur, port 3001), puis l'app (`youcan app dev`, port 3000 libéré).
+1. Démarrez Flowmerce local (`next dev` par le lanceur, port 3001), puis l'app (`pnpm dev` dans le dossier de l'app, port 3000 libéré).
 2. Dans l'app Flowmerce de l'admin YouCan, vérifiez le formulaire, acceptez les conditions et cliquez sur « Connecter Flowmerce ». L'app prépare la demande et ouvre un **nouvel onglet** sur la page d'autorisation Flowmerce, `http://localhost:3001/connect/authorize?request=fmr_…`. Si aucun onglet ne s'ouvre, cliquez sur le lien « Si rien ne s'est ouvert, continuez vers Flowmerce » affiché par l'app : l'onglet qu'il ouvre reste lui aussi relié à l'app. La demande est valable 10 minutes.
 3. Dans cet onglet, connectez-vous avec le vendeur A, B ou C (e-mails dans le tableau « Vendeurs de test ») et le mot de passe `LOCAL_SEED_VENDOR_PASSWORD` de `.env.youcan.local`. A et B sont APPROVED, C est PENDING. Après la connexion, vous revenez sur la page d'autorisation.
    - La page propose « Se connecter » quand l'adresse e-mail transmise par l'app est celle d'un compte Flowmerce existant.
@@ -206,7 +208,48 @@ Parcours de connexion :
 
 Cette garantie tient à trois protections ensemble. Le relais ne transmet le code qu'à l'iframe qui a ouvert l'onglet, vers l'origine exacte de `APP_URL`. La session impose que la fin de connexion porte le jeton de session YouCan de la boutique qui a préparé la demande. Le filtre des messages qantra empêche une autre page de remplacer ce jeton. Cette garantie porte sur l'app et sa clé API, pas sur la liaison côté Flowmerce : Flowmerce active la liaison dès « Autoriser », avant l'échange du code. Un lien autorisé ailleurs laisse donc une liaison active dans Flowmerce, sans qu'aucune clé ne soit remise à l'app. C'est un défaut connu de Flowmerce, dont la correction est reportée.
 
-`APP_URL` vient de `youcan app dev` : c'est l'URL du tunnel, ou `http://localhost:<port>` avec `--no-tunnel`. Il n'y a rien à écrire dans le `.env` de l'app. Si `APP_URL` manque ou n'est pas valable, la page de retour répond 503 « Connexion non terminée », et le journal de l'app en donne la cause sans afficher la valeur.
+`APP_URL` vient de la CLI lancée par `pnpm dev` : c'est l'URL du tunnel, ou `http://localhost:<port>` sans tunnel (`pnpm dev --no-tunnel`, ou tunnel impossible, voir plus bas). Il n'y a rien à écrire dans le `.env` de l'app.
+
+**Tunnel impossible.** `pnpm dev` ouvre un tunnel cloudflared pour que YouCan puisse joindre l'app. S'il n'y parvient pas (souvent un problème de DNS), la CLI écrit `could not establish a tunnel, using localhost instead` et continue avec `http://localhost:3000`. C'est suffisant pour l'étape 1 et pour « Ouvrir Flowmerce » : ces parcours passent par l'iframe et par votre navigateur. En revanche, YouCan ne peut pas livrer de webhook à `localhost` : la désinstallation n'atteint pas l'app. Dans ce cas, passez le DNS de la machine à `1.1.1.1` puis relancez `pnpm dev`, ou simulez la désinstallation avec le script décrit ci-dessous.
+
+### Ouvrir Flowmerce et désinstallation (étape 2)
+
+**« Ouvrir Flowmerce ».** Une fois la boutique connectée, la carte « Flowmerce » de l'app propose le bouton « Ouvrir Flowmerce » dans les états actif, en attente de validation, documents demandés et refusé, comme l'app Shopify. Il n'apparaît pas quand la plateforme est suspendue. Au clic, l'app ouvre tout de suite un onglet vide, sans lien vers l'app (`opener` coupé). Elle demande ensuite à Flowmerce un **ticket de connexion** (`POST /api/partners/login-tickets`, avec la clé API de la liaison), puis dirige l'onglet vers `http://localhost:3001/connect/entree?ticket=fmt_…`. Flowmerce consomme le ticket, ouvre la session du vendeur lié et affiche son tableau de bord.
+
+- Le ticket est **à usage unique et valable 60 secondes**. Chaque clic en demande un nouveau. L'app n'accepte qu'une adresse sur l'origine exacte de `FLOWMERCE_BASE_URL`, avec le chemin `/connect/entree`, et ne journalise jamais l'adresse ni le ticket.
+- L'app affiche aussi le lien « Si rien ne s'ouvre, cliquez ici (valable 60 secondes) ». Il ouvre le même ticket dans un nouvel onglet, sans lien vers l'app ni référent. Un ticket déjà utilisé, ou expiré, mène à `/connect/erreur` : cliquez de nouveau sur « Ouvrir Flowmerce ».
+- La session ouverte par le ticket remplace celle que le navigateur avait déjà sur `localhost:3001`. Pour garder un autre compte ouvert à côté, utilisez une fenêtre de navigation privée.
+- Limites : 20 tickets par minute et par boutique côté app, 30 par minute et par clé côté Flowmerce. Au-delà, l'app affiche « Ouverture impossible » avec un message d'attente.
+- Si Flowmerce refuse la clé (`invalid_key`), l'app passe la connexion à « coupée » et propose de reconnecter la boutique. Si la plateforme est suspendue (`partner_not_approved`), elle l'indique.
+
+**Désinstallation : ce que fait l'app.** Quand le marchand désinstalle l'app, YouCan envoie le webhook `app.uninstalled` à `<APP_URL>/webhooks/app.uninstalled`, signé par HMAC-SHA256 avec `YOUCAN_API_SECRET` (en-tête `x-youcan-signature`). La route vérifie la signature, refuse (400) un corps illisible ou un `event_name` différent du nom de l'adresse, puis appelle les gestionnaires : celui du modèle (sessions de la boutique) et celui de Flowmerce.
+
+- **Boutique visée** : d'abord la connexion dont l'identifiant YouCan vaut `data.store_id` (toutes, si la boutique a changé de slug), sinon celle dont le slug vaut `data.store_slug`, sinon celle dont le slug vaut `data.store_id`.
+- **Révocation** : l'app révoque la clé chez Flowmerce (`POST /api/partners/revoke`), puis l'efface et passe la connexion à « déconnectée ». Une clé déjà révoquée (`invalid_key`) est simplement effacée.
+- **Flowmerce injoignable** : la route répond 503 et la clé est gardée. YouCan renverra le message plus tard.
+- **Refus de Flowmerce** (plateforme suspendue, autre refus) : la clé est effacée quand même, la raison est journalisée. Le marchand a désinstallé l'app : elle ne doit plus rien garder.
+- **Message ancien** : si la connexion actuelle date d'après `event_happened_at` (désinstallation, puis réinstallation et reconnexion, avant la livraison du message), rien n'est touché. Une date absente ou sans fuseau horaire ne permet pas ce contrôle : il n'est pas appliqué.
+- **Doublon** : un message déjà traité ne change plus rien et reçoit 200 (journal : « déjà déconnectée, rien à faire »). Il en va de même si le marchand avait déjà cliqué sur « Déconnecter ».
+- Les demandes de connexion en cours de la boutique sont supprimées. Le journal de l'app ne cite que le sujet, la boutique et le résultat, par exemple `app.uninstalled pour "ma-boutique" : déconnectée de Flowmerce, clé révoquée et effacée`.
+
+**Simuler la désinstallation, sans tunnel.** Le script `scripts/flowmerce-simulate-uninstall.mjs` de l'app envoie à l'app un message `app.uninstalled` signé comme YouCan. Dans le dossier de l'app, pendant que `pnpm dev` tourne :
+
+```
+node scripts/flowmerce-simulate-uninstall.mjs
+node scripts/flowmerce-simulate-uninstall.mjs --store <slug de la boutique>
+```
+
+- Sans `--store`, le script prend la seule connexion ACTIVE de `prisma/dev.db`. Il lit cette base en lecture seule et affiche le slug et l'identifiant YouCan de la boutique visée.
+- Il signe avec `YOUCAN_API_SECRET`, lu dans le `.env` de l'app, sinon dans l'environnement. Il ne l'affiche jamais. Comme la CLI ne l'écrit pas dans `.env`, ajoutez-y vous-même la ligne `YOUCAN_API_SECRET=…` (valeur : `pnpm youcan app env show`). N'utilisez pas `pnpm youcan app env pull` sur ce fichier : il le remplace en entier, et les variables `FLOWMERCE_*` seraient perdues.
+- Il n'envoie qu'à `http://localhost` ou `http://127.0.0.1` (`--url`, par défaut `http://localhost:3000`). Il affiche le statut HTTP et la réponse de l'app : 200 `{"ok":true}` une fois le message traité, 503 si Flowmerce est arrêté (clé gardée), 401 si le secret n'est pas celui de l'app.
+- Après une simulation réussie, l'app affiche la boutique déconnectée, et Flowmerce refuse désormais la clé de cette liaison (401 `invalid_key`).
+
+**Désinstaller et réinstaller pour de vrai (tunnel nécessaire).**
+
+1. Lancez `pnpm dev` et vérifiez que la CLI affiche `tunneled url obtained`. Sans tunnel, YouCan ne peut pas joindre l'app : utilisez le script ci-dessus.
+2. Dans l'admin YouCan de la boutique de développement, désinstallez l'app. Le terminal de `pnpm dev` affiche la ligne `app.uninstalled pour "<slug>" : …`.
+3. Réinstallez l'app (touche `i` dans le terminal de `pnpm dev`), ouvrez-la : la carte « Flowmerce » montre la boutique déconnectée. Reconnectez-la par « Connecter Flowmerce ».
+4. Si YouCan livre en retard le message de la première désinstallation, l'app voit une connexion plus récente que le message et n'y touche pas. Si `APP_URL` manque ou n'est pas valable, la page de retour répond 503 « Connexion non terminée », et le journal de l'app en donne la cause sans afficher la valeur.
 
 ---
 
@@ -236,11 +279,17 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 | Lanceur : « Environnement refusé » | Une variable du shell ou de `.env.youcan.local` n'est pas locale, ou une variable d'envoi est renseignée | Lisez la ligne `✗` : elle nomme la variable. Retirez-la du shell, ou corrigez `.env.youcan.local` |
 | Lanceur : « script .cmd ou .bat » ou `ENOENT` | La commande est un outil de `node_modules/.bin` | Lancez-le par `npx <outil>` |
 | `npm ci` : `EPERM` ou `EBUSY` | Un serveur ou l'éditeur garde des fichiers de `node_modules` ouverts | Arrêtez le serveur de développement, puis relancez |
-| Seed : « le .env de l'app n'a pas pu être écrit » | Le `.env` de l'app est verrouillé ou a disparu après la transaction ; la base a déjà le nouveau secret | Fermez ce qui garde le fichier ouvert (éditeur, `youcan app dev`), puis relancez le seed |
-| Après « Autoriser », l'onglet affiche une erreur de connexion sur `localhost:3000/flowmerce/callback` | `youcan app dev` écoute sur un autre port, car 3000 était occupé au lancement | Libérez le port 3000, relancez `youcan app dev`, puis recommencez la connexion depuis l'app |
+| Seed : « le .env de l'app n'a pas pu être écrit » | Le `.env` de l'app est verrouillé ou a disparu après la transaction ; la base a déjà le nouveau secret | Fermez ce qui garde le fichier ouvert (éditeur, `pnpm dev`), puis relancez le seed |
+| `youcan` : commande introuvable | La CLI YouCan n'est pas installée globalement | Dans le dossier de l'app, lancez `pnpm dev`, ou `pnpm youcan …` pour une autre commande de la CLI |
+| Après « Autoriser », l'onglet affiche une erreur de connexion sur `localhost:3000/flowmerce/callback` | L'app écoute sur un autre port, car 3000 était occupé au lancement de `pnpm dev` | Libérez le port 3000, relancez `pnpm dev`, puis recommencez la connexion depuis l'app |
 | L'onglet ou l'app affiche « Demande expirée » ou « Connexion impossible » | Demande de plus de 10 minutes, code de plus de 60 secondes, demande inconnue ou déjà utilisée | Fermez l'onglet et recommencez la connexion depuis l'app Flowmerce dans YouCan |
 | L'onglet affiche « Connexion non transmise » | Il n'a pas été ouvert par l'app (lien copié, autre navigateur, menu « Ouvrir dans un nouvel onglet »), l'admin YouCan a été rechargé ou une nouvelle demande a été préparée pendant l'autorisation, ou l'app n'a pas répondu dans les 12 secondes | Fermez l'onglet, puis recommencez par « Connecter Flowmerce » dans l'app, sans recharger l'admin pendant l'autorisation |
-| La page de retour affiche « Connexion non terminée » (503) | `APP_URL` absente ou invalide (app lancée hors de `youcan app dev`), ou variable `FLOWMERCE_*` manquante | Lisez le journal de l'app (« configuration incomplète : … »), puis relancez l'app par `youcan app dev` |
+| La page de retour affiche « Connexion non terminée » (503) | `APP_URL` absente ou invalide (app lancée hors de `pnpm dev`), ou variable `FLOWMERCE_*` manquante | Lisez le journal de l'app (« configuration incomplète : … »), puis relancez l'app par `pnpm dev` |
+| `pnpm dev` : `could not establish a tunnel, using localhost instead` | cloudflared n'a pas pu ouvrir le tunnel, souvent à cause du DNS | L'étape 1 et « Ouvrir Flowmerce » marchent quand même. Pour les webhooks, passez le DNS à `1.1.1.1` et relancez `pnpm dev`, ou simulez la désinstallation avec `node scripts/flowmerce-simulate-uninstall.mjs` |
+| « Ouvrir Flowmerce » : l'onglet arrive sur `/connect/erreur` | Ticket déjà utilisé (lien de secours cliqué après l'ouverture de l'onglet) ou de plus de 60 secondes | Cliquez de nouveau sur « Ouvrir Flowmerce » : chaque clic donne un nouveau ticket |
+| Script de simulation : « YOUCAN_API_SECRET introuvable » | La CLI donne le secret à l'app sans l'écrire dans `.env` | Ajoutez la ligne `YOUCAN_API_SECRET=…` au `.env` de l'app (valeur : `pnpm youcan app env show`), jamais par `env pull` |
+| Script de simulation : HTTP 401 | Le secret du `.env` n'est pas celui que la CLI donne à l'app | Reprenez la valeur de `pnpm youcan app env show` |
+| Script de simulation : HTTP 503 | Flowmerce local est arrêté : la clé est gardée | Démarrez Flowmerce (port 3001), puis relancez le script |
 
 ---
 
