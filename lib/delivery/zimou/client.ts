@@ -427,6 +427,23 @@ export async function searchPackages(
   })
 }
 
+/**
+ * GET /v3/packages?filter[tracking_code]= : colis portant ce n° de suivi
+ * (filtre documenté, doc §4). Vérifié sur l'API réelle (déc. 2026) : filtre
+ * accepté, n° inconnu → liste vide ; correspondance exacte ou partielle et
+ * casse NON vérifiées (compte de test sans colis) : l'appelant revérifie.
+ * Lève un `ZimouError`.
+ */
+export async function searchPackagesByTrackingCode(
+  auth:     ZimouAuth,
+  tracking: string,
+  options:  { signal?: AbortSignal; maxPages?: number } = {},
+): Promise<Page<ZimouPackage>> {
+  return zimouList('packages', auth, PackageSchema, {
+    query: [['filter[tracking_code]', tracking]], signal: options.signal, maxPages: options.maxPages,
+  })
+}
+
 /** GET /v3/packages/{id} : détail par identifiant interne. Lève un `ZimouError`. */
 export async function getPackage(
   auth:    ZimouAuth,

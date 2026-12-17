@@ -7,6 +7,7 @@
 //   GET  /packages?filter[query]=&page= → { data, links, meta } (15 par page) ;
 //                                         recherche générique : sous-chaîne de
 //                                         order_id, tracking_code ou nom du client
+//   GET  /packages?filter[tracking_code]= → idem ; sous-chaîne du tracking_code
 //   GET  /packages/{id}                 → { data: colis }
 //   GET  /packages/{id}/histories       → { data, links, meta }
 //   POST /packages                      → 201 { error: 0, order_id, message, data: { id, tracking_code, … } }
@@ -117,6 +118,12 @@ export function createFakeZimou() {
     if (method === 'GET' && path === 'user') return json(200, { data: { id: 7, name: 'Boutique test' } })
 
     if (method === 'GET' && path === 'packages') {
+      // filter[tracking_code] : sous-chaîne, casse ignorée (cas le plus large :
+      // l'API réelle n'a pas pu être vérifiée sur ce point).
+      const tc = url.searchParams.get('filter[tracking_code]')
+      if (tc !== null) {
+        return paginate(url, state.packages.filter((p) => p.tracking_code.toLowerCase().includes(tc.toLowerCase())))
+      }
       const q = (url.searchParams.get('filter[query]') ?? '').toLowerCase()
       const hits = state.packages.filter((p) =>
         [p.order_id, p.tracking_code, p.client_first_name, p.client_last_name]

@@ -132,7 +132,7 @@ La doc mentionne un import Excel en lot (« bulk importing via Excel »), mais *
 Le bulk renvoie **207** sous la forme `{"created": [...], "failed": {"<index>": {"order_id", "errors"}}}`.
 
 ### Lecture
-- **Par numéro de suivi** : `GET /v3/packages/status?packages[]=ZIM-…` (renvoie `id`, `name`, `tracking_code`, `order_id`, `status_id`, `status`, `print_url`). Aussi `filter[tracking_code]`, `filter[tracking_codes]`, et l'endpoint public `/v3/statuses-package`.
+- **Par numéro de suivi** : `GET /v3/packages/status?packages[]=ZIM-…` (renvoie `id`, `name`, `tracking_code`, `order_id`, `status_id`, `status`, `print_url`). Aussi `filter[tracking_code]`, `filter[tracking_codes]`, et l'endpoint public `/v3/statuses-package`. Portail de retour sans compte : `filter[tracking_code]` (accepté par l'API réelle, n° inconnu → liste vide, vérifié en déc. 2026 ; correspondance exacte et casse non vérifiées, revérifiées par Flowmerce).
 - **Par ID interne** : `GET /v3/packages/{package}`.
 - **Par `order_id`** : **aucun filtre `filter[order_id]` documenté.** Seul `filter[query]` est décrit (« Generic search across multiple fields. »), sans liste des champs couverts. À tester. `order_id` apparaît en revanche dans les réponses et dans le webhook.
 - **Autres filtres** : `tracking_code_exchange`, `client_*`, `id`, `commune_id`, `delivery_type_id`, `type`, `store_payment_status`, `status_id`, `delivered_by`, `created_from/to`, `updated_from/to`, `delivered_from/to`, `wilaya_id`, `situation_id`, `product_name`, `client_name`, `dropship_product_name`.

@@ -30,16 +30,21 @@
 //      chez Zimou, comparés à celui de la réclamation (jamais conservés).
 //   Zimou injoignable, 429 ou lent : `error`, donc UNVERIFIED.
 //
+// Portail de retour sans compte (`findZimouShipmentByTracking`) : recherche
+// par `filter[tracking_code]`, puis mêmes étapes 2 et 3.
+//
 // Identifiants : `externalParcelId` = identifiant interne Zimou (`id`), celui
 // qu'attendent GET /v3/packages/{id} et /histories ; `trackingNumber` =
 // `tracking_code` (ZIM-…), affiché au marchand.
 
-import type { OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus } from '@/lib/delivery/types'
+import type { OriginalShipment, OriginalShipmentLookup, ParcelHistoryEntry, ParcelStatus, TrackedShipmentLookup } from '@/lib/delivery/types'
+import { trackingLookupError } from '@/lib/delivery/errors'
 import {
   getPackage,
   getPackageHistories,
   packageStatusName,
   searchPackages,
+  searchPackagesByTrackingCode,
   ZimouError,
   type ZimouAuth,
   type ZimouHistoryEntry,
@@ -112,6 +117,23 @@ async function deliveryOf(
   return { delivered: true, deliveredAt: delivery.at }
 }
 
+/** Colis Zimou → colis commun (statut, livraison, produit, téléphones). Lève un `ZimouError`. */
+async function shipmentOf(auth: ZimouAuth, pkg: ZimouPackage, options: { signal?: AbortSignal }): Promise<OriginalShipment> {
+  const status = resolveZimouStatus(pkg.status_id, packageStatusName(pkg))
+  const { delivered, deliveredAt } = await deliveryOf(auth, pkg, status, options)
+  const phones = [pkg.client_phone, pkg.client_phone2].filter((p): p is string => !!p)
+  return {
+    externalParcelId: pkg.id,
+    trackingNumber:   pkg.tracking_code,
+    returned:         status.isReturn === true,
+    delivered,
+    deliveredAt,
+    products:         pkg.name ? [{ productSku: null, productName: pkg.name }] : null,
+    productSkus:      false,
+    customerPhones:   phones.length > 0 ? phones : null,
+  }
+}
+
 /** Ne lève pas : une erreur Zimou donne `status: 'error'`. */
 export async function findZimouOriginalShipment(
   auth:    ZimouAuth,
@@ -127,29 +149,45 @@ export async function findZimouOriginalShipment(
     if (packages.length === 0) return { status: 'not_found' }
 
     found = packages[0]
-    const status = resolveZimouStatus(found.status_id, packageStatusName(found))
-    const { delivered, deliveredAt } = await deliveryOf(auth, found, status, options)
-
-    const phones = [found.client_phone, found.client_phone2].filter((p): p is string => !!p)
-    return {
-      status: 'found',
-      shipment: {
-        externalParcelId: found.id,
-        trackingNumber:   found.tracking_code,
-        returned:         status.isReturn === true,
-        delivered,
-        deliveredAt,
-        products:         found.name ? [{ productSku: null, productName: found.name }] : null,
-        productSkus:      false,
-        customerPhones:   phones.length > 0 ? phones : null,
-      },
-    }
+    return { status: 'found', shipment: await shipmentOf(auth, found, options) }
   } catch (err) {
     return {
       status: 'error',
       code:   err instanceof ZimouError ? err.code : 'internal',
       parcel: found ? { externalParcelId: found.id, trackingNumber: found.tracking_code } : null,
     }
+  }
+}
+
+/**
+ * Portail de retour sans compte : colis de CE compte lu par son n° de suivi
+ * (`tracking_code`, ZIM-…). GET /v3/packages?filter[tracking_code]=, puis
+ * seuls les colis dont `tracking_code` est EXACTEMENT ce n° (casse ignorée)
+ * sont gardés. Mêmes règles de livraison que la vérification d'une
+ * réclamation. Aucun : not_found, sauf s'il reste des pages non lues
+ * (`error`, rien n'est conclu) ; plusieurs : `error`. N° de commande de la
+ * boutique : `order_id`. Ne lève pas : une erreur Zimou donne `status: 'error'`.
+ */
+export async function findZimouShipmentByTracking(
+  auth:    ZimouAuth,
+  raw:     string,
+  options: { signal?: AbortSignal } = {},
+): Promise<TrackedShipmentLookup> {
+  const tracking = raw.trim()
+  if (!tracking) return { status: 'not_found' }
+  try {
+    const page   = await searchPackagesByTrackingCode(auth, tracking, { signal: options.signal, maxPages: ZIMOU_SEARCH_MAX_PAGES })
+    const wanted = tracking.toLowerCase()
+    const exact  = page.items.filter((p) => p.tracking_code?.toLowerCase() === wanted)
+    if (exact.length === 0) return page.hasMore ? { status: 'error', code: 'unexpected' } : { status: 'not_found' }
+    if (exact.length > 1) return { status: 'error', code: 'unexpected' }
+    const pkg = exact[0]
+    return {
+      status:   'found',
+      shipment: { ...await shipmentOf(auth, pkg, options), orderReference: pkg.order_id?.trim() || null },
+    }
+  } catch (err) {
+    return trackingLookupError(err)
   }
 }
 

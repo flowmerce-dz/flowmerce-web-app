@@ -913,3 +913,59 @@ describe('textes : « Zimou Express »', () => {
     expect(text).not.toContain('point relais')
   })
 })
+
+// ── Portail de retour sans compte ────────────────────────────────────────────
+
+describe('portail de retour sans compte : filter[tracking_code] puis tracking_code exact', () => {
+  const find = (t: string) => zimouAdapter.findShipmentByTracking!(CREDS, t)
+
+  it('colis livré : produit, téléphones, n° de commande ; casse ignorée', async () => {
+    const pkg = zimouPackage({ order_id: 'CMD-77', client_phone2: '0661000000' })
+    fake.state.packages.push(pkg)
+    fake.state.histories[String(pkg.id)] = [hist(8, 'LIVRÉ', '2026-11-30 15:00:00')]
+    expect(await find(pkg.tracking_code.toLowerCase())).toEqual({
+      status: 'found',
+      shipment: {
+        externalParcelId: String(pkg.id),
+        trackingNumber:   pkg.tracking_code,
+        returned:         false,
+        delivered:        true,
+        deliveredAt:      new Date('2026-11-30T14:00:00Z'),
+        products:         [{ productSku: null, productName: 'Nike Air Max 42' }],
+        productSkus:      false,
+        customerPhones:   ['0555123456', '0661000000'],
+        orderReference:   'CMD-77',
+      },
+    })
+    expect(fake.state.requests[0].url.searchParams.get('filter[tracking_code]')).toBe(pkg.tracking_code.toLowerCase())
+    expectOnlyZimou()
+  })
+
+  it('n° inconnu → not_found', async () => {
+    fake.state.packages.push(zimouPackage())
+    expect(await find('ZIM-INCONNU')).toEqual({ status: 'not_found' })
+  })
+
+  it('correspondance partielle seulement (ZIM-1 contre ZIM-10…) : pas retenue', async () => {
+    fake.state.packages.push(zimouPackage({ tracking_code: 'ZIM-10' }), zimouPackage({ tracking_code: 'ZIM-11' }))
+    expect(await find('ZIM-1')).toEqual({ status: 'not_found' })
+  })
+
+  it('aucun exact mais pages non lues : erreur, rien n’est conclu', async () => {
+    for (let i = 0; i < 50; i++) fake.state.packages.push(zimouPackage({ tracking_code: `ZIM-2${String(i).padStart(3, '0')}` }))
+    expect(await find('ZIM-2')).toMatchObject({ status: 'error' })
+  })
+
+  it('colis en retour : trouvé, returned ; pas encore livré : delivered false', async () => {
+    const back = zimouPackage({ status_id: 16, status_name: 'RETOUR VERS CENTRE' })
+    const transit = zimouPackage({ status_id: 1, status_name: 'EN PREPARATION' })
+    fake.state.packages.push(back, transit)
+    expect(await find(back.tracking_code)).toMatchObject({ status: 'found', shipment: { returned: true, delivered: false } })
+    expect(await find(transit.tracking_code)).toMatchObject({ status: 'found', shipment: { returned: false, delivered: false } })
+  })
+
+  it('Zimou injoignable → error, ne lève pas', async () => {
+    fake.networkError()
+    expect(await find('ZIM-1001')).toMatchObject({ status: 'error', code: 'unreachable' })
+  })
+})

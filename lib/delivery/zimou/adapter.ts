@@ -32,7 +32,7 @@ import {
   previewZimouOperation,
   zimouErrorMessage,
 } from './operations'
-import { fetchZimouParcelHistory, fetchZimouParcelStatus, findZimouOriginalShipment } from './shipments'
+import { fetchZimouParcelHistory, fetchZimouParcelStatus, findZimouOriginalShipment, findZimouShipmentByTracking } from './shipments'
 import { zimouStatusPhase } from './states'
 
 export const ZimouCredentialsSchema = z.object({
@@ -90,6 +90,8 @@ export const zimouAdapter: DeliveryProviderAdapter<ZimouCredentials, ZimouPackag
   errorMessage: zimouErrorMessage,
 
   findOriginalShipment: (credentials, orderId, options) => findZimouOriginalShipment(auth(credentials), orderId, options),
+  // Portail de retour sans compte : GET /v3/packages?filter[tracking_code]=.
+  findShipmentByTracking: (credentials, tracking, options) => findZimouShipmentByTracking(auth(credentials), tracking, options),
 
   previewOperation: (credentials, type, target) => previewZimouOperation(auth(credentials), type, target),
   buildOperation:   (credentials, type, input) => buildZimouOperation(auth(credentials), type, input),

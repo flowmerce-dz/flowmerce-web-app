@@ -145,14 +145,9 @@ describe('marchand du portail', () => {
     expect(h.rateLimit).not.toHaveBeenCalled()
   })
 
-  it('marchand sans transporteur capable de lire un n° de suivi (Zimou) → fermé', async () => {
-    connect('v_a', { ZIMOU: { token: 'y' } })
-    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'closed' })
-  })
-
-  it('ZR Express sait lire un n° de suivi : marchand ouvert', async () => {
+  it('ZR Express et Zimou savent lire un n° de suivi : marchand ouvert', async () => {
     connect('v_a', { ZR_EXPRESS: { apiKey: 'x' }, ZIMOU: { token: 'y' } })
-    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['ZR_EXPRESS'] })
+    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['ZR_EXPRESS', 'ZIMOU'] })
   })
 })
 
@@ -646,7 +641,7 @@ describe('portail : plusieurs transporteurs', () => {
   it.each([
     ['fausse',      'YALIDINE'],
     ['inconnue',    'DHL'],
-    ['non interrogée (ZR)', 'ZR_EXPRESS'],
+    ['non connectée (ZR)', 'ZR_EXPRESS'],
   ])('société indiquée %s : colis quand même trouvé, sans erreur', async (_l, carrier) => {
     const p = mdmParcel()
     mdm.state.parcels.push(p)
@@ -693,15 +688,7 @@ describe('portail : plusieurs transporteurs', () => {
     expect(await lookup({ trackingNumber: 'DUP-TRK4' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
   })
 
-  it('Zimou reste exclu de la recherche', async () => {
-    connect('v_a', { ZIMOU: { token: 'y' }, MDM })
-    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['MDM'] })
-    const p = mdmParcel()
-    mdm.state.parcels.push(p)
-    expect(await lookup({ trackingNumber: p.trackingId })).toMatchObject({ ok: true })
-    const hosts = vi.mocked(fetch).mock.calls.map((c) => new URL(String(c[0])).hostname)
-    expect(hosts.every((host) => host === 'api.mdm.express')).toBe(true)
-  })
+
 
   it('aucun n° de suivi, téléphone ni e-mail au journal', async () => {
     const p = mdmParcel()

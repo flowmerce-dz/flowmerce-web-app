@@ -488,8 +488,7 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
   /**
    * Colis de CE compte transporteur lu par son seul n° de suivi (portail de
    * retour sans compte). Ne lève jamais. Absent : le transporteur ne sait pas
-   * lire un colis par son n° de suivi (Zimou) et n'est pas
-   * interrogé par le portail.
+   * lire un colis par son n° de suivi et n'est pas interrogé par le portail.
    */
   findShipmentByTracking?(
     credentials:    C,
