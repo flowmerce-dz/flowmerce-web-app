@@ -15,6 +15,7 @@ import {
   YalidineNotDeletableError,
   type YalidineParcelInput,
 } from '@/lib/delivery/yalidine/client'
+import { findYalidineShipmentByTracking } from '@/lib/delivery/yalidine/shipments'
 
 const AUTH = { apiId: FAKE_API_ID, apiToken: FAKE_API_TOKEN }
 let yal: ReturnType<typeof createFakeYalidine>
@@ -173,6 +174,26 @@ describe('colis — champs masqués jamais lus', () => {
     expect(parcel).toMatchObject({ tracking: 'yal-ABC123', last_status: 'Livré', to_wilaya_name: 'Oran', is_stopdesk: false })
     for (const masked of ['firstname', 'familyname', 'contact_phone', 'address']) expect(parcel).not.toHaveProperty(masked)
     expect(JSON.stringify(parcel)).not.toContain('****')
+  })
+})
+
+describe('getParcel / findYalidineShipmentByTracking — colis inconnu', () => {
+  it('200 { total_data: 0, data: [] } (réponse réelle) → YalidineError 404', async () => {
+    yal.respond({ status: 200, body: { total_data: 0, data: [] } })
+    await expect(getParcel(AUTH, 'yal-NOPE')).rejects.toMatchObject({ code: 'unexpected', status: 404 })
+  })
+
+  it.each([
+    ['200 et liste vide', { status: 200, body: { total_data: 0, data: [] } }],
+    ['404',               { status: 404, body: { error: { message: 'Not found' } } }],
+  ])('portail : %s → not_found, pas une erreur', async (_label, response) => {
+    yal.respond(response)
+    expect(await findYalidineShipmentByTracking(AUTH, 'yal-NOPE')).toEqual({ status: 'not_found' })
+  })
+
+  it('autre corps illisible : reste une erreur', async () => {
+    yal.respond({ status: 200, body: { data: [{ foo: 1 }] } })
+    expect(await findYalidineShipmentByTracking(AUTH, 'yal-NOPE')).toMatchObject({ status: 'error', code: 'unexpected' })
   })
 })
 

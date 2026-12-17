@@ -271,7 +271,7 @@ export type FindParcelResult =
 const SEARCH_PAGE_SIZE = 10
 
 /** Envoi normal vers le client, par opposition à un colis retour ou d'échange. */
-const isOutboundParcel = (p: ZrParcelSummary) => p.type === 'standard' && p.isReturn === false
+export const isOutboundParcel = (p: ZrParcelSummary) => p.type === 'standard' && p.isReturn === false
 
 /**
  * Colis portant EXACTEMENT cet `externalId` (première page) : POST
@@ -319,6 +319,30 @@ export async function findParcelByExternalId(
   }
   if (outbound.length === 0) return { status: 'not_found' }
   return { status: 'found', parcel: outbound[0] }
+}
+
+/**
+ * Colis de CE compte portant ce n° de suivi (portail de retour sans compte) :
+ * POST /parcels/search sur `trackingNumber`. Filtre vérifié contre l'API réelle
+ * (déc. 2026) : `eq` exact, insensible à la casse ; n° inconnu : liste vide.
+ * Revérifié ici, sans tenir compte de la casse. Lève un `ZrExpressError`.
+ */
+export async function searchParcelsByTrackingNumber(
+  auth:     Required<ZrAuth>,
+  tracking: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<ZrParcelSummary[]> {
+  const res = await zrRequest('/parcels/search', auth, ParcelSearchSchema, {
+    method: 'POST',
+    body: {
+      advancedFilter: { field: 'trackingNumber', operator: 'eq', value: tracking },
+      pageSize:       SEARCH_PAGE_SIZE,
+      pageNumber:     1,
+    },
+    signal: options.signal,
+  })
+  const wanted = tracking.toLowerCase()
+  return res.items.filter((p) => p.trackingNumber?.toLowerCase() === wanted)
 }
 
 /** Détail d'un colis, produits commandés compris : GET /parcels/{id}. Lève un `ZrExpressError`. */

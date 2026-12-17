@@ -4,6 +4,7 @@ import {
   getParcel,
   ZrExpressError,
 } from '@/lib/delivery/zr-express/client'
+import { findZrShipmentByTracking } from '@/lib/delivery/zr-express/shipments'
 import { createFakeZr, parcel, FAKE_SECRET, FAKE_TENANT } from './fake-zr'
 
 const auth = { secretKey: FAKE_SECRET, tenantId: FAKE_TENANT }
@@ -123,5 +124,60 @@ describe('getParcel', () => {
 
   it('colis inconnu (404) → unexpected', async () => {
     expect(await codeOf(getParcel(auth, 'inconnu'))).toBe('unexpected')
+  })
+})
+
+describe('findZrShipmentByTracking — portail de retour sans compte', () => {
+  it('cherche sur trackingNumber, puis lit le détail : produits, téléphones, n° de commande', async () => {
+    const p = parcel({ trackingNumber: '16-HCBN0BDK3C-ZR' })
+    zr.parcels.push(p)
+    const res = await findZrShipmentByTracking(auth, '16-hcbn0bdk3c-zr')
+
+    expect(zr.calls[0].body).toEqual({
+      advancedFilter: { field: 'trackingNumber', operator: 'eq', value: '16-hcbn0bdk3c-zr' },
+      pageSize: 10,
+      pageNumber: 1,
+    })
+    expect(zr.calls[1]).toMatchObject({ method: 'GET', path: `/api/v1/parcels/${p.id}` })
+    expect(res).toMatchObject({
+      status: 'found',
+      shipment: {
+        externalParcelId: p.id,
+        trackingNumber:   '16-HCBN0BDK3C-ZR',
+        delivered:        true,
+        returned:         false,
+        products:         [{ productSku: 'NK-AM-42', productName: 'Nike Air Max' }],
+        customerPhones:   ['+213555123456', null, null],
+        orderReference:   'ALM-2026-000250',
+      },
+    })
+  })
+
+  it('n° inconnu, ou seulement un colis retour / d’échange → not_found', async () => {
+    zr.parcels.push(parcel({ trackingNumber: 'ZR-RET', isReturn: true }), parcel({ trackingNumber: 'ZR-ECH', type: 'exchange' }))
+    for (const t of ['FLWTEST9999999', 'ZR-RET', 'ZR-ECH']) {
+      expect(await findZrShipmentByTracking(auth, t)).toEqual({ status: 'not_found' })
+    }
+  })
+
+  it('colis marqué en retour : trouvé, returned', async () => {
+    zr.parcels.push(parcel({ trackingNumber: 'ZR-BACK', markedAsReturnAt: '2026-12-03T10:00:00' }))
+    expect(await findZrShipmentByTracking(auth, 'ZR-BACK')).toMatchObject({ status: 'found', shipment: { returned: true } })
+  })
+
+  it('sans externalId : orderReference null (le portail retombe sur le n° de suivi)', async () => {
+    zr.parcels.push(parcel({ trackingNumber: 'ZR-NOREF', externalId: '' }))
+    expect(await findZrShipmentByTracking(auth, 'ZR-NOREF')).toMatchObject({ status: 'found', shipment: { orderReference: null } })
+  })
+
+  it('plusieurs envois sous ce n° : erreur, rien n’est conclu', async () => {
+    zr.parcels.push(parcel({ trackingNumber: 'ZR-DUP' }), parcel({ trackingNumber: 'ZR-DUP' }))
+    expect(await findZrShipmentByTracking(auth, 'ZR-DUP')).toMatchObject({ status: 'error', code: 'unexpected' })
+  })
+
+  it('ZR en panne : erreur, ne lève pas', async () => {
+    zr.parcels.push(parcel({ trackingNumber: 'ZR-X' }))
+    zr.fail({ kind: 'status', status: 503 })
+    expect(await findZrShipmentByTracking(auth, 'ZR-X')).toMatchObject({ status: 'error', code: 'unreachable' })
   })
 })

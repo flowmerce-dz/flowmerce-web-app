@@ -19,7 +19,7 @@
 //        · colis cherché en direct chez TOUS les transporteurs actifs de CE
 //          marchand capables de lire un colis par son n° de suivi
 //          (`findShipmentByTracking` : Yalidine, Guepex, Ecotrack, NOEST,
-//          MDM), en parallèle, 10 s au total (lib/delivery/carrier-search).
+//          MDM, ZR Express), en parallèle, 10 s au total (lib/delivery/carrier-search).
 //          Société indiquée par le client (facultative, validée contre ces
 //          transporteurs) : interrogée d'abord, 5 s au plus ; les autres
 //          seulement si elle ne donne pas un colis livré au bon téléphone.

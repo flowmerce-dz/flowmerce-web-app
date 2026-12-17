@@ -145,9 +145,14 @@ describe('marchand du portail', () => {
     expect(h.rateLimit).not.toHaveBeenCalled()
   })
 
-  it('marchand sans transporteur capable de lire un n° de suivi (ZR, Zimou) → fermé', async () => {
-    connect('v_a', { ZR_EXPRESS: { apiKey: 'x' }, ZIMOU: { token: 'y' } })
+  it('marchand sans transporteur capable de lire un n° de suivi (Zimou) → fermé', async () => {
+    connect('v_a', { ZIMOU: { token: 'y' } })
     expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'closed' })
+  })
+
+  it('ZR Express sait lire un n° de suivi : marchand ouvert', async () => {
+    connect('v_a', { ZR_EXPRESS: { apiKey: 'x' }, ZIMOU: { token: 'y' } })
+    expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['ZR_EXPRESS'] })
   })
 })
 
@@ -688,8 +693,8 @@ describe('portail : plusieurs transporteurs', () => {
     expect(await lookup({ trackingNumber: 'DUP-TRK4' })).toEqual({ ok: false, code: 'UNAVAILABLE', message: PORTAL_MESSAGES.UNAVAILABLE })
   })
 
-  it('ZR Express et Zimou restent exclus de la recherche', async () => {
-    connect('v_a', { ZR_EXPRESS: { apiKey: 'x' }, ZIMOU: { token: 'y' }, MDM })
+  it('Zimou reste exclu de la recherche', async () => {
+    connect('v_a', { ZIMOU: { token: 'y' }, MDM })
     expect(await findPortalVendor('caba-store')).toMatchObject({ status: 'open', providers: ['MDM'] })
     const p = mdmParcel()
     mdm.state.parcels.push(p)

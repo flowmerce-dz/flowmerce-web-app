@@ -378,12 +378,15 @@ export async function findParcelsByOrderId(
 }
 
 // GET /parcels/:tracking : la doc montre un objet colis (§3.8) ; une liste
-// `data` d'un seul élément est aussi acceptée, par prudence.
-const SingleParcelSchema = z.unknown().transform((v, ctx): YalidineParcel => {
-  const candidate = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
-    ? (v as { data: unknown[] }).data[0]
-    : v
-  const parsed = ParcelSchema.safeParse(candidate)
+// `data` d'un seul élément est aussi acceptée, par prudence. Liste `data`
+// VIDE : colis inconnu de ce compte (`null`). Yalidine et Guepex répondent
+// ainsi, en HTTP 200 (`{ total_data: 0, data: [] }`), et non par un 404.
+const SingleParcelSchema = z.unknown().transform((v, ctx): YalidineParcel | null => {
+  const list = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
+    ? (v as { data: unknown[] }).data
+    : null
+  if (list && list.length === 0) return null
+  const parsed = ParcelSchema.safeParse(list ? list[0] : v)
   if (!parsed.success) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'parcel' })
     return z.NEVER
@@ -391,13 +394,19 @@ const SingleParcelSchema = z.unknown().transform((v, ctx): YalidineParcel => {
   return parsed.data
 })
 
-/** GET /parcels/:tracking. Lève un `YalidineError`. */
+/**
+ * GET /parcels/:tracking. Lève un `YalidineError`. Colis inconnu (liste vide
+ * en HTTP 200, ou 404) : `YalidineError` `unexpected` de statut 404, dans les
+ * deux cas, pour que l'appelant n'ait qu'un cas « introuvable » à traiter.
+ */
 export async function getParcel(
   auth:     YalidineAuth,
   tracking: string,
   options:  { signal?: AbortSignal } = {},
 ): Promise<YalidineParcel> {
-  return yalidineRequest(`parcels/${encodeURIComponent(tracking)}`, auth, SingleParcelSchema, { signal: options.signal })
+  const parcel = await yalidineRequest(`parcels/${encodeURIComponent(tracking)}`, auth, SingleParcelSchema, { signal: options.signal })
+  if (!parcel) throw new YalidineError('unexpected', 404)
+  return parcel
 }
 
 const HistorySchema = z.object({

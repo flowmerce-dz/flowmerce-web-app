@@ -5,7 +5,8 @@
 //   GET  /v1/wilayas, /v1/communes?wilaya_id=   → { has_more, data, links }
 //   GET  /v1/parcels?order_id=[&is_exchange=1]  → { has_more, data, links }
 //   GET  /v1/centers/:id                        → { has_more, data: [centre] }
-//   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] }
+//   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] } ; inconnu :
+//                                                 200 { total_data: 0, data: [] } (vraie API)
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
 //   POST /v1/parcels (tableau)                  → { [order_id]: { success, tracking, message } }
 //   DELETE /v1/parcels/:tracking                → { tracking, deleted } (doc §3.4 ; enveloppe réelle
@@ -124,7 +125,8 @@ export function createFakeYalidine() {
     }
     if (method === 'GET' && path.startsWith('parcels/')) {
       const p = state.parcels.find((x) => x.tracking === decodeURIComponent(path.slice(8)))
-      return p ? json(200, { has_more: false, data: [p] }) : json(404, { error: { message: 'Not found' } })
+      // Colis inconnu : 200 et liste vide, comme la vraie API (pas de 404).
+      return p ? json(200, { has_more: false, data: [p] }) : json(200, { total_data: 0, data: [] })
     }
     if (method === 'GET' && path.startsWith('histories/')) {
       return page(state.histories[decodeURIComponent(path.slice(10))] ?? [])

@@ -24,7 +24,7 @@ import {
   zrErrorMessage,
   type ZrOperationRequest,
 } from './operations'
-import { fetchZrParcelStatus, findZrOriginalShipment } from './shipments'
+import { fetchZrParcelStatus, findZrOriginalShipment, findZrShipmentByTracking } from './shipments'
 import { zrStatePhase } from './states'
 
 export const ZrExpressCredentialsSchema = z.object({
@@ -76,6 +76,8 @@ export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials, ZrO
   errorMessage: zrErrorMessage,
 
   findOriginalShipment: (credentials, orderId, options) => findZrOriginalShipment(auth(credentials), orderId, options),
+  // Portail de retour sans compte : POST /parcels/search sur trackingNumber.
+  findShipmentByTracking: (credentials, tracking, options) => findZrShipmentByTracking(auth(credentials), tracking, options),
 
   previewOperation: (credentials, type, target) => previewZrOperation(auth(credentials), type, target),
   buildOperation:   (credentials, type, input) => buildZrOperation(auth(credentials), type, input),

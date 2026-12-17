@@ -4,7 +4,7 @@
 //   POST /api/v1/parcels/search  → { items, totalCount }, items SANS orderedProducts
 //   GET  /api/v1/parcels/{id}    → colis complet, avec orderedProducts
 //   en-têtes X-Api-Key et X-Tenant exigés ; clé inconnue → 401 ;
-//   filtre de recherche autre que externalId/eq → 400.
+//   filtre de recherche autre que externalId/eq ou trackingNumber/eq → 400.
 // Une panne peut être programmée : statut HTTP, erreur réseau ou délai dépassé,
 // avant traitement, ou APRÈS traitement (`afterProcessing` : la demande est
 // appliquée chez ZR, mais la réponse est perdue — issue inconnue).
@@ -174,10 +174,13 @@ export function createFakeZr() {
 
     if (method === 'POST' && path === '/api/v1/parcels/search') {
       const f = body?.advancedFilter
-      if (f?.field !== 'externalId' || f?.operator !== 'eq' || typeof f?.value !== 'string') {
+      if (!['externalId', 'trackingNumber'].includes(f?.field) || f?.operator !== 'eq' || typeof f?.value !== 'string') {
         return json(400, { title: 'Bad Request' })
       }
-      const matching = parcels.filter((p) => p.externalId === f.value)
+      // trackingNumber : insensible à la casse, comme l'API réelle (vérifié en déc. 2026).
+      const matching = f.field === 'externalId'
+        ? parcels.filter((p) => p.externalId === f.value)
+        : parcels.filter((p) => p.trackingNumber?.toLowerCase() === f.value.toLowerCase())
       const pageSize = body.pageSize ?? 10
       // Comme ZR : la recherche ne renvoie pas les produits commandés.
       const items = matching.slice(0, pageSize).map((p) => {

@@ -27,7 +27,7 @@
 | Méthode | Chemin | Usage chez Flowmerce |
 |---|---|---|
 | `GET` | `/users/profile` | vérifier la clé et le tenant à la connexion |
-| `POST` | `/parcels/search` | retrouver l'envoi d'une commande par `externalId` |
+| `POST` | `/parcels/search` | retrouver l'envoi d'une commande par `externalId` ; portail de retour sans compte : par `trackingNumber` (filtre `eq`, insensible à la casse, vérifié sur l'API réelle en déc. 2026) |
 | `GET` | `/parcels/{id}` | détail d'un colis (vérification d'une réclamation, opérations) |
 | `POST` | `/parcels/exchange` | créer un échange |
 | `POST` | `/parcels/refund` | créer un retour pour remboursement |
