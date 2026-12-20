@@ -314,7 +314,8 @@ L'app n'applique aucun délai. Flowmerce, lui, applique la politique de retour d
 
 - Premier article : la page de choix affiche le champ « Votre adresse e-mail » (et « Votre nom » si la commande n'a pas de nom).
 - Dès que le formulaire Flowmerce de cet article est créé, la page de choix de la même commande, dans la même boutique, n'affiche plus ces champs. Cela vaut pour la page rouverte par le bouton Retour comme pour une nouvelle recherche. À la place, elle écrit : « Nous utiliserons l'e-mail donné lors de votre première demande pour cette commande. » (« le nom donné », ou « l'e-mail et le nom donnés », selon ce qui avait été demandé). L'app envoie cet e-mail et ce nom à Flowmerce pour les autres articles. Une saisie envoyée malgré tout, depuis une page restée ouverte avec l'ancien champ, est ignorée, comme pour une commande qui a son propre e-mail.
-- L'e-mail n'est jamais réaffiché, même masqué : qui connaît le numéro et le téléphone de la commande ne doit pas pouvoir le lire.
+- La page de l'app ne réaffiche ni l'e-mail ni le nom, même masqués. Le formulaire Flowmerce de chaque article montre le nom et l'e-mail masqué, comme pour une commande qui a son e-mail.
+- Cas rare : deux articles choisis en même temps (deux onglets, par exemple), avec deux e-mails différents, gardent chacun leur saisie. Flowmerce voit alors deux clients pour la commande. Chaque article retrouve ensuite son propre formulaire, et les articles choisis après reprennent l'e-mail de la première de ces deux demandes.
 - Une commande qui a son e-mail et son nom chez YouCan ne change pas : ni champ ni phrase.
 - Rien n'est retenu si Flowmerce refuse ou ne répond pas : le champ reste affiché.
 - Le champ réapparaît quand toutes les sessions de la commande ont expiré (30 jours), ou après une reconnexion de la boutique à Flowmerce.
