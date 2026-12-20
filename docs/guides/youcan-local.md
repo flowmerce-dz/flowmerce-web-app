@@ -233,7 +233,7 @@ Cette garantie tient à trois protections ensemble. Le relais ne transmet le cod
 - **Flowmerce injoignable** : la route répond 503 et la clé est gardée. Quand l'app répond par une erreur 5xx ou ne répond pas, YouCan relivre le message jusqu'à 5 fois, sur environ 4 heures, puis abandonne.
 - **Refus de Flowmerce** (plateforme suspendue, autre refus) : la clé est effacée quand même, la raison est journalisée. Le marchand a désinstallé l'app : elle ne doit plus rien garder.
 - **Message ancien** : si la connexion actuelle date d'après `event_happened_at` (désinstallation, puis réinstallation et reconnexion, avant la livraison du message), rien n'est touché, ni la clé ni les sessions de la boutique. Une date absente ou sans fuseau horaire ne permet pas ce contrôle : il n'est pas appliqué, et la désinstallation est traitée.
-- **Sessions du modèle** : le gestionnaire du modèle efface le jeton d'accès YouCan des sessions de la boutique `data.store_slug`. Il lit ce slug comme le gestionnaire Flowmerce (espaces de début et de fin retirés, 255 caractères au plus) : les deux visent la même boutique. L'app redemande un jeton à la prochaine ouverture. Il applique le même contrôle du message ancien. Sans `store_slug` valable, il ne touche à aucune session et journalise un avertissement. Son journal dit ce qu'il a fait : `[Webhook] app.uninstalled pour "ma-boutique" : 1 session vidée.`, ou `aucune session à vider` pour un doublon. Le slug y est toujours cité entre guillemets et échappé : un slug piégé ne peut pas fabriquer une fausse ligne de journal.
+- **Sessions du modèle** : le gestionnaire du modèle efface le jeton d'accès YouCan des sessions de la boutique `data.store_slug`. Il lit ce slug comme le gestionnaire Flowmerce (espaces de début et de fin retirés, 255 caractères au plus) : les deux visent la même boutique. L'app redemande un jeton à la prochaine ouverture. Il applique le même contrôle du message ancien. Sans `store_slug` valable, il ne touche à aucune session et journalise un avertissement. Son journal dit ce qu'il a fait : `[Webhook] app.uninstalled pour "ma-boutique" : 1 session vidée.`, ou `aucune session à vider` quand plus aucune session de la boutique ne porte de jeton, par exemple pour un doublon envoyé aussitôt. Le slug y est toujours cité entre guillemets et échappé : un slug piégé ne peut pas fabriquer une fausse ligne de journal.
 - **Doublon** : un message déjà traité ne change plus rien et reçoit 200 (journal : « déjà déconnectée, rien à faire »). Il en va de même si le marchand avait déjà cliqué sur « Déconnecter ».
 - Les demandes de connexion en cours de la boutique sont supprimées. Le journal de l'app ne cite que le sujet, la boutique, la façon dont elle a été trouvée et le résultat, par exemple `[flowmerce] app.uninstalled pour "ma-boutique" (trouvée par store_id) : déconnectée de Flowmerce, clé révoquée et effacée`. « trouvée par store_id » confirme que l'identifiant enregistré à la connexion (lu par `GET /me`) est bien celui que YouCan envoie ; « trouvée par store_slug » signale qu'il ne l'est pas.
 
@@ -251,17 +251,20 @@ node scripts/flowmerce-simulate-uninstall.mjs --store <slug de la boutique>
   3. **Ligne `YOUCAN_API_SECRET=…` dans le `.env` de l'app**, ajoutée à la main. N'utilisez jamais `pnpm youcan app env pull` sur ce fichier : il le remplace en entier, et les variables `FLOWMERCE_*` seraient perdues.
 - Il n'envoie qu'à `http://localhost` ou `http://127.0.0.1` (`--url`, par défaut `http://localhost:3000/webhooks/app.uninstalled` ; une origine seule suffit). Il affiche le statut HTTP et la réponse de l'app : 200 `{"ok":true}` une fois le message traité, 503 si Flowmerce est arrêté (clé gardée), 401 si le secret n'est pas celui de l'app. Sans réponse en 15 secondes, il s'arrête sur « Délai dépassé » : la désinstallation a pu être traitée quand même.
 - **Journal de `pnpm dev`** après une simulation réussie : `[Webhook] app.uninstalled pour "<slug>" : 1 session vidée.` (le nombre suit les sessions de l'admin ouvertes pour cette boutique) et `[flowmerce] app.uninstalled pour "<slug>" (trouvée par store_id) : déconnectée de Flowmerce, clé révoquée et effacée`.
-- **Côté Flowmerce**, la clé de cette liaison est refusée (401 `invalid_key`). Dans le tableau de bord du vendeur, menu « Applications », la plateforme « YouCan (local) » est marquée « Déconnectée », avec sa date. Un lien de secours encore affiché pour un ancien ticket mène à la page « Lien expiré ».
+- **Second lancement du script.** Si vous avez cliqué sur « Ouvrir Flowmerce » entre les deux lancements, le second peut lui aussi journaliser `1 session vidée`, et non `aucune session à vider`. Ce clic a fait redemander un jeton YouCan par l'admin (nouvel échange du jeton de session), et le doublon l'efface de nouveau. La ligne `[flowmerce] …` dit, elle, « déjà déconnectée, rien à faire ».
+- **Côté Flowmerce**, la clé de cette liaison est refusée (401 `invalid_key`). Dans le tableau de bord du vendeur, menu « Applications », la plateforme « YouCan (local) » est marquée « Déconnectée », avec sa date. La session Flowmerce ouverte par « Ouvrir Flowmerce » prend fin avec la révocation : « Applications » renvoie alors à la page de connexion. Connectez-vous par mot de passe, avec le vendeur de la liaison, pour voir « Déconnectée ». Un lien de secours encore affiché pour un ancien ticket mène à la page « Lien expiré ».
 
 **Ce que montre l'app après la simulation.** L'iframe ne relit pas l'état d'elle-même : la carte montre encore la boutique connectée, avec le bouton « Ouvrir Flowmerce ». **Sans recharger**, cliquez sur « Ouvrir Flowmerce ». L'onglet vide ouvert au clic se referme aussitôt. L'app relit l'état, et la carte affiche « Boutique déconnectée de Flowmerce le … Vous pouvez la reconnecter ci-dessous. », avec le formulaire « Connecter votre boutique ». Le bouton « Ouvrir Flowmerce » a disparu, et il ne reste aucune alerte d'ouverture (ni « Ouverture de Flowmerce », ni « Ouverture impossible »).
 
-Ce clic est le vrai test. Recharger la page (F5) montre aussi la boutique déconnectée, mais n'exerce pas le retrait d'une alerte d'ouverture périmée. Pour l'exercer :
+Recharger la page (F5) montre aussi la boutique déconnectée. Au clic sur « Ouvrir Flowmerce », l'ancien état d'ouverture (alerte « Ouverture de Flowmerce », lien de secours d'un ancien ticket) disparaît dès le clic, avant même que l'app relise l'état. Pour le voir :
 
 1. Cliquez une première fois sur « Ouvrir Flowmerce », éventuellement avec la fenêtre bloquée pour faire apparaître le lien de secours.
 2. Lancez la simulation dans les 60 secondes.
-3. Cliquez de nouveau sur « Ouvrir Flowmerce » : l'alerte et le lien de l'ancien ticket disparaissent avec le bouton.
+3. Cliquez de nouveau sur « Ouvrir Flowmerce » : l'alerte et le lien de l'ancien ticket disparaissent dès le clic, puis le bouton disparaît quand l'app a relu l'état.
 
-**Reconnecter après la simulation.** Toujours sans recharger, cochez les conditions et cliquez sur « Connecter Flowmerce », puis autorisez la liaison dans l'onglet Flowmerce, comme à l'étape 1. Flowmerce réactive la liaison avec une nouvelle clé API ; l'ancienne reste refusée. La carte revient à « Connectée », avec le bouton « Ouvrir Flowmerce » et sans rien de l'ouverture d'avant. « Applications » montre de nouveau « Active », et « Ouvrir Flowmerce » ouvre le tableau de bord.
+Le retrait d'une alerte périmée quand l'app relit l'état sans ce clic (connexion changée ailleurs, puis « Réessayer » ou une autre action sur la carte) est vérifié par les tests automatiques de l'app (`tests/flowmerce/page.test.ts`).
+
+**Reconnecter après la simulation.** Toujours sans recharger, cliquez sur « Connecter Flowmerce » : la case des conditions est restée cochée depuis la première connexion, elle ne se décoche qu'au rechargement de la page. Dans l'onglet Flowmerce, la page d'autorisation demande de se connecter, puisque la session ouverte par « Ouvrir Flowmerce » a pris fin à la révocation. Connectez-vous par mot de passe, puis autorisez la liaison, comme à l'étape 1. Flowmerce réactive la liaison avec une nouvelle clé API ; l'ancienne reste refusée. La carte revient à « Connectée », avec le bouton « Ouvrir Flowmerce » et sans rien de l'ouverture d'avant. « Applications » montre de nouveau « Active », et « Ouvrir Flowmerce » ouvre le tableau de bord.
 
 **Désinstaller et réinstaller pour de vrai (tunnel nécessaire).**
 
@@ -269,6 +272,69 @@ Ce clic est le vrai test. Recharger la page (F5) montre aussi la boutique décon
 2. Dans l'admin YouCan de la boutique de développement, désinstallez l'app. Le terminal de `pnpm dev` affiche les deux lignes décrites plus haut : `[Webhook] app.uninstalled pour "<slug>" : …` et `[flowmerce] app.uninstalled pour "<slug>" (trouvée par store_id) : …`. Dans Flowmerce, « Applications » marque « YouCan (local) » comme « Déconnectée ».
 3. Réinstallez l'app (touche `i`, « install app », dans le terminal de `pnpm dev`), puis ouvrez-la. La carte « Flowmerce » affiche « Boutique déconnectée de Flowmerce le … ». Reconnectez-la par « Connecter Flowmerce », comme ci-dessus.
 4. Si YouCan livre en retard le message de la première désinstallation, l'app voit une connexion plus récente que le message et n'y touche pas : la clé et les sessions de la boutique sont gardées. Le journal le dit : `… : message antérieur à la dernière connexion Flowmerce, sessions gardées.` et `… : connexion plus récente que l'événement, rien n'est touché`.
+
+### Réclamation depuis la boutique (étape 3)
+
+Les clients de la boutique déposent leur réclamation depuis une **page publique de l'app**, sans compte, comme avec l'app Shopify : `<APP_URL>/reclamation/<slug de la boutique>`. Ils indiquent le numéro de leur commande et l'e-mail ou le téléphone utilisés pour la passer. L'app retrouve la commande chez YouCan, avec le jeton d'accès de la boutique, et compare le contact sur le serveur. Elle propose ensuite les articles de la commande. Une fois l'article choisi, elle crée une session de retour chez Flowmerce (`POST /api/return-sessions`, avec la clé API de la liaison) et envoie le client sur le formulaire de réclamation de Flowmerce, `http://localhost:3001/return/ret_…`, déjà rempli avec la commande.
+
+**Avant de tester, relancez `pnpm dev`.** L'étape ajoute une table à la base de l'app (migration `20261219120000_flowmerce_return_session`). Au démarrage, `pnpm dev` régénère le client Prisma et applique les migrations à `prisma/dev.db`. Sans relance, le choix de l'article échoue sur « Le service de réclamation ne répond pas pour le moment », et le journal cite le code de l'erreur Prisma.
+
+**Le lien, dans l'admin.** Quand la boutique est connectée et validée (état actif), la carte « Flowmerce » affiche, au-dessus de « Déconnecter » :
+
+- la consigne « Page de réclamation de vos clients : ajoutez ce lien au menu ou au pied de page de votre boutique. » ;
+- le lien, qui ouvre la page dans un nouvel onglet. Il tient sur une ligne : trop long, il est coupé par des points de suspension, et l'adresse entière s'affiche au survol ;
+- le bouton « Copier le lien ». L'app essaie d'abord le presse-papiers. Dans l'iframe de l'admin, où le navigateur peut le refuser, elle sélectionne le lien et le copie par l'ancienne commande du navigateur. Le message « Lien copié » confirme la copie. Si rien ne marche, l'alerte « Copie impossible » demande de copier le lien au clavier (Ctrl+C, ⌘+C sur Mac).
+
+Dans les autres états (en attente, documents demandés, refusée, suspendue, coupée, déconnectée), la carte ne montre pas le lien, et la page est fermée.
+
+Ajoutez ce lien au menu ou au pied de page de la boutique, depuis l'admin YouCan. Il suit `APP_URL` : avec le tunnel, il change à chaque lancement de `pnpm dev`, puisque l'adresse du tunnel change. Recopiez-le alors. Sans tunnel, c'est `http://localhost:3000/reclamation/<slug>`, qui ne marche que dans votre navigateur.
+
+**Parcours du client.**
+
+1. Le client ouvre le lien. La page « Faire une réclamation » rappelle la boutique (son slug). Elle demande le **numéro de commande** (`001`, `#001` ou `1`) et l'**e-mail ou le téléphone** de la commande (`0555 12 34 56`, `+213 555 12 34 56`…). L'app compare ce contact à celui du client et à celui de l'adresse de livraison, sans tenir compte de la casse ni des espaces.
+2. Une commande introuvable et un contact faux reçoivent le même message : « Aucune commande ne correspond à ce numéro et à ce contact. Vérifiez votre saisie. » La page ne révèle donc jamais l'existence d'une commande.
+3. Si la commande est éligible, la page liste ses articles (nom, options, quantité). Un article seul est déjà coché. Si la commande n'a pas d'e-mail ou pas de nom, la page demande ce qui manque.
+4. « Continuer vers le formulaire » envoie le client sur le formulaire Flowmerce. Le récapitulatif reprend la commande : le numéro `<numéro>-<position de l'article>` (par exemple `001-2` pour le deuxième article de la commande 001), l'article, le nom, l'e-mail et le téléphone masqués, la wilaya, le mode de paiement, les frais de livraison et la date. Le client n'a plus qu'à décrire son problème.
+
+**Commandes éligibles.** Une commande est éligible quand sa livraison YouCan (`shipping_status`) vaut `shipped` ou `fulfilled`, et qu'aucun de ses statuts n'est une annulation.
+
+| Statut YouCan | Réponse de la page |
+|---|---|
+| Livraison `shipped` ou `fulfilled` | Choix de l'article |
+| Livraison `unfulfilled` ou `processing` | « Cette commande n'a pas encore été expédiée : la réclamation sera possible après son expédition. » |
+| Livraison `canceled`, ou commande `canceled-by-seller` | « Cette commande a été annulée : elle ne peut pas faire l'objet d'une réclamation. » |
+| Autre statut de livraison, ou statut absent | Refusée comme non expédiée. Le journal le signale : `[flowmerce] réclamation pour "<slug>" : statut de livraison inconnu "<statut>", réclamation refusée` |
+
+L'app n'applique aucun délai depuis la livraison.
+
+**Une session active par article.** Redemander le même article redonne le même formulaire, sans nouvelle session chez Flowmerce, tant qu'il lui reste plus d'une heure de validité. Des demandes simultanées pour le même article n'en créent qu'une. Une session est valable 30 jours (`expires_in` : 720 heures). Quand la commande n'a pas d'e-mail ou pas de nom, le formulaire est lié à ce que le client a saisi. Une autre saisie n'obtient alors ni ce formulaire ni une seconde session : la page répond « Un formulaire de réclamation est déjà ouvert pour cet article. Pour le retrouver, saisissez les mêmes informations que la première fois. ». Dans la dernière heure de validité, ou après une reconnexion de la boutique, l'app crée une nouvelle session, avec la nouvelle clé dans le second cas. Un autre article ouvre une autre session. Les montants (prix, total, frais de livraison) ne sont transmis que pour une commande en dinars (DZD). La wilaya vient de l'adresse de livraison (champ `state`).
+
+**Limites et protections.**
+
+- **Par adresse IP** : 20 envois en 10 minutes, recherches et choix d'article confondus. Au-delà, la page répond « Trop de tentatives. Réessayez dans quelques minutes. ».
+- **Par commande et par contact** : seules les recherches échouées comptent (commande introuvable ou contact faux). Par heure : 10 échecs par numéro de commande et 15 par contact depuis une même adresse IP, et 50 par numéro ou par contact toutes adresses confondues. Au-delà, la page répond « Trop de tentatives. Réessayez dans une heure. », sans interroger YouCan. Une recherche qui trouve la commande ne compte pas : un tiers qui essaie des contacts au hasard ne bloque pas le vrai client.
+- La base ne garde que des empreintes HMAC : ni adresse IP, ni numéro, ni contact en clair.
+- **Adresse IP retenue** : celle de la connexion. Les en-têtes `CF-Connecting-IP`, puis le dernier élément de `X-Forwarded-For`, ne sont crus que si la connexion vient de la machine elle-même (`127.0.0.1` ou `::1`), donc d'un proxy local. Sinon, ils sont ignorés. Sous `pnpm dev`, le serveur de l'app reçoit les requêtes par un tube nommé, sans adresse : toutes les demandes partagent alors les mêmes limites. L'hébergement de production (étape 7) définira ses proxys de confiance.
+- **Taille des envois** : 16 Ko au plus. Une longueur annoncée invalide est refusée (400). Un envoi plus long est refusé (413), dès sa longueur annoncée ou dès le premier morceau qui dépasse, sans lire la suite. Un envoi qui n'est pas un formulaire n'est jamais lu.
+- Le choix de l'article doit suivre la recherche de moins de 15 minutes. Sinon, la page répond « Votre recherche a expiré. Recommencez. ».
+- Boutique inconnue, non connectée, pas encore validée, suspendue ou coupée : la même page neutre « Réclamation en ligne indisponible », sans le nom de la boutique.
+- La page ne pose aucun cookie et n'est jamais mise en cache. Elle est exclue des moteurs de recherche (`noindex`) et n'envoie aucun référent. Sa politique de sécurité (CSP) n'autorise l'envoi du formulaire que vers l'app et vers Flowmerce. Un envoi venu d'un autre site est refusé (403).
+- Le journal ne cite jamais le numéro de commande, le contact, le nom, le jeton ni l'adresse du formulaire. Il cite seulement la boutique et la cause, par exemple `[flowmerce] réclamation pour "<slug>" : formulaire Flowmerce indisponible, unavailable (network)`.
+
+**Pannes et refus.**
+
+- Flowmerce ou l'API YouCan ne répondent pas : « Le service de réclamation ne répond pas pour le moment. Réessayez dans quelques minutes. » La saisie est gardée, et un nouvel envoi reprend là où le client s'était arrêté.
+- Flowmerce refuse la clé (`invalid_key`) : la connexion passe à « coupée » dans l'admin, et la page se ferme.
+- Vendeur ou plateforme non approuvés (403) : la page se ferme, et l'app relit l'état chez Flowmerce à la visite suivante.
+- YouCan refuse le jeton d'accès de la boutique (401) : l'app l'efface, et la page reste fermée jusqu'à la prochaine ouverture de l'app dans l'admin YouCan, qui en obtient un nouveau.
+
+**Tester en local.**
+
+1. La boutique est connectée et validée (vendeur A ou B, étape 1), et `pnpm dev` a été relancé depuis la mise à jour.
+2. Dans l'admin YouCan de la boutique de développement, préparez deux commandes de test : l'une marquée expédiée, l'autre non. Notez leur numéro et l'e-mail ou le téléphone du client.
+3. Copiez le lien de la carte « Flowmerce », puis ouvrez-le dans un nouvel onglet.
+4. Avec la commande non expédiée, la page répond « Cette commande n'a pas encore été expédiée… ». Avec la commande expédiée, choisissez l'article : le formulaire Flowmerce s'ouvre, déjà rempli. Vérifiez le récapitulatif.
+5. En local, envoyer ce formulaire crée une vraie réclamation dans Flowmerce local, sans aucune notification : le lanceur vide les variables d'envoi.
 
 ---
 
@@ -311,6 +377,8 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 | Script de simulation : HTTP 503 | Flowmerce local est arrêté : la clé est gardée | Démarrez Flowmerce (port 3001), puis relancez le script |
 | Script de simulation : « Délai dépassé » | L'app n'a pas répondu en 15 secondes, souvent parce que Flowmerce tarde à révoquer la clé. Le message a pu être traité quand même | Lisez le journal de `pnpm dev` (ligne `app.uninstalled pour …`) avant de relancer. Relancer est sans risque : un message déjà traité ne change plus rien |
 | Après une vraie désinstallation, la liaison reste active dans Flowmerce (la clé est encore acceptée) | Flowmerce a été injoignable plus de 4 heures environ : YouCan a abandonné après 5 livraisons, et l'app a gardé la clé. Limite acceptée en local, à revoir à l'étape de sécurisation | Démarrez Flowmerce, puis simulez la désinstallation avec le script (`--store <slug de la boutique>`) |
+| La page de réclamation affiche « Réclamation en ligne indisponible » | Boutique pas encore validée, suspendue, coupée ou déconnectée ; jeton YouCan de la boutique effacé (refus 401) ; ou configuration incomplète (`YOUCAN_API_URL`, `APP_URL`, variables `FLOWMERCE_*`) | Vérifiez l'état dans la carte « Flowmerce ». Ouvrez l'app dans l'admin YouCan : elle obtient un nouveau jeton. Lisez le journal de `pnpm dev` (« réclamation : configuration incomplète : … ») |
+| Page de réclamation : « Le service de réclamation ne répond pas » au choix de l'article, à chaque essai | Flowmerce local est arrêté, ou `pnpm dev` n'a pas été relancé depuis la mise à jour (table `FlowmerceReturnSession` absente de `prisma/dev.db`) | Démarrez Flowmerce (port 3001), relancez `pnpm dev`, puis recommencez la recherche |
 
 ---
 
