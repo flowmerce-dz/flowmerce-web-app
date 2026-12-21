@@ -29,6 +29,12 @@ const aes256KeyBase64 = (name: string) => z.preprocess(
     .optional(),
 )
 
+// URL facultative : vide vaut absence, mal formée empêche le démarrage.
+const optionalUrl = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined),
+  z.string().url().optional(),
+)
+
 const ServerSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -84,6 +90,12 @@ const ServerSchema = z.object({
   // chiffrement ou déchiffrement lève une erreur explicite : aucune valeur par
   // défaut.
   INTEGRATION_ENCRYPTION_KEY: aes256KeyBase64('INTEGRATION_ENCRYPTION_KEY'),
+
+  // Boutiques DZBuild (lib/dzbuild), OAuth 2 + PKCE. Facultatives : s'il en
+  // manque une, l'application démarre et la carte DZBuild est indisponible.
+  DZBUILD_CLIENT_ID:     optionalNonEmpty,
+  DZBUILD_CLIENT_SECRET: optionalNonEmpty,
+  DZBUILD_REDIRECT_URI:  optionalUrl,
 });
 
 const ClientSchema = z.object({

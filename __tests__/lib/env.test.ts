@@ -74,6 +74,25 @@ describe('env', () => {
     })
   })
 
+  describe('variables DZBuild (facultatives)', () => {
+    const DZ = ['DZBUILD_CLIENT_ID', 'DZBUILD_CLIENT_SECRET', 'DZBUILD_REDIRECT_URI']
+    afterEach(() => DZ.forEach((k) => delete process.env[k]))
+
+    it('absentes ou vides : l\'application démarre', async () => {
+      setEnv(validEnv())
+      DZ.forEach((k) => { process.env[k] = '' })
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.DZBUILD_CLIENT_ID).toBeUndefined()
+      expect(mod.env.DZBUILD_CLIENT_SECRET).toBeUndefined()
+      expect(mod.env.DZBUILD_REDIRECT_URI).toBeUndefined()
+    })
+
+    it('rejette une URL de redirection mal formée', async () => {
+      setEnv({ ...validEnv(), DZBUILD_REDIRECT_URI: 'pas-une-url' })
+      await expect(import('@/lib/env')).rejects.toThrow(/DZBUILD_REDIRECT_URI/)
+    })
+  })
+
   describe('validation DATABASE_URL', () => {
     it('rejette une DATABASE_URL manquante', async () => {
       const vars = validEnv()

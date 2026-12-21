@@ -48,3 +48,5 @@ AUDIT_app.md
 # Documents de sécurité confidentiels : ne jamais versionner ni déployer
 /docs/securite/
 /audit.md
+
+certificates

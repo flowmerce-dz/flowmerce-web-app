@@ -101,6 +101,7 @@ model Vendor {
   returnPolicy         ReturnPolicy?
   telegramLinks        TelegramLink[]
   deliveryIntegrations DeliveryIntegration[]
+  dzbuildConnections   DzbuildConnection[]
   /// Sessions de retour ouvertes depuis le portail public, sans clé API.
   portalReturnSessions ReturnSession[]
   user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -843,4 +844,36 @@ model WebhookEvent {
   svixId        String   @unique
   integrationId String
   receivedAt    DateTime @default(now())
+}
+
+enum DzbuildConnectionStatus {
+  ACTIVE
+  DISCONNECTED
+}
+
+/// Boutique DZBuild reliée à un marchand par OAuth (lib/dzbuild). Une boutique
+/// appartient à un seul marchand à la fois ; déconnectée, elle peut être reliée
+/// par un autre, et la ligne change alors de marchand.
+model DzbuildConnection {
+  id             String                  @id @default(cuid())
+  vendorId       String
+  /// Identifiant de la boutique chez DZBuild.
+  storeId        String                  @unique
+  storeName      String?
+  installId      String
+  /// Token d'accès chiffré en AES-256-GCM (lib/crypto/encryption.ts), lié au
+  /// couple (vendorId, storeId). Null une fois déconnectée. Jamais en clair,
+  /// jamais renvoyé au navigateur.
+  accessToken    String?
+  scopes         String[]                @default([])
+  status         DzbuildConnectionStatus @default(ACTIVE)
+  /// Dernière connexion réussie.
+  connectedAt    DateTime                @default(now())
+  disconnectedAt DateTime?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
 }
