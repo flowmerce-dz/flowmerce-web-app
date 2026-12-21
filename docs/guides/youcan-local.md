@@ -363,7 +363,7 @@ L'app n'applique aucun délai. Flowmerce, lui, applique la politique de retour d
 
 Une réclamation YouCan suit le même circuit Telegram que les autres réclamations. Rien n'est propre à YouCan.
 
-- **Vendeur** (bot marchand) : un message par nouvelle réclamation, envoyé aux seuls comptes Telegram liés à ce vendeur (liaison active, hors pause). Il contient le numéro de commande (`YC-001-1`), le client, l'article, le motif, la résolution demandée, la recommandation du modèle, et le bouton « Examiner » vers `/dashboard/claims/<id>`. Aucun message pour une réclamation hors politique (refus d'office, cachée au vendeur). Une panne de Telegram n'empêche pas la création de la réclamation.
+- **Vendeur** (bot marchand) : un message par nouvelle réclamation, envoyé aux seuls comptes Telegram liés à ce vendeur (liaison active, hors pause). Il contient le numéro de commande (`YC-001-1`), le client, l'article, le motif, la résolution demandée, la recommandation du modèle quand il en a donné une, et le bouton « Examiner » vers `/dashboard/claims/<id>`. Aucun message pour une réclamation hors politique (refus d'office, cachée au vendeur). Une panne de Telegram n'empêche pas la création de la réclamation.
 - **Client** (bot client) : après l'envoi du formulaire, l'écran de confirmation propose « Suivre sur Telegram », un lien à usage unique valable 30 minutes et limité à cette réclamation. En rejoignant le bot, le client reçoit le statut de sa demande (ou la décision, si elle est déjà prise), puis le passage « en cours d'examen » et la décision du vendeur. Ces messages ne partent qu'aux comptes liés à cette réclamation.
 - Noms de client et d'article échappés : un `<`, un `>` ou un `&` s'affiche tel quel, sans casser le message.
 
@@ -373,17 +373,17 @@ Une réclamation YouCan suit le même circuit Telegram que les autres réclamati
 node scripts/youcan-local/run.mjs npx vitest run __tests__/api/youcan-claim-telegram.test.ts
 ```
 
-Écart connu, non corrigé : après un refus d'office sur le formulaire hébergé, la réponse ne contient pas le lien Telegram, alors que le code annonce le contraire (le jeton est créé en base, mais pas renvoyé). Le test correspondant est marqué « échec attendu » (`it.fails`).
+Écart connu, non corrigé : après un refus d'office sur le formulaire hébergé, la réponse ne contient pas le lien Telegram, alors que le code annonce le contraire (le jeton est créé en base, mais pas renvoyé). Un test fige cet état actuel ; il sera inversé avec la correction.
 
 **Colonne « Canal » du panneau super-admin.** `/admin/claims` montre, pour chaque réclamation, par où elle est arrivée, avec un filtre par canal au-dessus du tableau :
 
-| Canal | Réclamation |
-|---|---|
-| Nom du partenaire (« YouCan (local) » en local) | déposée avec la clé d'une plateforme partenaire, formulaire hébergé compris |
-| « API » | déposée avec une clé API ordinaire du vendeur |
-| « Inconnu » | sans clé enregistrée (anciennes réclamations), ou clé introuvable |
+| Canal affiché | Clé du canal | Réclamation |
+|---|---|---|
+| Nom du partenaire (« YouCan (local) » en local) | `partner:<identifiant de la plateforme>` | déposée avec la clé d'une plateforme partenaire, formulaire hébergé compris |
+| « API » | `api` | déposée avec une clé API ordinaire du vendeur |
+| « Inconnu » | `unknown` | sans clé enregistrée (anciennes réclamations), ou clé introuvable |
 
-Le canal se déduit de la clé API de la réclamation, sans migration. Une clé de partenaire désactivée, après une reconnexion par exemple, désigne toujours le partenaire. L'API de la page accepte aussi un filtre `GET /api/admin/claims?channel=<canal>`. Le tableau de bord du vendeur ne change pas. Le seed ne crée pas de compte super-admin (rôle ADMIN) : la page n'est visible qu'avec un tel compte.
+Le canal se déduit de la clé API de la réclamation, sans migration. Une clé de partenaire désactivée, après une reconnexion par exemple, désigne toujours le partenaire. Le filtre suit la clé du canal, jamais son nom : un partenaire appelé « API », deux partenaires de même nom (distingués sur leur bouton par la fin de leur identifiant) ou un partenaire renommé restent des canaux distincts. Si le canal choisi n'a plus de réclamation après un rechargement, la page revient à « Tous les canaux ». L'API de la page accepte aussi ce filtre : `GET /api/admin/claims?channel=api`, `?channel=unknown` ou `?channel=partner:<identifiant>`. Chaque ligne renvoie `channel: { key, label }`. Le tableau de bord du vendeur ne change pas. Le seed ne crée pas de compte super-admin (rôle ADMIN) : la page n'est visible qu'avec un tel compte.
 
 ---
 
