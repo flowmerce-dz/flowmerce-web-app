@@ -385,6 +385,16 @@ node scripts/youcan-local/run.mjs npx vitest run __tests__/api/youcan-claim-tele
 
 Le canal se déduit de la clé API de la réclamation, sans migration. Une clé de partenaire désactivée, après une reconnexion par exemple, désigne toujours le partenaire. Le filtre suit la clé du canal, jamais son nom : un partenaire appelé « API », deux partenaires de même nom (distingués sur leur bouton par la fin de leur identifiant) ou un partenaire renommé restent des canaux distincts. Si le canal choisi n'a plus de réclamation après un rechargement, la page revient à « Tous les canaux ». L'API de la page accepte aussi ce filtre : `GET /api/admin/claims?channel=api`, `?channel=unknown` ou `?channel=partner:<identifiant>`. Chaque ligne renvoie `channel: { key, label }`. Le tableau de bord du vendeur ne change pas. Le seed ne crée pas de compte super-admin (rôle ADMIN) : la page n'est visible qu'avec un tel compte.
 
+### Secrets et configuration de l'app (lot S1)
+
+Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce :
+
+- **Plus aucun secret dans le build.** `nuxt.config.ts` ne lit plus `process.env` : `YOUCAN_API_SECRET`, `FLOWMERCE_CLIENT_SECRET`, `FLOWMERCE_ENCRYPTION_KEY`, etc. sont lus à l'exécution (`server/utils/runtime-env.ts`), sous les mêmes noms. Le `.env` ne change pas.
+- **Configuration incomplète.** Au démarrage, le journal de l'app donne les noms des variables manquantes (`[Config] configuration incomplète, variables manquantes : …`), jamais leurs valeurs. Les webhooks et l'ouverture dans l'admin YouCan répondent alors 503 (au lieu de 500 ou d'un 401).
+- **Base : `DATABASE_URL`.** `pnpm dev` prend toujours `prisma/dev.db` par défaut (`scripts/with-database-url.mjs`). En production, `DATABASE_URL` est à fournir.
+- **Après la mise à jour, relancez `pnpm dev`** (arrêtez l'ancien d'abord : il verrouille le moteur Prisma, que `prisma generate` doit remplacer).
+- Vérifier qu'aucune valeur n'entre dans le build : dans le dossier de l'app, `node scripts/check-build-secrets.mjs` (build à part, sans toucher `.nuxt` ni `.output` ; sortie `OK : aucune occurrence de SENTINEL_S1`).
+
 ---
 
 ## 5. Arrêt et remise à zéro
