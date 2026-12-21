@@ -359,6 +359,32 @@ L'app n'applique aucun délai. Flowmerce, lui, applique la politique de retour d
 6. **E-mail repris.** Prenez une commande expédiée de deux articles, sans e-mail client chez YouCan (téléphone seul), et sans réclamation encore ouverte dans l'app. Recherchez-la avec le téléphone. Choisissez le premier article : la page demande l'e-mail. Revenez en arrière depuis le formulaire Flowmerce : le champ a disparu, remplacé par « Nous utiliserons l'e-mail donné lors de votre première demande pour cette commande. ». Choisissez le second article : dans Flowmerce, les deux réclamations tombent sous le même client. Une commande déjà réclamée avant cette mise à jour (la commande 001 de vos premiers essais, par exemple) demande encore l'e-mail, pour la raison donnée plus haut.
 7. En local, envoyer ce formulaire crée une vraie réclamation dans Flowmerce local, sans aucune notification : le lanceur vide les variables d'envoi. Flowmerce applique la politique de retour du vendeur : pour les vendeurs du seed, 14 jours au plus depuis la date de la commande YouCan (date de création, envoyée par l'app), sauf réglage changé dans le tableau de bord. Au-delà, Flowmerce affiche « Délai de retour dépassé. La politique du vendeur autorise 14 jours, votre demande arrive après … jours. » : la réclamation est enregistrée refusée, et elle n'apparaît pas dans les réclamations du vendeur. Testez avec une commande de moins de 14 jours.
 
+### Suivi Telegram et canal (étape 4)
+
+Une réclamation YouCan suit le même circuit Telegram que les autres réclamations. Rien n'est propre à YouCan.
+
+- **Vendeur** (bot marchand) : un message par nouvelle réclamation, envoyé aux seuls comptes Telegram liés à ce vendeur (liaison active, hors pause). Il contient le numéro de commande (`YC-001-1`), le client, l'article, le motif, la résolution demandée, la recommandation du modèle, et le bouton « Examiner » vers `/dashboard/claims/<id>`. Aucun message pour une réclamation hors politique (refus d'office, cachée au vendeur). Une panne de Telegram n'empêche pas la création de la réclamation.
+- **Client** (bot client) : après l'envoi du formulaire, l'écran de confirmation propose « Suivre sur Telegram », un lien à usage unique valable 30 minutes et limité à cette réclamation. En rejoignant le bot, le client reçoit le statut de sa demande (ou la décision, si elle est déjà prise), puis le passage « en cours d'examen » et la décision du vendeur. Ces messages ne partent qu'aux comptes liés à cette réclamation.
+- Noms de client et d'article échappés : un `<`, un `>` ou un `&` s'affiche tel quel, sans casser le message.
+
+**En local, rien ne part.** Le lanceur vide les variables `TELEGRAM_*` : les deux bots sont « non configurés », aucun message n'est envoyé, et le bouton « Suivre sur Telegram » n'apparaît pas. Tout le circuit est vérifié par des tests automatiques, sans réseau ni base : `__tests__/api/youcan-claim-telegram.test.ts`. Pour les lancer :
+
+```
+node scripts/youcan-local/run.mjs npx vitest run __tests__/api/youcan-claim-telegram.test.ts
+```
+
+Écart connu, non corrigé : après un refus d'office sur le formulaire hébergé, la réponse ne contient pas le lien Telegram, alors que le code annonce le contraire (le jeton est créé en base, mais pas renvoyé). Le test correspondant est marqué « échec attendu » (`it.fails`).
+
+**Colonne « Canal » du panneau super-admin.** `/admin/claims` montre, pour chaque réclamation, par où elle est arrivée, avec un filtre par canal au-dessus du tableau :
+
+| Canal | Réclamation |
+|---|---|
+| Nom du partenaire (« YouCan (local) » en local) | déposée avec la clé d'une plateforme partenaire, formulaire hébergé compris |
+| « API » | déposée avec une clé API ordinaire du vendeur |
+| « Inconnu » | sans clé enregistrée (anciennes réclamations), ou clé introuvable |
+
+Le canal se déduit de la clé API de la réclamation, sans migration. Une clé de partenaire désactivée, après une reconnexion par exemple, désigne toujours le partenaire. L'API de la page accepte aussi un filtre `GET /api/admin/claims?channel=<canal>`. Le tableau de bord du vendeur ne change pas. Le seed ne crée pas de compte super-admin (rôle ADMIN) : la page n'est visible qu'avec un tel compte.
+
 ---
 
 ## 5. Arrêt et remise à zéro
