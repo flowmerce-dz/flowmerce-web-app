@@ -12,6 +12,7 @@ import { log }                       from '@/lib/logger'
 import { isAIDecision }              from '@/lib/constants'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
 import { env }                       from '@/lib/env'
+import { AUTO_APPROVABLE_SHIPMENT_WHERE } from '@/lib/delivery/shipment-review'
 
 export async function PATCH(req: NextRequest) {
   const session = await getSessionServer()
@@ -57,14 +58,22 @@ export async function PATCH(req: NextRequest) {
   // recommandation ML approuvable (Exchange | Repair). Les claims sans
   // décision ML (ou hors contrat) restent PENDING : le vendeur tranche.
   // Les remboursements (type REFUND) sont TOUJOURS exclus : le vendeur doit
-  // valider chaque remboursement manuellement, même en mode AI_AUTO.
+  // valider chaque remboursement manuellement, même en mode AI_AUTO. De même
+  // pour une réclamation dont le colis a été vérifié avec réserve chez le
+  // transporteur (lib/delivery/shipment-review.ts).
   let approved = 0
 
   // ML désactivé : AI_AUTO se comporte comme le mode manuel. Le mode est
   // enregistré, mais aucune réclamation n'est approuvée automatiquement.
   if (newMode === 'AI_AUTO' && env.ML_ENABLED === 'true') {
     const pendingClaims = await prisma.claim.findMany({
-      where:  { vendorId, status: 'PENDING', type: { not: 'REFUND' }, aiDecision: { in: ['Exchange', 'Repair'] } },
+      where:  {
+        vendorId,
+        status:     'PENDING',
+        type:       { not: 'REFUND' },
+        aiDecision: { in: ['Exchange', 'Repair'] },
+        ...AUTO_APPROVABLE_SHIPMENT_WHERE,
+      },
       select: {
         id:            true,
         aiDecision:    true,

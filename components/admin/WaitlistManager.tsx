@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, ListTodo, Loader2, Mail, Plus, UserPlus, X } from "lucide-react";
 import { formatDate } from "@/lib/utils";
-import { SUGGESTED_CATEGORIES } from "@/lib/vendor-categories";
 import type { InvitationStatus } from "@/lib/services/invitation";
 
 export type WaitlistRow = {
@@ -26,11 +25,10 @@ type FormValues = {
   phone:       string;
   address:     string;
   website:     string;
-  categories:  string[];
 };
 
 const EMPTY_FORM: FormValues = {
-  name: "", email: "", companyName: "", phone: "", address: "", website: "", categories: [],
+  name: "", email: "", companyName: "", phone: "", address: "", website: "",
 };
 
 type Notice = { tone: "success" | "warning" | "error"; text: string };
@@ -247,16 +245,8 @@ function CreateAccountModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const set = (key: keyof Omit<FormValues, "categories">) =>
+  const set = (key: keyof FormValues) =>
     (e: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [key]: e.target.value }));
-
-  const toggleCategory = (value: string) =>
-    setValues((v) => ({
-      ...v,
-      categories: v.categories.includes(value)
-        ? v.categories.filter((c) => c !== value)
-        : [...v.categories, value],
-    }));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -300,7 +290,8 @@ function CreateAccountModal({
               {entryId ? "Créer le compte" : "Nouveau compte"}
             </h3>
             <p className="text-xs text-muted mt-0.5">
-              Le marchand recevra un email pour définir son mot de passe (lien valable 48 h).
+              Le marchand recevra un email pour choisir ses catégories et son mot de passe (lien
+              valable 48 h).
             </p>
           </div>
           <button
@@ -345,29 +336,6 @@ function CreateAccountModal({
             </label>
             <input id="acc-website" type="url" placeholder="https://" value={values.website} onChange={set("website")} className={INPUT} />
           </div>
-          <fieldset className="sm:col-span-2 m-0 border-0 p-0">
-            <legend className={LABEL}>Catégories de produits</legend>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {SUGGESTED_CATEGORIES.map((cat) => {
-                const active = values.categories.includes(cat.value);
-                return (
-                  <button
-                    key={cat.value}
-                    type="button"
-                    onClick={() => toggleCategory(cat.value)}
-                    aria-pressed={active}
-                    className={`rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
-                      active
-                        ? "border-accent/60 bg-accent/8 text-accent"
-                        : "border-rule text-ink-2 hover:border-accent/25"
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-rule">
@@ -376,7 +344,7 @@ function CreateAccountModal({
           </button>
           <button
             type="submit"
-            disabled={loading || values.categories.length === 0}
+            disabled={loading}
             className={BTN_PRIMARY}
           >
             {loading && <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden />}

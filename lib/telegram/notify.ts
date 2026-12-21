@@ -251,3 +251,29 @@ export async function telegramNotifyCustomerDecision(p: TelegramDecisionPayload)
     log.error('telegram.customer_notification_error', { claimId: p.claimId, err: err instanceof Error ? err.name : 'unknown' })
   }
 }
+
+// ── Opérations logistiques ───────────────────────────────────────────────────
+
+/** Client : opération logistique créée ou terminée, aux conversations reliées. */
+export async function telegramNotifyCustomerLogistics(claimId: string, message: BuiltMessage): Promise<void> {
+  if (!isTelegramConfigured('customer')) return
+  try {
+    const links = await customerRecipients({ id: claimId })
+    if (links.length === 0) return
+    await deliver('customer', links, message, { claimId, kind: 'LOGISTICS', recipient: 'CUSTOMER' })
+  } catch (err) {
+    log.error('telegram.customer_logistics_error', { claimId, err: err instanceof Error ? err.name : 'unknown' })
+  }
+}
+
+/** Marchand : échec d'une opération logistique, à ses conversations actives. */
+export async function telegramNotifyVendorLogistics(vendorId: string, claimId: string, message: BuiltMessage): Promise<void> {
+  if (!isTelegramConfigured('vendor')) return
+  try {
+    const links = await vendorRecipients(vendorId)
+    if (links.length === 0) return
+    await deliver('vendor', links, message, { claimId, kind: 'LOGISTICS', recipient: 'VENDOR' })
+  } catch (err) {
+    log.error('telegram.vendor_logistics_error', { claimId, err: err instanceof Error ? err.name : 'unknown' })
+  }
+}

@@ -25,9 +25,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
-.env*.local
-.env
+# env files : tous ignorés (secrets), sauf le modèle sans valeurs
+.env*
+!.env.example
 
 # vercel
 .vercel
@@ -44,3 +44,7 @@ AUDIT_app.md
 
 # Claude Code : réglages locaux propres à chaque poste (peuvent contenir des secrets)
 .claude/settings.local.json
+
+# Documents de sécurité confidentiels : ne jamais versionner ni déployer
+/docs/securite/
+/audit.md

@@ -71,6 +71,32 @@ describe('GET /api/cron/retry-ml', () => {
     expect((await GET(requete('mauvais'))).status).toBe(401)
   })
 
+  it('refuse un en-tête absent, un préfixe ou une longueur différents ; aucune lecture en base', async () => {
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    const sans = new NextRequest('http://localhost:3000/api/cron/retry-ml')
+    expect((await GET(sans)).status).toBe(401)
+    expect((await GET(requete('cron-secret-tes'))).status).toBe(401)
+    expect((await GET(requete('cron-secret-tesT'))).status).toBe(401)
+    expect(mockPrisma.claim.findMany).not.toHaveBeenCalled()
+  })
+
+  it('secret absent de la configuration : tout est refusé, même « Bearer undefined »', async () => {
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    const saved = mockEnv.CRON_SECRET
+    delete (mockEnv as { CRON_SECRET?: string }).CRON_SECRET
+    try {
+      expect((await GET(requete('undefined'))).status).toBe(401)
+    } finally {
+      mockEnv.CRON_SECRET = saved
+    }
+  })
+
+  it('comparaison en temps constant (safeEqual), pas ===', async () => {
+    const source = await import('node:fs').then((fs) => fs.readFileSync('app/api/cron/retry-ml/route.ts', 'utf8'))
+    expect(source).toMatch(/safeEqual\(auth \?\? "", `Bearer \$\{env\.CRON_SECRET\}`\)/)
+    expect(source).not.toMatch(/auth !== `Bearer/)
+  })
+
   it("ne rejoue rien quand ML_ENABLED n'est pas \"true\"", async () => {
     mockEnv.ML_ENABLED = 'false'
     mockPrisma.claim.findMany.mockResolvedValue([claimBloquee])
@@ -127,6 +153,28 @@ describe('GET /api/cron/retry-ml', () => {
     expect(mockPrisma.claim.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'APPROVED' }) }),
     )
+  })
+
+  it('AI_AUTO : téléphone non vérifié, la reprise laisse la réclamation en attente', async () => {
+    mockPrisma.returnPolicy.findUnique.mockResolvedValue({
+      validationMode: 'AI_AUTO', maxClaimDays: 14,
+      nonRefundableCategories: [], exchangeOnlyCategories: [],
+      acceptedTypes: ['EXCHANGE', 'REFUND', 'REPAIR'],
+    })
+    mockPrisma.claim.findMany.mockResolvedValue([{ ...claimBloquee, customerPhoneVerified: false }])
+    mockML.callMLPredict.mockResolvedValue({
+      ok: true,
+      prediction: { resolution: { prediction: 'Exchange', probabilities: { Exchange: 0.9 } } },
+    })
+
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    await GET(requete())
+
+    expect(mockPrisma.claim.findMany.mock.calls[0][0].select).toMatchObject({ customerPhoneVerified: true })
+    expect(mockPrisma.claim.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'APPROVED' }) }),
+    )
+    expect(mockNotify).not.toHaveBeenCalled()
   })
 
   it('compte les échecs sans toucher au statut', async () => {

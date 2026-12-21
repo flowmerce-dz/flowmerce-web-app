@@ -23,6 +23,15 @@ vi.mock('@/lib/services/claim-ingestion', () => ({
   ingestClaim: (...args: unknown[]) => mockIngestClaim(...args),
 }))
 
+// Marchand sans intégration livraison : la vérification du colis est sautée
+// (cas couvert par __tests__/lib/delivery/claim-verification.test.ts) et la
+// soumission doit se dérouler exactement comme avant.
+const { mockVerifyShipment } = vi.hoisted(() => ({ mockVerifyShipment: vi.fn() }))
+vi.mock('@/lib/delivery/claim-verification', () => ({ verifyClaimShipment: mockVerifyShipment }))
+// Téléphone exigé par le transporteur : jamais ici (sans intégration livraison).
+// Règle couverte par __tests__/lib/delivery/customer-phone.test.ts.
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneBlock: vi.fn().mockResolvedValue(null) }))
+
 vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: () => ({}),
 }))
@@ -85,6 +94,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockVerifyShipment.mockResolvedValue({ outcome: 'skipped' })
   vendor.returnPolicy = null
   mockCheckRateLimit.mockResolvedValue(true)
   mockClaimLink.mockResolvedValue(null)
@@ -348,6 +358,52 @@ describe('POST /api/v1/returns', () => {
         paymentMethod:  'Cash on Delivery',
       }),
     }))
+  })
+
+  // ── N° de suivi du colis d'origine (champ boutique facultatif) ─────────────
+  describe('tracking_number', () => {
+    it('transmis à la vérification du colis d’origine, sans espaces', async () => {
+      authOk()
+      const res = await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: ' ECQFLD2103047673 ' } }))
+      expect(res.status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'ord_1', trackingNumber: 'ECQFLD2103047673' }))
+    })
+
+    it('date de commande transmise à la vérification (fenêtre de recherche)', async () => {
+      authOk()
+      expect((await callPost(validBody())).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderDate: new Date('2026-07-01') }))
+    })
+
+    it('date de commande absente : null', async () => {
+      authOk()
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, order_date: '' } }))).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ orderDate: null }))
+    })
+
+    it('absent : null (recherche par n° de commande)', async () => {
+      authOk()
+      expect((await callPost(validBody())).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ trackingNumber: null }))
+    })
+
+    it('trop long ou HTML : 400, rien n’est créé', async () => {
+      authOk()
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: 'E'.repeat(101) } }))).status).toBe(400)
+      expect((await callPost(validBody({ answers: { ...VALID_ANSWERS, tracking_number: '<b>ECQ1</b>' } }))).status).toBe(400)
+      expect(mockIngestClaim).not.toHaveBeenCalled()
+      expect(mockVerifyShipment).not.toHaveBeenCalled()
+    })
+  })
+
+  // ── Société de livraison : propre au formulaire hébergé ─────────────────────
+  describe('delivery_carrier (hors contrat de l’API boutique)', () => {
+    it('ignoré pour l’API boutique, à la racine comme dans answers', async () => {
+      authOk()
+      const body = validBody({ delivery_carrier: 'MDM', answers: { ...VALID_ANSWERS, delivery_carrier: 'MDM' } })
+      expect((await callPost(body)).status).toBe(201)
+      expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ carrierHint: null }))
+    })
   })
 
   // ── Consentement au traitement des données ─────────────────────────────────

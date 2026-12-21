@@ -19,7 +19,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { X, CheckCircle, AlertTriangle, Clock } from "lucide-react";
+import { X, CheckCircle, AlertTriangle, Clock, XCircle } from "lucide-react";
 import { VENDOR_DECISION_LABELS, type VendorDecision } from "@/lib/constants";
 
 type Props = {
@@ -29,6 +29,13 @@ type Props = {
   currentStatus?: string;
   /** Résolution demandée par le client (enum Prisma ClaimType). */
   claimType?:     "EXCHANGE" | "REFUND" | "REPAIR" | null;
+  /**
+   * Résolutions accordables quand la catégorie du produit les restreint
+   * (« Échange uniquement »). Le refus reste toujours proposé. Vide
+   * (« Aucun retour ») : seul « Refuser » est proposé. Absent : les quatre
+   * décisions, comme avant ; le serveur contrôle dans tous les cas.
+   */
+  allowed?:       readonly VendorDecision[];
 };
 
 const RESOLUTION_OPTIONS: {
@@ -47,14 +54,23 @@ const TYPE_TO_DECISION: Record<string, VendorDecision> = {
   REPAIR:   "Repair",
 };
 
-export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, claimType }: Props) {
+export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, claimType, allowed }: Props) {
   const router = useRouter();
 
   const requested = claimType ? TYPE_TO_DECISION[claimType] ?? null : null;
 
-  // Pré-sélection : la reco ML si elle existe, sinon la demande du client.
+  const options = allowed
+    ? RESOLUTION_OPTIONS.filter(o => o.value === "Reject" || allowed.includes(o.value))
+    : RESOLUTION_OPTIONS;
+  const isOffered = (d: string | null | undefined): d is VendorDecision =>
+    !!d && options.some(o => o.value === d);
+  // Catégorie « Aucun retour » : rien ne peut être accordé, seul le refus reste.
+  const rejectOnly = !!allowed && allowed.length === 0;
+
+  // Pré-sélection : la reco ML si elle existe, sinon la demande du client —
+  // pourvu qu'elle soit encore proposée.
   const defaultResolution = (): VendorDecision | "" =>
-    (aiDecision as VendorDecision) || requested || "";
+    rejectOnly ? "Reject" : isOffered(aiDecision) ? aiDecision : isOffered(requested) ? requested : "";
 
   const [loading,    setLoading]    = useState(false);
   const [open,       setOpen]       = useState(false);
@@ -131,15 +147,27 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
     <>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => { setResolution(defaultResolution()); setNote(""); setError(null); setOpen(true); }}
-            disabled={loading}
-            className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-success hover:bg-success-hover text-on-brand flex items-center gap-1 w-fit"
-          >
-            <CheckCircle className="w-3 h-3" />
-            Approuver
-          </button>
-          {currentStatus !== "IN_PROGRESS" && (
+          {rejectOnly ? (
+            <button
+              onClick={() => { setResolution(defaultResolution()); setNote(""); setError(null); setOpen(true); }}
+              disabled={loading}
+              title="La catégorie de ce produit n'accepte aucun retour : seul le refus est possible."
+              className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-error hover:bg-error-hover text-on-brand flex items-center gap-1 w-fit"
+            >
+              <XCircle className="w-3 h-3" />
+              Refuser
+            </button>
+          ) : (
+            <button
+              onClick={() => { setResolution(defaultResolution()); setNote(""); setError(null); setOpen(true); }}
+              disabled={loading}
+              className="text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 bg-success hover:bg-success-hover text-on-brand flex items-center gap-1 w-fit"
+            >
+              <CheckCircle className="w-3 h-3" />
+              Approuver
+            </button>
+          )}
+          {currentStatus !== "IN_PROGRESS" && !rejectOnly && (
             <button
               onClick={markInProgress}
               disabled={loading}
@@ -214,7 +242,7 @@ export function ClaimActions({ claimId, aiDecision, aiScore, currentStatus, clai
                   Décision à appliquer <span className="text-error font-normal normal-case">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {RESOLUTION_OPTIONS.map(opt => (
+                  {options.map(opt => (
                     <label
                       key={opt.value}
                       className={`flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${

@@ -9,7 +9,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }           from '@/lib/prisma'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { buildReturnForm }  from '@/lib/services/return-form-builder'
+import { customerPhoneRequired } from '@/lib/delivery/customer-phone'
+import { hostedCarrierChoices, type CarrierChoice } from '@/lib/delivery/carrier-choice'
 import { log }              from '@/lib/logger'
+import { RETURN_SESSION_OWNER_INCLUDE, returnSessionOwner } from '@/lib/services/return-session-owner'
 
 // ── Masquage PII ──────────────────────────────────────────────────────────
 function maskEmail(email: string | null | undefined): string {
@@ -51,7 +54,7 @@ export async function GET(
   // ── 2. Charger la session ─────────────────────────────────────────────
   const session = await prisma.returnSession.findUnique({
     where:   { token },
-    include: { vendor: { include: { vendor: { include: { returnPolicy: true } } } } },
+    include: RETURN_SESSION_OWNER_INCLUDE,
   }).catch((e) => { log.error('vendor_info.db_error', { err: String(e) }); return null })
 
   if (!session) {
@@ -80,24 +83,27 @@ export async function GET(
     )
   }
 
-  const apiKey = session.vendor
-  if (!apiKey.isActive) {
+  // Session par clé API (canal historique) ou ouverte par le portail public
+  // sans compte (`merchantId`) : même contrôle du marchand.
+  const owner = returnSessionOwner(session)
+  if (!owner.ok) {
     return NextResponse.json(
-      { valid: false, companyName: '', error: 'Cette clé API est désactivée.' },
+      {
+        valid:       false,
+        companyName: '',
+        error:       owner.reason === 'api_key_inactive'
+          ? 'Cette clé API est désactivée.'
+          : "Ce compte vendeur n'est pas encore approuvé.",
+      },
       { status: 403 }
     )
   }
-  if (apiKey.vendor.status !== 'APPROVED') {
-    return NextResponse.json(
-      { valid: false, companyName: '', error: "Ce compte vendeur n'est pas encore approuvé." },
-      { status: 403 }
-    )
-  }
+  const vendor = owner.vendor
 
   // ── 3. Log d'accès (sans PII) ─────────────────────────────────────────
   log.info('vendor_info_accessed', {
     sessionId: session.id,
-    vendorId:  apiKey.vendorId,
+    vendorId:  owner.vendorId,
     ip,
   })
 
@@ -107,7 +113,26 @@ export async function GET(
   // `prefill` : valeurs connues de la session, indexées par id de champ du
   // formulaire. Elles sont affichées en lecture seule et ne sont jamais
   // redemandées ni resoumises — le serveur les relit depuis la session.
-  const form = buildReturnForm(apiKey.vendor, apiKey.vendor.returnPolicy)
+  // Téléphone obligatoire si le transporteur du marchand l'exige (Yalidine) :
+  // le dépôt le refuserait sinon. Base en panne : champ facultatif, le dépôt
+  // fait de toute façon le contrôle.
+  const phoneRequired = await customerPhoneRequired(owner.vendorId).catch((e) => {
+    log.error('vendor_info.phone_rule_error', { err: String(e) })
+    return false
+  })
+  const form = buildReturnForm(vendor, vendor.returnPolicy, { customerPhoneRequired: phoneRequired })
+
+  // « Société de livraison », facultative : à part, HORS de `form` (la
+  // définition reste celle de /api/v1/return-form). Proposée à partir de deux
+  // transporteurs, et jamais sur une session ouverte par le portail sans
+  // compte : son colis est déjà identifié. Base en panne : pas de liste, la
+  // recherche interroge de toute façon tous les transporteurs.
+  const deliveryCarriers: CarrierChoice[] = session.deliveryProvider
+    ? []
+    : await hostedCarrierChoices(owner.vendorId).catch((e) => {
+        log.error('vendor_info.carrier_choices_error', { err: e instanceof Error ? e.name : 'unknown' })
+        return []
+      })
 
   const prefill: Record<string, string> = {
     order_id:       session.orderId,
@@ -133,11 +158,13 @@ export async function GET(
   return NextResponse.json(
     {
       valid:           true,
-      companyName:     apiKey.vendor.companyName,
-      acceptedTypes:   apiKey.vendor.returnPolicy?.acceptedTypes   ?? ['EXCHANGE', 'REFUND', 'REPAIR'],
-      acceptedReasons: apiKey.vendor.returnPolicy?.acceptedReturnReasons ?? [],
+      companyName:     vendor.companyName,
+      acceptedTypes:   vendor.returnPolicy?.acceptedTypes   ?? ['EXCHANGE', 'REFUND', 'REPAIR'],
+      acceptedReasons: vendor.returnPolicy?.acceptedReturnReasons ?? [],
       form,
       prefill,
+      // Absent avec moins de deux transporteurs ou pour une session du portail.
+      ...(deliveryCarriers.length >= 2 ? { deliveryCarriers } : {}),
       // session pre-fill — PII masquées (conservé pour compatibilité)
       orderId:         session.orderId,
       customerEmail:   maskEmail(session.customerEmail),

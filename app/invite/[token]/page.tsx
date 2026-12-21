@@ -10,6 +10,7 @@ import {
 } from "@/components/auth/AuthShell";
 import { prisma } from "@/lib/prisma";
 import { checkInvitation } from "@/lib/services/invitation";
+import { isVendorCategory } from "@/lib/vendor-categories";
 import { InviteForm } from "./InviteForm";
 
 export const metadata: Metadata = {
@@ -23,8 +24,8 @@ function InviteAside() {
     <div>
       <p className={AUTH_ASIDE_TITLE}>Bienvenue sur Flowmerce</p>
       <p className={`mt-2 ${AUTH_ASIDE_TEXT}`}>
-        Votre compte marchand a été créé par notre équipe. Il ne reste qu’à choisir votre mot de
-        passe.
+        Votre compte marchand a été créé par notre équipe. Indiquez ce que vous vendez et choisissez
+        votre mot de passe pour l’activer.
       </p>
     </div>
   );
@@ -35,8 +36,16 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const check = await checkInvitation(token);
 
   const user = check.ok
-    ? await prisma.user.findUnique({ where: { id: check.userId }, select: { email: true } })
+    ? await prisma.user.findUnique({
+        where:  { id: check.userId },
+        select: { email: true, vendor: { select: { vendorCategories: true } } },
+      })
     : null;
+
+  // Invitation envoyée avant le choix par le marchand : l'admin avait déjà
+  // saisi des catégories. On les précoche, sans les valeurs hors liste, que
+  // la validation refuserait.
+  const initialCategories = (user?.vendor?.vendorCategories ?? []).filter(isVendorCategory);
 
   const footer = (
     <>
@@ -71,12 +80,12 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   return (
     <AuthShell
-      title="Définissez votre mot de passe"
+      title="Activez votre compte"
       subtitle={`Compte : ${user.email}`}
       aside={<InviteAside />}
       footer={footer}
     >
-      <InviteForm token={token} email={user.email} />
+      <InviteForm token={token} email={user.email} initialCategories={initialCategories} />
     </AuthShell>
   );
 }

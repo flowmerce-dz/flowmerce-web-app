@@ -18,6 +18,17 @@ const telegramWebhookSecret = (name: string) => z.preprocess(
   z.string().regex(/^[A-Za-z0-9_-]{32,256}$/, `${name}: 32 à 256 caractères A-Z a-z 0-9 _ -`).optional(),
 )
 
+// Clé AES-256 en base64 : doit décoder vers exactement 32 octets.
+const aes256KeyBase64 = (name: string) => z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined),
+  z.string()
+    .refine(
+      (v) => /^[A-Za-z0-9+/]+={0,2}$/.test(v) && Buffer.from(v, 'base64').length === 32,
+      `${name}: 32 octets encodés en base64 attendus (openssl rand -base64 32)`,
+    )
+    .optional(),
+)
+
 const ServerSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -66,6 +77,13 @@ const ServerSchema = z.object({
   TELEGRAM_CUSTOMER_BOT_TOKEN:      optionalNonEmpty,
   TELEGRAM_CUSTOMER_BOT_USERNAME:   telegramBotUsername('TELEGRAM_CUSTOMER_BOT_USERNAME'),
   TELEGRAM_CUSTOMER_WEBHOOK_SECRET: telegramWebhookSecret('TELEGRAM_CUSTOMER_WEBHOOK_SECRET'),
+
+  // Chiffrement des identifiants d'intégrations tierces (sociétés de
+  // livraison), lib/crypto/encryption.ts. Une valeur mal formée empêche le
+  // démarrage. Une valeur absente laisse démarrer l'application, mais tout
+  // chiffrement ou déchiffrement lève une erreur explicite : aucune valeur par
+  // défaut.
+  INTEGRATION_ENCRYPTION_KEY: aes256KeyBase64('INTEGRATION_ENCRYPTION_KEY'),
 });
 
 const ClientSchema = z.object({

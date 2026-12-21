@@ -1,6 +1,51 @@
 [
  {
   "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "genre": "modern-minimal",
+  "nav": "sidebar grouped",
+  "signature": "la documentation des transporteurs, une ligne par société avec son mode de suivi",
+  "sections": [
+   "carrier-list",
+   "doc-reader"
+  ],
+  "waived": [],
+  "prompt": "Flowmerce admin: sidebar et documentation des API et webhooks des transporteurs",
+  "date": "2026-12-13"
+ },
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "genre": "modern-minimal",
+  "nav": "sidebar grouped",
+  "signature": "navigation groupée par usage",
+  "waived": [],
+  "prompt": "Flowmerce dashboard: sidebar du vendeur",
+  "date": "2026-12-13"
+ },
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "genre": "modern-minimal",
+  "signature": "les logos des transporteurs dans une liste de réglages",
+  "sections": [
+   "settings-list"
+  ],
+  "waived": [],
+  "prompt": "Flowmerce dashboard: connexion du vendeur à ses sociétés de livraison",
+  "date": "2026-12-13"
+ },
+ {
+  "mode": "redesign",
   "depth": "polish",
   "scope": "app",
   "shape": "app screen",

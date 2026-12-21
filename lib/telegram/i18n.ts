@@ -50,6 +50,10 @@ type Dict = {
   stepDecision:   string
   decisionLabel:  string
   shopMessage:    string
+  /** Opération logistique chez le transporteur (fiche de suivi client). */
+  logisticsLabel: string
+  logisticsStatus: Record<'CREATED' | 'IN_PROGRESS' | 'REPAIR_RETURNED' | 'COMPLETED' | 'FAILED', string>
+  trackingLabel:  string
 
   pendingTitle:   (shop: string) => string
   pendingCount:   (n: number) => string
@@ -126,6 +130,15 @@ const fr: Dict = {
   stepDecision: 'Décision',
   decisionLabel: 'Décision',
   shopMessage:  'Message de la boutique',
+  logisticsLabel: 'Livraison',
+  logisticsStatus: {
+    CREATED:         'Opération créée',
+    IN_PROGRESS:     'En cours',
+    REPAIR_RETURNED: 'Produit reçu par la boutique',
+    COMPLETED:       'Terminée',
+    FAILED:          'Livraison non aboutie',
+  },
+  trackingLabel: 'N° de suivi',
 
   pendingTitle: (shop) => `📥 <b>En attente</b> · ${shop}`,
   pendingCount: (n) => `À traiter : <b>${n}</b> — les plus anciennes d’abord.`,
@@ -202,6 +215,15 @@ const en: Dict = {
   stepDecision: 'Decision',
   decisionLabel: 'Decision',
   shopMessage:  'Message from the shop',
+  logisticsLabel: 'Delivery',
+  logisticsStatus: {
+    CREATED:         'Operation created',
+    IN_PROGRESS:     'In progress',
+    REPAIR_RETURNED: 'Product received by the shop',
+    COMPLETED:       'Completed',
+    FAILED:          'Delivery unsuccessful',
+  },
+  trackingLabel: 'Tracking number',
 
   pendingTitle: (shop) => `📥 <b>Pending</b> · ${shop}`,
   pendingCount: (n) => `To review: <b>${n}</b> — oldest first.`,
@@ -278,6 +300,15 @@ const ar: Dict = {
   stepDecision: 'القرار',
   decisionLabel: 'القرار',
   shopMessage:  'رسالة المتجر',
+  logisticsLabel: 'التوصيل',
+  logisticsStatus: {
+    CREATED:         'تم إنشاء العملية',
+    IN_PROGRESS:     'قيد التنفيذ',
+    REPAIR_RETURNED: 'استلم المتجر المنتج',
+    COMPLETED:       'مكتملة',
+    FAILED:          'لم يتم التوصيل',
+  },
+  trackingLabel: 'رقم التتبع',
 
   pendingTitle: (shop) => `📥 <b>قيد الانتظار</b> · ${shop}`,
   pendingCount: (n) => `للمعالجة: <b>${n}</b> — الأقدم أولاً.`,

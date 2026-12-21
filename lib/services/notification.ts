@@ -16,6 +16,7 @@
 import { log }    from '@/lib/logger'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/prisma'
+import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
 import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
 import {
   CLAIM_DECISION_TEMPLATE,
@@ -25,6 +26,7 @@ import {
 } from '@/lib/whatsapp/claim-templates'
 import type { ClaimTypeValue, VendorDecision } from '@/lib/constants'
 import { logNotification } from '@/lib/services/notification-log'
+import { categoryCorrectionText, type CategoryCorrection } from '@/lib/claim-category'
 import { telegramNotifyCustomerDecision, telegramNotifyCustomerStatus } from '@/lib/telegram/notify'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -42,6 +44,11 @@ export interface NotificationPayload {
   aiDecision?:    VendorDecision | null
   claimType?:     string | null
   note?:          string | null
+  /**
+   * Catégorie corrigée par le marchand avant décision. Mentionnée dans l'e-mail
+   * de décision (acceptation ou refus) seulement, jamais dans un suivi de statut.
+   */
+  categoryCorrection?: CategoryCorrection | null
 }
 
 // ── Images en URL absolue ─────────────────────────────────────────────────────
@@ -151,6 +158,9 @@ function buildEmailHtml(p: NotificationPayload): string {
   const customerName = escapeHtml(p.customerName)
   const orderId      = escapeHtml(p.orderId)
   const note         = p.note?.trim() ? escapeHtml(p.note) : ''
+  const category     = !statusUpdate && p.categoryCorrection
+    ? escapeHtml(`Catégorie ${categoryCorrectionText(p.categoryCorrection)}`)
+    : ''
 
   // Icône PNG dans un cercle coloré
   const decisionIcon = `
@@ -246,6 +256,9 @@ function buildEmailHtml(p: NotificationPayload): string {
             <td style="padding:11px 16px;color:#94a3b8;font-weight:500;">Décision</td>
             <td style="padding:11px 16px;font-weight:700;color:${cfg.accent};">${cfg.label}</td>
           </tr>` : ''}
+          ${category ? `<tr>
+            <td colspan="2" style="padding:11px 16px;color:#475569;border-top:1px solid #e2e8f0;">${category}</td>
+          </tr>` : ''}
         </table>
 
       </td></tr>
@@ -287,12 +300,14 @@ async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
   try {
     await sendEmail({
       to:      p.customerEmail,
+      audience: 'customer',
       subject,
       html:    buildEmailHtml(p),
     })
   } catch (err) {
     await logNotification({
-      claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: false, error: 'send_failed',
+      claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: false,
+      error: err instanceof NotificationsDisabledError ? NOTIFICATIONS_DISABLED : 'send_failed',
     })
     throw err
   }
@@ -314,6 +329,7 @@ async function sendDecisionWhatsApp(p: NotificationPayload): Promise<void> {
 
   const res = await sendWhatsAppTemplate({
     to:         p.customerPhone,
+    audience:   'customer',
     template:   CLAIM_DECISION_TEMPLATE.name,
     language:   CLAIM_DECISION_TEMPLATE.language,
     bodyParams: buildDecisionParams({
@@ -410,6 +426,7 @@ export async function notifyVendorNewClaim(c: {
 
     const res = await sendWhatsAppTemplate({
       to:         vendor.phone,
+      audience:   'vendor',
       template:   NEW_CLAIM_TEMPLATE.name,
       language:   NEW_CLAIM_TEMPLATE.language,
       bodyParams: buildNewClaimParams(c),

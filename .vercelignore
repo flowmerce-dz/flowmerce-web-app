@@ -1,0 +1,3 @@
+# Documents de sécurité confidentiels : jamais envoyés à Vercel
+/docs/securite/
+/audit.md

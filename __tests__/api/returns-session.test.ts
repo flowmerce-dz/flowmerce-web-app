@@ -32,6 +32,15 @@ vi.mock('@/lib/services/claim-ingestion', () => ({
   ingestClaim: (...args: unknown[]) => mockIngestClaim(...args),
 }))
 
+// Marchand sans intégration livraison : la vérification du colis est sautée
+// (cas couvert par __tests__/lib/delivery/claim-verification.test.ts) et la
+// soumission doit se dérouler exactement comme avant.
+const { mockVerifyShipment } = vi.hoisted(() => ({ mockVerifyShipment: vi.fn() }))
+vi.mock('@/lib/delivery/claim-verification', () => ({ verifyClaimShipment: mockVerifyShipment }))
+// Téléphone exigé par le transporteur : jamais ici (sans intégration livraison).
+// Règle couverte par __tests__/lib/delivery/customer-phone.test.ts.
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneBlock: vi.fn().mockResolvedValue(null) }))
+
 vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: (input: Record<string, unknown>) => input,
 }))
@@ -91,6 +100,7 @@ const CLIENT_ANSWERS = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockVerifyShipment.mockResolvedValue({ outcome: 'skipped' })
   vendor.returnPolicy = null
   mockCheckRateLimit.mockResolvedValue(true)
   mockSessionUpdate.mockResolvedValue({})
@@ -314,5 +324,28 @@ describe('POST /api/v1/returns — jeton de session', () => {
 
     expect(mockValidateApiKey).toHaveBeenCalledWith('flk_xxx')
     expect(mockFindUnique).not.toHaveBeenCalled()
+  })
+})
+
+// ── Société de livraison indiquée par le client ─────────────────────────────
+// À la racine du body, hors `answers` : la définition du formulaire ne la
+// connaît pas. Validée ensuite par la vérification du colis.
+describe('POST /api/v1/returns — jeton de session, société de livraison', () => {
+  it('transmise à la vérification du colis, telle quelle', async () => {
+    const res = await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: 'MDM' }, withToken())
+    expect(res.status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenCalledWith(expect.objectContaining({ carrierHint: 'MDM' }))
+  })
+
+  it('absente ou d’un autre type : null, la soumission passe', async () => {
+    expect((await callPost({ answers: CLIENT_ANSWERS }, withToken())).status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenLastCalledWith(expect.objectContaining({ carrierHint: null }))
+    expect((await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: ['MDM'] }, withToken())).status).toBe(201)
+    expect(mockVerifyShipment).toHaveBeenLastCalledWith(expect.objectContaining({ carrierHint: null }))
+  })
+
+  it('valeur inconnue : transmise sans erreur (la vérification l’ignore)', async () => {
+    const res = await callPost({ answers: CLIENT_ANSWERS, delivery_carrier: 'DHL' }, withToken())
+    expect(res.status).toBe(201)
   })
 })

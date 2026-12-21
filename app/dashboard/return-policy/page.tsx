@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { categoryLabel, vendorCategoryList } from "@/lib/vendor-categories";
 import { VendorAccessGuard } from "@/components/vendor/VendorAccessGuard";
 import { BTN_PRIMARY, Notice, PageHeader } from "@/components/dashboard/ui";
 import {
@@ -19,6 +21,7 @@ import {
   Info,
   AlertTriangle,
   Loader2,
+  Tags,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────
@@ -29,7 +32,22 @@ type Policy = {
   validationMode:          "MANUAL" | "AI_AUTO";
   fraudScoreThreshold:     number;
   fraudReturnThreshold:    number;
+  exchangeOnlyCategories:  string[];
+  nonRefundableCategories: string[];
 };
+
+// Règle d'une catégorie, stockée dans l'une des deux listes de la politique
+// (ou dans aucune). Mêmes trois cas que lib/services/return-policy.ts.
+type CategoryRule = "GENERAL" | "EXCHANGE_ONLY" | "NO_RETURN";
+
+const CATEGORY_RULES: { value: CategoryRule; label: string; desc: string }[] = [
+  { value: "GENERAL",       label: "Règle générale",     desc: "Les solutions que vous acceptez s’appliquent." },
+  { value: "EXCHANGE_ONLY", label: "Échange uniquement", desc: "Le client ne peut demander qu’un échange." },
+  { value: "NO_RETURN",     label: "Aucun retour",       desc: "Toute demande est refusée, quel que soit le type demandé." },
+];
+
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
 type FraudLevel = "STRICT" | "BALANCED" | "FLEXIBLE";
 
@@ -81,6 +99,8 @@ const defaultPolicy: Policy = {
   validationMode:         "MANUAL",
   fraudScoreThreshold:    70,
   fraudReturnThreshold:   4,
+  exchangeOnlyCategories:  [],
+  nonRefundableCategories: [],
 };
 
 // ─── Sous-composants ──────────────────────────────────────────
@@ -130,11 +150,14 @@ export default function ReturnPolicyPage() {
   const [success, setSuccess]                       = useState(false);
   const [error, setError]                           = useState("");
   const [isPolicyConfigured, setIsPolicyConfigured] = useState(false);
+  const [vendorCategories, setVendorCategories]     = useState<string[]>([]);
+  const [rulesError, setRulesError]                 = useState("");
 
   useEffect(() => {
     fetch("/api/return-policy")
       .then((r) => r.json())
       .then((data) => {
+        setVendorCategories(Array.isArray(data.vendorCategories) ? data.vendorCategories : []);
         if (data.policy) {
           setIsPolicyConfigured(true);
           setPolicy((prev) => ({
@@ -146,6 +169,8 @@ export default function ReturnPolicyPage() {
                 : (data.policy.acceptedTypes ?? prev.acceptedTypes),
             fraudScoreThreshold:  data.policy.fraudScoreThreshold  ?? 70,
             fraudReturnThreshold: data.policy.fraudReturnThreshold ?? 4,
+            exchangeOnlyCategories:  data.policy.exchangeOnlyCategories  ?? [],
+            nonRefundableCategories: data.policy.nonRefundableCategories ?? [],
           }));
         }
       })
@@ -186,15 +211,70 @@ export default function ReturnPolicyPage() {
   const currentFraudLevel = thresholdToLevel(policy.fraudScoreThreshold);
   const fraudLevelLabel   = FRAUD_LEVELS.find((f) => f.id === currentFraudLevel)?.label ?? "Équilibré";
 
+  // Règles par catégorie : seulement à partir de deux catégories vendues.
+  const ownedCategories = vendorCategoryList(vendorCategories);
+  const showCategoryRules = ownedCategories.length >= 2;
+  // `acceptedTypes` vide = aucune restriction : l'échange est alors accepté.
+  const acceptsExchange =
+    policy.acceptedTypes.length === 0 || policy.acceptedTypes.includes("EXCHANGE");
+
+  const ruleOf = (category: string): CategoryRule =>
+    policy.nonRefundableCategories.includes(category) ? "NO_RETURN"
+    : policy.exchangeOnlyCategories.includes(category) ? "EXCHANGE_ONLY"
+    : "GENERAL";
+
+  const setRule = (category: string, rule: CategoryRule) => {
+    setRulesError("");
+    setPolicy((p) => ({
+      ...p,
+      exchangeOnlyCategories: [
+        ...p.exchangeOnlyCategories.filter((c) => c !== category),
+        ...(rule === "EXCHANGE_ONLY" ? [category] : []),
+      ],
+      nonRefundableCategories: [
+        ...p.nonRefundableCategories.filter((c) => c !== category),
+        ...(rule === "NO_RETURN" ? [category] : []),
+      ],
+    }));
+  };
+
+  // Catégories réellement vendues seulement : une valeur restée d'un ancien
+  // réglage n'est pas renvoyée.
+  const owned              = new Set<string>(ownedCategories);
+  const exchangeOnlyOwned  = policy.exchangeOnlyCategories.filter((c) => owned.has(c));
+  const noReturnOwned      = policy.nonRefundableCategories.filter((c) => owned.has(c));
+  const exchangeRuleBlocked = showCategoryRules && exchangeOnlyOwned.length > 0 && !acceptsExchange;
+
   const handleSubmit = async () => {
+    if (exchangeRuleBlocked) {
+      setRulesError(
+        `« Échange uniquement » est choisi pour ${exchangeOnlyOwned.map(categoryLabel).join(", ")}, mais l’échange ne fait plus partie de ce que vous acceptez. Cochez « Échange » ou changez la règle de ces catégories.`,
+      );
+      document.getElementById("category-rules")?.focus();
+      return;
+    }
     setSaving(true);
     setError("");
+    setRulesError("");
     setSuccess(false);
     try {
+      // Corps explicite : seuls les champs de la politique partent. Les listes
+      // par catégorie ne sont envoyées que si la section est affichée ;
+      // absentes, le serveur garde ce qu'il a.
       const res = await fetch("/api/return-policy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(policy),
+        body: JSON.stringify({
+          allowRefusalOnDelivery: policy.allowRefusalOnDelivery,
+          maxClaimDays:           policy.maxClaimDays,
+          acceptedTypes:          policy.acceptedTypes,
+          validationMode:         policy.validationMode,
+          fraudScoreThreshold:    policy.fraudScoreThreshold,
+          fraudReturnThreshold:   policy.fraudReturnThreshold,
+          ...(showCategoryRules
+            ? { exchangeOnlyCategories: exchangeOnlyOwned, nonRefundableCategories: noReturnOwned }
+            : {}),
+        }),
       });
       if (!res.ok) {
         const data = await res.json();
@@ -224,6 +304,19 @@ export default function ReturnPolicyPage() {
               .join(", ")
           : "Aucune",
     },
+    ...(showCategoryRules
+      ? [{
+          Icon: Tags,
+          label: "Règles par catégorie",
+          value:
+            exchangeOnlyOwned.length + noReturnOwned.length === 0
+              ? "Règle générale partout"
+              : [
+                  exchangeOnlyOwned.length > 0 && `Échange uniquement : ${exchangeOnlyOwned.map(categoryLabel).join(", ")}`,
+                  noReturnOwned.length > 0 && `Aucun retour : ${noReturnOwned.map(categoryLabel).join(", ")}`,
+                ].filter(Boolean).join(". "),
+        }]
+      : []),
     {
       Icon: Clock,
       label: "Délai de retour",
@@ -368,6 +461,89 @@ export default function ReturnPolicyPage() {
               </p>
             )}
           </SectionCard>
+
+          {/* 1 bis — Règles par catégorie (marchand à 2 catégories ou plus) */}
+          {showCategoryRules && (
+            <SectionCard
+              title="Règles par catégorie"
+              description="Par défaut, ce que vous acceptez s’applique à toutes vos catégories. Adaptez-le pour certaines."
+              icon={Tags}
+            >
+              <div id="category-rules" tabIndex={-1} className="space-y-4 outline-none">
+                {!acceptsExchange && (
+                  <p className="flex items-start gap-2 rounded-control bg-page px-3 py-2.5 text-xs text-body">
+                    <Info size={12} className="mt-0.5 shrink-0" aria-hidden />
+                    « Échange uniquement » demande que l’échange fasse partie de ce que vous acceptez.
+                  </p>
+                )}
+
+                {ownedCategories.map((category) => {
+                  const current = ruleOf(category);
+                  return (
+                    <fieldset key={category} className="m-0 min-w-0 border-0 p-0">
+                      <legend className="mb-2 text-[13px] font-semibold text-ink">
+                        {categoryLabel(category)}
+                      </legend>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {CATEGORY_RULES.map((rule) => {
+                          const checked = current === rule.value;
+                          // Un choix déjà enregistré reste sélectionnable pour
+                          // pouvoir en sortir, même si l'échange a été décoché.
+                          const disabled = rule.value === "EXCHANGE_ONLY" && !acceptsExchange && !checked;
+                          return (
+                            <label
+                              key={rule.value}
+                              className={`flex min-h-11 items-start gap-2.5 rounded-control border p-3 transition-colors ${
+                                disabled
+                                  ? "cursor-not-allowed border-line bg-surface opacity-55"
+                                  : checked
+                                    ? "cursor-pointer border-brand bg-brand-soft"
+                                    : "cursor-pointer border-line bg-surface hover:border-brand/40"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`rule-${category}`}
+                                value={rule.value}
+                                checked={checked}
+                                disabled={disabled}
+                                onChange={() => setRule(category, rule.value)}
+                                className={`mt-0.5 shrink-0 accent-brand disabled:cursor-not-allowed ${FOCUS_RING}`}
+                              />
+                              <span className="min-w-0">
+                                <span className={`block text-xs font-semibold ${checked ? "text-brand-ink" : "text-ink"}`}>
+                                  {rule.label}
+                                </span>
+                                <span className="mt-0.5 block text-xs text-body">{rule.desc}</span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  );
+                })}
+
+                {rulesError && (
+                  <p role="alert" className="flex items-start gap-1.5 text-xs text-error">
+                    <AlertCircle size={12} className="mt-0.5 shrink-0" aria-hidden />
+                    {rulesError}
+                  </p>
+                )}
+
+                <p className="text-xs text-body">
+                  Vos catégories se modifient dans votre{" "}
+                  <Link
+                    href="/dashboard/profile"
+                    className={`rounded-control font-semibold text-brand-ink hover:underline ${FOCUS_RING}`}
+                  >
+                    profil
+                  </Link>
+                  .
+                </p>
+              </div>
+            </SectionCard>
+          )}
 
           {/* 2 — Délai de retour */}
           <SectionCard

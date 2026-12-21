@@ -9,7 +9,15 @@ import { prisma }                                 from '@/lib/prisma'
 import { redirect }                               from 'next/navigation'
 import { CLAIM_STATUS_LABELS, formatClaimType, formatDate } from '@/lib/utils'
 import { ClaimActions }                           from '@/components/claims/ClaimActions'
+import { grantableResolutions }                   from '@/lib/claim-transitions'
+import { categoryRestriction }                    from '@/lib/category-rules'
+import { claimProductCategory }                   from '@/lib/claim-category'
+import { categoryLabel }                          from '@/lib/vendor-categories'
 import { AutoApproveToggle }                      from '@/components/claims/AutoApproveToggle' 
+import { ShipmentBadges }                         from '@/components/claims/ShipmentBadges'
+import { LogisticsBadge }                         from '@/components/claims/ClaimLogistics'
+import { claimLogistics }                         from '@/lib/delivery/logistic-status'
+import { carrierLabels }                          from '@/lib/delivery/carrier-label'
 import { checkVendorAccess }                      from '@/lib/vendorGuard'
 import { env }                                    from '@/lib/env'
 import { BTN_GHOST, BTN_PRIMARY, FOCUS, Pagination, riskBand, StatusBadge } from '@/components/dashboard/ui'
@@ -118,15 +126,34 @@ export default async function ClaimsPage({
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
+      include: {
+        shipment:           { select: { verificationStatus: true, flags: true, provider: true } },
+        deliveryOperations: { select: { type: true, requestStatus: true, logisticStatus: true, manualStep: true } },
+      },
     }),
     prisma.claim.findMany({ where: scopeWhere, select: { id: true, status: true, type: true, aiDecision: true, fraudScore: true, apiKeyId: true } }),
   ])
+  // Nom affiché du transporteur de chaque colis (société Ecotrack choisie par le marchand).
+  const carrierOf = await carrierLabels(
+    claims.flatMap((c) => (c.shipment ? [{ vendorId: c.vendorId, provider: c.shipment.provider }] : [])),
+  )
 
   // Lire le validationMode du vendeur (pour le toggle auto-approve)
   const returnPolicy = vendorId
-    ? await prisma.returnPolicy.findUnique({ where: { vendorId }, select: { validationMode: true } })
+    ? await prisma.returnPolicy.findUnique({
+        where:  { vendorId },
+        select: { validationMode: true, acceptedTypes: true, exchangeOnlyCategories: true, nonRefundableCategories: true },
+      })
     : null
   const validationMode = (returnPolicy?.validationMode ?? 'MANUAL') as 'MANUAL' | 'AI_AUTO'
+
+  // Décisions proposées quand la catégorie du produit restreint les
+  // résolutions (« Échange uniquement »). Vue admin multi-vendeurs : pas de
+  // filtre ici, le serveur contrôle avec la politique de chaque vendeur.
+  const decidableFor = (prediction: Record<string, unknown> | null) => {
+    const restricted = categoryRestriction(returnPolicy, claimProductCategory(prediction))
+    return restricted ? grantableResolutions(null, null, restricted) : undefined
+  }
   // ML désactivé : le mode AI_AUTO du vendeur se comporte comme le mode manuel.
   const autoDecisionPaused = validationMode === 'AI_AUTO' && env.ML_ENABLED !== 'true'
 
@@ -403,6 +430,8 @@ export default async function ClaimsPage({
                 const source      = claim.source
                 const productName = claim.productName
                 const prediction  = claim.prediction as Record<string, unknown> | null
+                // Catégorie en vigueur : corrigée par le marchand le cas échéant.
+                const category    = claimProductCategory(prediction)
 
                 const overrideData    = prediction?.override as Record<string, unknown> | undefined
                 const displayDecision = typeof overrideData?.resolution === 'string'
@@ -465,6 +494,22 @@ export default async function ClaimsPage({
                           Portail
                         </span>
                       )}
+                      {claim.shipment && (
+                        <span className="mt-1 flex">
+                          <ShipmentBadges
+                            status={claim.shipment.verificationStatus}
+                            provider={claim.shipment.provider}
+                            flags={claim.shipment.flags}
+                            carrierLabel={carrierOf(claim.vendorId, claim.shipment.provider)}
+                          />
+                        </span>
+                      )}
+                      {(() => {
+                        const logistics = claimLogistics(claim.deliveryOperations)
+                        return logistics && (
+                          <span className="mt-1 flex"><LogisticsBadge status={logistics} /></span>
+                        )
+                      })()}
                     </td>
 
                     {/* Produit */}
@@ -472,6 +517,7 @@ export default async function ClaimsPage({
                       <p className="max-w-44 truncate text-[13px] text-ink" title={productName ?? undefined}>
                         {productName ?? 'Non précisé'}
                       </p>
+                      {category && <p className="mt-0.5 text-[12px] text-body">{categoryLabel(category)}</p>}
                       <p className="mt-0.5 text-[12px] text-body">{formatClaimType(claim.type)}</p>
                       {productPrice != null ? (
                         <p className="mt-0.5 text-[11px] tabular-nums text-faint">
@@ -545,6 +591,7 @@ export default async function ClaimsPage({
                           aiDecision={displayDecision}
                           aiScore={claim.aiScore}
                           claimType={claim.type}
+                          allowed={decidableFor(prediction)}
                         />
                         <a
                           href={`/dashboard/claims/${claim.id}`}

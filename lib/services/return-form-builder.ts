@@ -13,8 +13,9 @@
 //   - futur portail white-label, SDK, autres API publiques.
 
 import type { ReturnPolicy, Vendor } from '@prisma/client'
+import { effectiveAcceptedTypes } from '@/lib/category-rules'
+import { categoryLabel, vendorCategoryList } from '@/lib/vendor-categories'
 import {
-  CLAIM_TYPES,
   CLAIM_TYPE_DESCRIPTIONS,
   CLAIM_TYPE_LABELS,
   PAYMENT_METHODS,
@@ -52,8 +53,13 @@ import {
 // ses champs en dur au lieu de boucler sur `sections` verra ses envois refusés
 // tant qu'elle ne le transmet pas. C'est précisément ce qu'un incrément de
 // `version` signale à l'intégrateur.
+//
+// v3 — champ `product_category` (section `category`), présent seulement pour
+// un marchand qui vend au moins deux catégories. Même raisonnement que v2 :
+// additif au rendu (un select se rend partout, `min_compatible_version` reste
+// à 1), mais exigé à la soumission pour ces marchands.
 // ─────────────────────────────────────────────────────────────
-export const RETURN_FORM_VERSION = 2
+export const RETURN_FORM_VERSION = 3
 export const RETURN_FORM_MIN_COMPATIBLE_VERSION = 1
 
 // Consentement du client final au traitement de ses données. Exporté parce que
@@ -61,6 +67,10 @@ export const RETURN_FORM_MIN_COMPATIBLE_VERSION = 1
 // le retire de son rendu générique — elle affiche son propre bloc, plus
 // explicite — et les tests. Aucun d'eux ne doit le coder en dur.
 export const CONSENT_FIELD_ID = 'data_consent'
+
+// Catégorie du produit réclamé. Exporté pour la soumission et la page
+// hébergée, qui la lisent sans la coder en dur.
+export const PRODUCT_CATEGORY_FIELD_ID = 'product_category'
 
 // Qui renseigne la valeur d'un champ :
 //   'customer' → saisi par le client final dans le formulaire ;
@@ -144,7 +154,10 @@ export interface ReturnForm {
   }
 }
 
-type VendorInput = Pick<Vendor, 'companyName' | 'website'>
+type VendorInput = Pick<Vendor, 'companyName' | 'website'> & {
+  /** Catégories vendues : à partir de deux, le client choisit la sienne. */
+  vendorCategories?: string[] | null
+}
 type PolicyInput = ReturnPolicy | null
 
 const DEFAULTS = {
@@ -204,11 +217,19 @@ function field(
   }
 }
 
-export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): ReturnForm {
+export interface ReturnFormOptions {
+  /**
+   * Téléphone du client obligatoire : marchand dont le transporteur masque le
+   * téléphone du colis (lib/delivery/claim-verification, `customerPhoneRequired`).
+   */
+  customerPhoneRequired?: boolean
+}
+
+export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, options: ReturnFormOptions = {}): ReturnForm {
   const maxClaimDays = policy?.maxClaimDays ?? DEFAULTS.maxClaimDays
-  const acceptedTypes = policy && policy.acceptedTypes.length > 0
-    ? policy.acceptedTypes
-    : CLAIM_TYPES
+  // Règle générale : la restriction par catégorie est appliquée par la page
+  // (meta.policy) et revérifiée à la soumission.
+  const acceptedTypes = effectiveAcceptedTypes(policy, null)
   const acceptedReasons = policy?.acceptedReturnReasons ?? []
 
   const reasonOptions: ReturnFormOption[] = RETURN_REASONS
@@ -219,8 +240,7 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
       description: RETURN_REASON_DESCRIPTIONS[r],
     }))
 
-  const resolutionOptions: ReturnFormOption[] = CLAIM_TYPES
-    .filter(t => acceptedTypes.includes(t))
+  const resolutionOptions: ReturnFormOption[] = acceptedTypes
     .map(t => ({
       value:       t,
       label:       CLAIM_TYPE_LABELS[t],
@@ -231,6 +251,27 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
     value: p,
     label: PAYMENT_METHOD_LABELS[p],
   }))
+
+  // Une seule catégorie : prise d'office à la soumission, rien à demander.
+  // Aucune (ancien compte) : pas de champ ni de règle par catégorie.
+  const categories = vendorCategoryList(vendor.vendorCategories)
+  const categorySections: ReturnFormSection[] = categories.length >= 2
+    ? [{
+        id:    'category',
+        title: 'Catégorie du produit',
+        fields: [
+          field({
+            id: PRODUCT_CATEGORY_FIELD_ID,
+            type: 'select',
+            label: 'Catégorie du produit',
+            required: true,
+            placeholder: 'Sélectionnez une catégorie…',
+            options: categories.map(c => ({ value: c, label: categoryLabel(c) })),
+            validation: { minLength: 1 },
+          }),
+        ],
+      }]
+    : []
 
   return {
     version: RETURN_FORM_VERSION,
@@ -246,7 +287,7 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
           field({ id: 'order_id', type: 'text', label: 'Numéro de commande', required: true, placeholder: 'CMD-1234', validation: { maxLength: 200 } }),
           field({ id: 'customer_name', type: 'text', label: 'Nom complet', required: true, placeholder: 'Ahmed Benali', validation: { maxLength: 200 } }),
           field({ id: 'customer_email', type: 'email', label: 'Adresse e-mail', required: true, placeholder: 'client@exemple.com', validation: { maxLength: 254, pattern: EMAIL_PATTERN } }),
-          field({ id: 'customer_phone', type: 'tel', label: 'Téléphone', required: false, placeholder: '0555123456' }),
+          field({ id: 'customer_phone', type: 'tel', label: 'Téléphone', required: options.customerPhoneRequired === true, placeholder: '0555123456' }),
           field({ id: 'product_name', type: 'text', label: 'Produit', required: true, placeholder: 'Nike Air Max', validation: { maxLength: 500 } }),
           field({ id: 'order_date', type: 'date', label: 'Date de commande', required: false }),
         ],
@@ -266,6 +307,8 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
           }),
         ],
       },
+      // Avant la résolution : la catégorie peut restreindre les choix.
+      ...categorySections,
       {
         id:    'resolution',
         title: 'Résolution souhaitée',
@@ -343,6 +386,12 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput): Retur
       // Libellé sans unité : le champ n'est pas saisi, il est restitué en
       // lecture seule avec sa devise (« 500 DA »).
       field({ id: 'shipping_cost', type: 'number', label: 'Frais de livraison', source: 'merchant', required: false, placeholder: '500', validation: { min: 0 } }),
+      // N° de suivi du colis d'origine chez le transporteur, facultatif et
+      // commun à tous les transporteurs : quand il le sait lire, le colis est
+      // vérifié directement au lieu d'être cherché par n° de commande. Fait
+      // de la boutique : un client final ne doit pas pouvoir désigner le
+      // colis (livré) d'une autre commande.
+      field({ id: 'tracking_number', type: 'text', label: 'N° de suivi du colis', source: 'merchant', required: false, placeholder: 'ECQFLD2103047673', validation: { maxLength: 100 } }),
     ],
     meta: {
       shop: {

@@ -88,6 +88,7 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
       createdAt: new Date('2026-12-02T10:00:00Z'), mlInput: { Return_Reason: 'Produit défectueux' }, description: '',
       prediction: null, vendor: { companyName: 'Boutique X' },
       decisionEvents: [{ createdAt: new Date('2026-12-03T10:00:00Z'), newStatus: 'APPROVED' }],
+      deliveryOperations: [],
     })
     await press('cd:claim-mine:0', 'en', 'customer')
     const { text } = edited()
@@ -97,6 +98,37 @@ describe('menu du bot — chaque appui est revérifié côté serveur', () => {
     expect(text).toContain('✅ Received · 02/12')
     expect(text).toContain('✅ Decision · 03/12')
     expect(text).toContain('Exchange approved')
+    expect(text).not.toContain('Delivery')
+  })
+
+  it('client : opération logistique créée → statut et n° de suivi du nouveau colis', async () => {
+    m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
+    m.prisma.claim.findUnique.mockResolvedValue({
+      orderId: 'CMD-1', productName: 'Casque', status: 'APPROVED', aiDecision: 'Exchange', type: 'EXCHANGE',
+      createdAt: new Date('2026-12-02T10:00:00Z'), mlInput: null, description: '',
+      prediction: null, vendor: { companyName: 'Boutique X' },
+      decisionEvents: [{ createdAt: new Date('2026-12-03T10:00:00Z'), newStatus: 'APPROVED' }],
+      deliveryOperations: [{
+        type: 'EXCHANGE', requestStatus: 'CREATED', logisticStatus: 'IN_PROGRESS',
+        parcels: [{ role: 'RETURN', trackingNumber: 'RET-9' }, { role: 'NEW', trackingNumber: 'NEW-9' }],
+      }],
+    })
+    await press('cd:claim-mine:0', 'fr', 'customer')
+    const { text } = edited()
+    expect(text).toContain('Livraison : En cours')
+    expect(text).toContain('<code>NEW-9</code>')
+  })
+
+  it('client : création échouée chez le transporteur → rien d’affiché (interne au marchand)', async () => {
+    m.prisma.telegramLink.findMany.mockResolvedValue([claimLink])
+    m.prisma.claim.findUnique.mockResolvedValue({
+      orderId: 'CMD-1', productName: 'Casque', status: 'APPROVED', aiDecision: 'Refund', type: 'REFUND',
+      createdAt: new Date('2026-12-02T10:00:00Z'), mlInput: null, description: '',
+      prediction: null, vendor: { companyName: 'Boutique X' }, decisionEvents: [],
+      deliveryOperations: [{ type: 'REFUND', requestStatus: 'FAILED', logisticStatus: null, parcels: [] }],
+    })
+    await press('cd:claim-mine:0', 'fr', 'customer')
+    expect(edited().text).not.toContain('Livraison')
   })
 
   it('vendeur : la fiche est cherchée DANS sa boutique, hors refus d’office', async () => {

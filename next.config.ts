@@ -10,6 +10,13 @@ const nextConfig: NextConfig = {
   // clients HTTP qui suivent les redirections s'en accommodaient, mais pas
   // `curl` sans `-L` — c'est-à-dire l'exemple d'intégration de notre propre
   // documentation, qui ne soumettait donc rien du tout.
+  // Documentation interne des transporteurs (docs/livraison/*.md), lue au
+  // rendu par /admin/livraison/[doc] : embarquée dans le bundle serveur, le
+  // traçage automatique ne suivant pas un chemin construit au runtime.
+  outputFileTracingIncludes: {
+    "/admin/livraison/*": ["./docs/livraison/*.md"],
+  },
+
   images: {
     remotePatterns: [
       {

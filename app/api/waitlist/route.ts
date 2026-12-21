@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
   after(() =>
     sendEmail({
       to:      TEAM_INBOX,
+      audience: 'team',
       subject: "Nouvelle inscription — liste d'attente",
       text: [
         `Nom      : ${name}`,

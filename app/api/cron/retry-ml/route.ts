@@ -21,6 +21,7 @@ import { callMLPredict } from "@/lib/services/ml";
 import { applyMLDecision, returnReasonOf } from "@/lib/services/claim-decision";
 import { env } from "@/lib/env";
 import { log } from "@/lib/logger";
+import { safeEqual } from "@/lib/telegram/crypto";
 
 const BATCH_SIZE = 50;
 const MAX_ATTEMPTS = 6;
@@ -30,7 +31,8 @@ export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${env.CRON_SECRET}`) {
+  // Comparaison en temps constant ; secret absent : tout est refusé.
+  if (!env.CRON_SECRET || !safeEqual(auth ?? "", `Bearer ${env.CRON_SECRET}`)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
@@ -59,6 +61,8 @@ export async function GET(req: NextRequest) {
       status:        true,
       type:          true,
       orderDate:     true,
+      shipment:      { select: { deliveredAt: true, verificationStatus: true, flags: true } },
+      customerPhoneVerified: true,
       prediction:    true,
       customerName:  true,
       customerEmail: true,
@@ -101,6 +105,9 @@ export async function GET(req: NextRequest) {
           status:        c.status,
           type:          c.type,
           orderDate:     c.orderDate,
+          deliveredAt:   c.shipment?.deliveredAt ?? null,
+          shipment:      c.shipment,
+          customerPhoneVerified: c.customerPhoneVerified,
           prediction:    c.prediction,
           customerName:  c.customerName,
           customerEmail: c.customerEmail,

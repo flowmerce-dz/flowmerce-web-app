@@ -60,6 +60,7 @@ describe('notifyCustomer — WhatsApp', () => {
 
     expect(sendWhatsAppTemplate).toHaveBeenCalledTimes(1)
     expect(sendWhatsAppTemplate).toHaveBeenCalledWith({
+      audience:   'customer',
       to:         '0555123456',
       template:   'decision_reclamation',
       language:   'fr',
@@ -137,6 +138,7 @@ describe('notifyVendorNewClaim', () => {
       select: { phone: true },
     })
     expect(sendWhatsAppTemplate).toHaveBeenCalledWith({
+      audience:   'vendor',
       to:         '0661 00 00 00',
       template:   'nouvelle_reclamation',
       language:   'en',

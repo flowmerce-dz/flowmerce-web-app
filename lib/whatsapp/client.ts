@@ -16,6 +16,11 @@
 
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
+import {
+  notificationAllowed,
+  NOTIFICATIONS_DISABLED,
+  type NotificationAudience,
+} from '@/lib/notifications-switch'
 
 const GRAPH_API_URL = 'https://graph.facebook.com/v21.0'
 const TIMEOUT_MS    = 10_000
@@ -26,6 +31,11 @@ export interface WhatsAppTemplateMessage {
   template:   string
   language:   string
   bodyParams: string[]
+  /**
+   * Destinataire : client final ou marchand. Obligatoire : les envois au
+   * client final sont soumis à lib/notifications-switch.ts.
+   */
+  audience:   NotificationAudience
 }
 
 export type WhatsAppSendResult =
@@ -72,6 +82,11 @@ function maskPhone(phone: string): string {
 }
 
 export async function sendWhatsAppTemplate(msg: WhatsAppTemplateMessage): Promise<WhatsAppSendResult> {
+  // Envoi au client final coupé (lib/notifications-switch.ts) : rien ne part.
+  if (!notificationAllowed(msg.audience)) {
+    log.info('notifications.disabled', { channel: 'whatsapp', audience: msg.audience, template: msg.template })
+    return { ok: false, error: NOTIFICATIONS_DISABLED }
+  }
   if (!isWhatsAppConfigured()) return { ok: false, error: 'not_configured' }
 
   const to = normalizeWhatsAppPhone(msg.to)
