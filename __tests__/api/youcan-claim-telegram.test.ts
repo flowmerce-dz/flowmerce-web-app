@@ -13,7 +13,7 @@
 // dossier est réservé aux tests sur base réelle (vitest.integration.config.ts)
 // et exclu de `vitest run`.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 // ── Base en mémoire ─────────────────────────────────────────────────────────
@@ -206,6 +206,7 @@ const h = vi.hoisted(() => {
   return {
     env, pending, db, prisma,
     fetch:           vi.fn(),
+    log:             { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     logNotification: vi.fn(),
     sendEmail:       vi.fn(),
     session:         vi.fn(),
@@ -214,7 +215,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prisma }))
 vi.mock('@/lib/env', () => ({ env: h.env }))
-vi.mock('@/lib/logger', () => ({ log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/logger', () => ({ log: h.log }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(async () => true) }))
 vi.mock('@/lib/fraud-score', () => ({
   findOrCreateFraudRecord: vi.fn(async () => ({ record: { id: 'fraud-1', totalClaims: 0 }, matchedBy: 'email' })),
@@ -324,9 +325,10 @@ function seed() {
 
   const old = new Date(Date.now() - 10 * DAY)
   h.db.links.push(
-    // Comptes du vendeur Atlas : le seul actif doit recevoir.
+    // Comptes du vendeur Atlas : le seul actif et hors pause doit recevoir.
     { id: 'l_atlas',   role: 'VENDOR', vendorId: 'v_atlas', userId: 'u_atlas', claimId: null, chatId: '1001', revokedAt: null, pausedUntil: null, createdAt: old, lastActiveAt: old },
     { id: 'l_revoked', role: 'VENDOR', vendorId: 'v_atlas', userId: 'u_atlas', claimId: null, chatId: '1002', revokedAt: old,  pausedUntil: null, createdAt: old, lastActiveAt: old },
+    { id: 'l_paused',  role: 'VENDOR', vendorId: 'v_atlas', userId: 'u_atlas', claimId: null, chatId: '1003', revokedAt: null, pausedUntil: new Date(Date.now() + DAY), createdAt: old, lastActiveAt: old },
     // Autre vendeur, et un client d'une autre réclamation : jamais destinataires.
     { id: 'l_other',   role: 'VENDOR', vendorId: 'v_other', userId: 'u_other', claimId: null, chatId: '9001', revokedAt: null, pausedUntil: null, createdAt: old, lastActiveAt: old },
     { id: 'l_cust_x',  role: 'CUSTOMER', vendorId: null, userId: null, claimId: 'claim_autre', chatId: '7001', revokedAt: null, pausedUntil: null, createdAt: old, lastActiveAt: new Date() },
@@ -417,6 +419,10 @@ beforeEach(() => {
   vi.stubGlobal('fetch', h.fetch)
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 // ── Vendeur ─────────────────────────────────────────────────────────────────
 
 describe('réclamation YouCan — Telegram du vendeur', () => {
@@ -431,7 +437,7 @@ describe('réclamation YouCan — Telegram du vendeur', () => {
     })
     // Le panneau admin l'attribue bien à YouCan.
     const channels = await loadClaimChannels([{ id: claim.id as string, apiKeyId: claim.apiKeyId as string }])
-    expect(channels.get(claim.id as string)).toBe('YouCan')
+    expect(channels.get(claim.id as string)).toEqual({ key: 'partner:pa_youcan', label: 'YouCan' })
   })
 
   it('1–3. UNE notification, au seul compte Telegram actif de CE vendeur, avec commande, client, produit, motif et « Examiner »', async () => {
@@ -444,7 +450,7 @@ describe('réclamation YouCan — Telegram du vendeur', () => {
     expect(msgs).toHaveLength(1)
     const [msg] = msgs
     expect(msg).toMatchObject({ bot: 'vendor', method: 'sendMessage' })
-    expect(msg.body.chat_id).toBe('1001')                  // ni 1002 (révoqué), ni 9001 (autre vendeur), ni 7001 (client)
+    expect(msg.body.chat_id).toBe('1001')                  // ni 1002 (révoqué), ni 1003 (en pause), ni 9001 (autre vendeur), ni 7001 (client)
     expect(msg.body.parse_mode).toBe('HTML')
 
     const text = msg.body.text
@@ -508,6 +514,14 @@ describe('réclamation YouCan — Telegram du vendeur', () => {
     expect(h.db.claims[0]).toMatchObject({ orderId: 'YC-001-1', status: 'PENDING' })
     expect(h.db.sessions[0].usedAt).toBeInstanceOf(Date)
     expect(h.logNotification).toHaveBeenCalledWith(expect.objectContaining({ kind: 'NEW_CLAIM', ok: false }))
+    // Le jeton du bot (présent dans l'adresse, donc dans l'erreur réseau) ne
+    // finit ni dans les journaux ni dans le journal des notifications.
+    const traces = JSON.stringify([
+      ...Object.values(h.log).flatMap((fn) => fn.mock.calls),
+      ...h.logNotification.mock.calls,
+    ])
+    expect(traces).not.toContain(VENDOR_TOKEN)
+    expect(traces).not.toContain('VENDOR-BOT-TOKEN')
   })
 
   it('nom de client et de produit avec « < », « > », « & » : échappés, HTML Telegram intact', async () => {
@@ -546,12 +560,13 @@ describe('réclamation YouCan — Telegram du client', () => {
     expect(h.db.tokens).toEqual([])
   })
 
-  // ÉCART constaté, non corrigé (étape 4) : le commentaire de
-  // return-submission.ts (« Toujours proposé, même quand la décision est déjà
-  // prise (refus d'office…) ») n'est pas tenu pour un client de la page
-  // hébergée dont la demande est hors politique : le jeton est créé en base,
-  // mais la réponse « rejected » ne renvoie pas telegramUrl.
-  it.fails('ÉCART : refus d’office sur la page hébergée, telegramUrl attendu mais absent', async () => {
+  // ÉCART constaté, NON corrigé (bogue connu, à corriger plus tard) : le
+  // commentaire de return-submission.ts (« Toujours proposé, même quand la
+  // décision est déjà prise (refus d'office…) ») n'est pas tenu pour un client
+  // de la page hébergée dont la demande est hors politique : le jeton est créé
+  // en base, mais la réponse « rejected » ne renvoie pas telegramUrl. Ce test
+  // fige l'état actuel ; il devra être inversé avec la correction.
+  it('ÉCART (bogue connu) : refus d’office sur la page hébergée, jeton créé mais telegramUrl absent', async () => {
     h.db.policies.set('v_atlas', {
       id: 'pol', vendorId: 'v_atlas', maxClaimDays: 7, acceptedTypes: ['EXCHANGE', 'REFUND', 'REPAIR'],
       validationMode: 'MANUAL', nonRefundableCategories: [], exchangeOnlyCategories: [], acceptedReturnReasons: [],
@@ -561,8 +576,8 @@ describe('réclamation YouCan — Telegram du client', () => {
     h.db.sessions[0].orderDate = isoDay(30 * DAY)
     const { body } = await submit()
     expect(body.rejected).toBe(true)
-    expect(h.db.tokens).toHaveLength(1)            // jeton bien créé…
-    expect(body.telegramUrl).toMatch(/^https:\/\/t\.me\//) // …mais jamais renvoyé
+    expect(h.db.tokens).toHaveLength(1)                // jeton bien créé…
+    expect(body).not.toHaveProperty('telegramUrl')     // …mais jamais renvoyé
   })
 
   it('7. en rejoignant le bot client, le client reçoit le statut de SA demande YouCan', async () => {
