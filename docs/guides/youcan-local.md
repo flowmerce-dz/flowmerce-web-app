@@ -391,9 +391,9 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 
 - **Plus aucun secret dans le build.** `nuxt.config.ts` ne lit plus `process.env` : `YOUCAN_API_SECRET`, `FLOWMERCE_CLIENT_SECRET`, `FLOWMERCE_ENCRYPTION_KEY`, etc. sont lus à l'exécution (`server/utils/runtime-env.ts`), sous les mêmes noms. Le `.env` ne change pas.
 - **Configuration incomplète.** Au démarrage, le journal de l'app donne les noms des variables manquantes (`[Config] configuration incomplète, variables manquantes : …`), jamais leurs valeurs. Les webhooks et l'ouverture dans l'admin YouCan répondent alors 503 (au lieu de 500 ou d'un 401).
-- **Base : `DATABASE_URL`.** `pnpm dev` prend toujours `prisma/dev.db` par défaut (`scripts/with-database-url.mjs`). En production, `DATABASE_URL` est à fournir.
+- **Base : `DATABASE_URL`.** `pnpm dev` prend toujours `prisma/dev.db` par défaut (`scripts/with-database-url.mjs`). En production, `DATABASE_URL` est à fournir, en chemin absolu : le serveur avertit au démarrage si elle est relative. Sans `DATABASE_URL`, les routes qui lisent la base répondent 500, pas 503.
 - **Après la mise à jour, relancez `pnpm dev`** (arrêtez l'ancien d'abord : il verrouille le moteur Prisma, que `prisma generate` doit remplacer).
-- Vérifier qu'aucune valeur n'entre dans le build : dans le dossier de l'app, `node scripts/check-build-secrets.mjs` (build à part, sans toucher `.nuxt` ni `.output` ; sortie `OK : aucune occurrence de SENTINEL_S1`).
+- Vérifier qu'aucune valeur n'entre dans le build : dans le dossier de l'app, `node scripts/check-build-secrets.mjs` (sortie `OK : aucune occurrence de SENTINEL_S1`). Prérequis : le dossier `.nuxt` de l'app ; s'il manque, lancez d'abord `npx nuxi prepare`. Le build se fait dans un dossier temporaire à part, supprimé à la fin, même en cas d'échec : `.nuxt` et `.output` de l'app ne sont pas touchés. `--out <dossier>` choisit ce dossier : il doit être absent ou vide (ou déjà utilisé par le script), et ne peut être ni l'app, ni l'un de ses parents, ni l'un de ses sous-dossiers. À la fin, le script n'y supprime que ce qu'il a créé. `--keep` garde le build.
 
 ---
 
