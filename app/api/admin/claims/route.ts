@@ -6,9 +6,10 @@
 // réellement envoyée à /save_claim, pas le `mlInput` brut (qui ne contient
 // ni Order_ID, ni Product_Name, ni les dates).
 //
-// Chaque ligne porte aussi son canal d'arrivée (`channel` : nom du partenaire,
-// « API » ou « Inconnu », cf. lib/services/claim-channel.ts), réservé à ce
-// panneau. Filtre facultatif : `?channel=<canal>`, valeur exacte.
+// Chaque ligne porte aussi son canal d'arrivée, réservé à ce panneau :
+// `channel: { key, label }` (cf. lib/services/claim-channel.ts). Filtre
+// facultatif sur la clé stable : `?channel=partner:<partnerAppId>`,
+// `?channel=api` ou `?channel=unknown`. Le libellé ne sert qu'à l'affichage.
 
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
@@ -61,7 +62,7 @@ export async function GET(req: Request) {
   const channels = await loadClaimChannels(claims);
   const channelFilter = new URL(req.url).searchParams.get("channel")?.trim() || null;
   const listed = channelFilter
-    ? claims.filter((c) => channels.get(c.id) === channelFilter)
+    ? claims.filter((c) => channels.get(c.id)?.key === channelFilter)
     : claims;
 
   const rows = listed.map((c) => {

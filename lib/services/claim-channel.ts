@@ -10,10 +10,18 @@
 // (lib/services/return-submission.ts) : clé de la plateforme pour le
 // formulaire embarqué, clé de la session de retour pour la page hébergée.
 //
-//   · clé d'une application partenaire (ApiKey.partnerAppId) → nom du
-//     partenaire, tel qu'enregistré (PartnerApp.name) ;
-//   · clé API ordinaire du vendeur                           → « API » ;
-//   · réclamation sans clé, ou clé introuvable               → « Inconnu ».
+// Chaque canal a une clé stable, qui sert au filtre, et un libellé, qui sert
+// à l'affichage :
+//
+//   · clé d'une application partenaire → `partner:<partnerAppId>`, libellé :
+//     nom du partenaire (PartnerApp.name), tel qu'enregistré ;
+//   · clé API ordinaire du vendeur     → `api`, libellé « API » ;
+//   · réclamation sans clé, ou clé
+//     introuvable                      → `unknown`, libellé « Inconnu ».
+//
+// Le nom d'un partenaire est libre et non unique : un partenaire appelé
+// « API », deux partenaires homonymes ou un partenaire renommé restent des
+// canaux distincts et stables, puisque le filtre ne lit que la clé.
 //
 // L'état de la clé n'entre pas en compte : une clé de partenaire désactivée
 // (reconnexion, révocation) désigne toujours le partenaire qui a amené la
@@ -24,8 +32,18 @@
 
 import { prisma } from '@/lib/prisma'
 
-export const CHANNEL_API     = 'API'
-export const CHANNEL_UNKNOWN = 'Inconnu'
+export interface ClaimChannel {
+  /** Identifiant stable du canal : `partner:<partnerAppId>`, `api` ou `unknown`. */
+  key:   string
+  /** Libellé affiché : nom du partenaire, « API » ou « Inconnu ». */
+  label: string
+}
+
+export const CHANNEL_API: ClaimChannel     = { key: 'api',     label: 'API' }
+export const CHANNEL_UNKNOWN: ClaimChannel = { key: 'unknown', label: 'Inconnu' }
+
+/** Libellé d'un partenaire dont le nom enregistré est vide. */
+export const UNNAMED_PARTNER_LABEL = 'Partenaire sans nom'
 
 /** Ce qu'il faut savoir d'une clé API pour en déduire le canal. */
 export interface ChannelKey {
@@ -34,13 +52,16 @@ export interface ChannelKey {
 }
 
 /** Canal d'une réclamation à partir de sa clé API (absente : « Inconnu »). */
-export function claimChannel(key: ChannelKey | null | undefined): string {
+export function claimChannel(key: ChannelKey | null | undefined): ClaimChannel {
   if (!key) return CHANNEL_UNKNOWN
   if (key.partnerAppId === null) return CHANNEL_API
   // Clé de partenaire dont l'application ne se lit plus (impossible tant que
   // la relation interdit sa suppression) : on ne l'attribue pas à l'API.
-  const name = key.partnerApp?.name.trim()
-  return name ? name : CHANNEL_UNKNOWN
+  if (!key.partnerApp) return CHANNEL_UNKNOWN
+  return {
+    key:   `partner:${key.partnerAppId}`,
+    label: key.partnerApp.name.trim() || UNNAMED_PARTNER_LABEL,
+  }
 }
 
 /**
@@ -49,7 +70,7 @@ export function claimChannel(key: ChannelKey | null | undefined): string {
  */
 export async function loadClaimChannels(
   claims: ReadonlyArray<{ id: string; apiKeyId: string | null }>,
-): Promise<Map<string, string>> {
+): Promise<Map<string, ClaimChannel>> {
   const keyIds = [...new Set(claims.map((c) => c.apiKeyId).filter((id): id is string => !!id))]
 
   const keys = keyIds.length === 0

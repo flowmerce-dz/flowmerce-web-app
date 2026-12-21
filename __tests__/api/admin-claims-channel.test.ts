@@ -36,14 +36,19 @@ const CLAIMS = [
   claim('c4', null),
   claim('c5', 'k_supprimee'),
   claim('c6', 'k_shopify'),
+  claim('c7', 'k_partner_api'),
+  claim('c8', 'k_youcan_bis'),
 ]
 
 const KEYS = [
-  { id: 'k_youcan',     partnerAppId: 'pa_yc', partnerApp: { name: 'YouCan' } },
+  { id: 'k_youcan',      partnerAppId: 'pa_yc',  partnerApp: { name: 'YouCan' } },
   // Ancienne clé YouCan, désactivée à la reconnexion : toujours YouCan.
-  { id: 'k_youcan_old', partnerAppId: 'pa_yc', partnerApp: { name: 'YouCan' } },
-  { id: 'k_api',        partnerAppId: null,    partnerApp: null },
-  { id: 'k_shopify',    partnerAppId: 'pa_sh', partnerApp: { name: 'Shopify' } },
+  { id: 'k_youcan_old',  partnerAppId: 'pa_yc',  partnerApp: { name: 'YouCan' } },
+  { id: 'k_api',         partnerAppId: null,     partnerApp: null },
+  { id: 'k_shopify',     partnerAppId: 'pa_sh',  partnerApp: { name: 'Shopify' } },
+  // Nom libre et non unique : un partenaire appelé « API », un homonyme de YouCan.
+  { id: 'k_partner_api', partnerAppId: 'pa_api', partnerApp: { name: 'API' } },
+  { id: 'k_youcan_bis',  partnerAppId: 'pa_yc2', partnerApp: { name: 'YouCan' } },
 ]
 
 function get(query = '') {
@@ -57,19 +62,23 @@ beforeEach(() => {
   m.keyFindMany.mockResolvedValue(KEYS)
 })
 
+type Row = { id: string; channel: { key: string; label: string } }
+
 describe('GET /api/admin/claims — canal', () => {
-  it('chaque réclamation porte son canal, avec une seule lecture des clés', async () => {
+  it('chaque réclamation porte son canal (clé stable + libellé), avec une seule lecture des clés', async () => {
     const res = await get()
     expect(res.status).toBe(200)
     const { claims } = await res.json()
 
-    expect(claims.map((c: { id: string; channel: string }) => [c.id, c.channel])).toEqual([
-      ['c1', 'YouCan'],
-      ['c2', 'YouCan'],
-      ['c3', 'API'],
-      ['c4', 'Inconnu'],
-      ['c5', 'Inconnu'],
-      ['c6', 'Shopify'],
+    expect(claims.map((c: Row) => [c.id, c.channel])).toEqual([
+      ['c1', { key: 'partner:pa_yc',  label: 'YouCan' }],
+      ['c2', { key: 'partner:pa_yc',  label: 'YouCan' }],
+      ['c3', { key: 'api',            label: 'API' }],
+      ['c4', { key: 'unknown',        label: 'Inconnu' }],
+      ['c5', { key: 'unknown',        label: 'Inconnu' }],
+      ['c6', { key: 'partner:pa_sh',  label: 'Shopify' }],
+      ['c7', { key: 'partner:pa_api', label: 'API' }],
+      ['c8', { key: 'partner:pa_yc2', label: 'YouCan' }],
     ])
     expect(m.claimFindMany.mock.calls[0][0].select).toMatchObject({ apiKeyId: true })
     expect(m.keyFindMany).toHaveBeenCalledTimes(1)
@@ -78,15 +87,22 @@ describe('GET /api/admin/claims — canal', () => {
   })
 
   it.each([
-    ['YouCan',  ['c1', 'c2']],
-    ['API',     ['c3']],
-    ['Inconnu', ['c4', 'c5']],
-    ['Shopify', ['c6']],
-    ['Autre',   []],
-  ])('filtre ?channel=%s', async (channel, ids) => {
+    ['partner:pa_yc',  ['c1', 'c2']],
+    ['partner:pa_yc2', ['c8']],          // homonyme de YouCan : canal distinct
+    ['api',            ['c3']],          // pas le partenaire appelé « API »
+    ['partner:pa_api', ['c7']],
+    ['unknown',        ['c4', 'c5']],
+    ['partner:pa_sh',  ['c6']],
+    ['partner:inexistant', []],
+  ])('filtre par clé ?channel=%s', async (channel, ids) => {
     const res = await get(`?channel=${encodeURIComponent(channel)}`)
     const { claims } = await res.json()
     expect(claims.map((c: { id: string }) => c.id)).toEqual(ids)
+  })
+
+  it.each(['YouCan', 'API', 'Inconnu'])('un libellé (%s) n’est pas une clé de filtre', async (label) => {
+    const { claims } = await (await get(`?channel=${encodeURIComponent(label)}`)).json()
+    expect(claims).toEqual([])
   })
 
   it('filtre vide : toutes les réclamations', async () => {

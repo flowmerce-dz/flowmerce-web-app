@@ -23,9 +23,10 @@ type MlRow = Partial<Record<MlField, unknown>>;
 
 interface ClaimRow {
   id: string;
-  // Canal d'arrivée : nom du partenaire, « API » ou « Inconnu »
-  // (cf. lib/services/claim-channel.ts). Hors ligne ML.
-  channel: string;
+  // Canal d'arrivée (cf. lib/services/claim-channel.ts), hors ligne ML :
+  // clé stable (`partner:<id>`, `api`, `unknown`) pour le filtre, libellé
+  // (nom du partenaire, « API », « Inconnu ») pour l'affichage.
+  channel: Channel;
   exportedToML: boolean;
   exportedAt: string | null;
   hasMlInput: boolean;
@@ -69,6 +70,11 @@ type MlField = Exclude<keyof FlatRow, "id" | "Canal">;
 type TableField = Exclude<keyof FlatRow, "id">;
 
 type ExportFilter = "all" | "pending" | "exported";
+
+interface Channel {
+  key: string;
+  label: string;
+}
 
 interface ExportProgress {
   processed: number;
@@ -125,15 +131,30 @@ const FILTERS: { key: ExportFilter; label: string }[] = [
 // Chaîne vide : aucun canal ne porte ce nom (un partenaire appelé « all »
 // resterait filtrable).
 const ALL_CHANNELS = "";
-// Mêmes libellés que le serveur (lib/services/claim-channel.ts) : rangés
-// après les partenaires dans le filtre.
-const LAST_CHANNELS = ["API", "Inconnu"];
+// Mêmes clés que le serveur (lib/services/claim-channel.ts) : rangées après
+// les partenaires dans le filtre.
+const LAST_CHANNELS = ["api", "unknown"];
 
-function channelOrder(a: string, b: string): number {
-  const ra = LAST_CHANNELS.indexOf(a);
-  const rb = LAST_CHANNELS.indexOf(b);
+function channelOrder(a: Channel, b: Channel): number {
+  const ra = LAST_CHANNELS.indexOf(a.key);
+  const rb = LAST_CHANNELS.indexOf(b.key);
   if (ra !== rb) return ra - rb;
-  return a.localeCompare(b, "fr");
+  return a.label.localeCompare(b.label, "fr") || a.key.localeCompare(b.key);
+}
+
+// Un canal par clé. Deux canaux de même libellé (partenaires homonymes, ou
+// partenaire appelé « API ») sont distingués par la fin de leur clé.
+function distinctChannels(claims: ClaimRow[]): Channel[] {
+  const byKey = new Map<string, Channel>();
+  for (const c of claims) byKey.set(c.channel.key, c.channel);
+  const list = [...byKey.values()].sort(channelOrder);
+  const count = new Map<string, number>();
+  for (const c of list) count.set(c.label, (count.get(c.label) ?? 0) + 1);
+  return list.map((c) =>
+    (count.get(c.label) ?? 0) > 1 && c.key.startsWith("partner:")
+      ? { key: c.key, label: `${c.label} · ${c.key.slice(-6)}` }
+      : c
+  );
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -147,7 +168,7 @@ function str(v: unknown): string {
 // La ligne arrive déjà dérivée du serveur : on ne fait que la mettre en
 // chaînes pour l'affichage, colonne par colonne.
 function flattenClaim(claim: ClaimRow): FlatRow {
-  const flat = { id: claim.id, Canal: str(claim.channel) } as FlatRow;
+  const flat = { id: claim.id, Canal: str(claim.channel.label) } as FlatRow;
   for (const col of COLUMNS) flat[col.key] = str(claim.row[col.key]);
   return flat;
 }
@@ -224,10 +245,14 @@ export default function AdminClaimsPage() {
     [claims]
   );
   // Canaux présents dans la liste : partenaires, puis « API » et « Inconnu ».
-  const channels = useMemo(
-    () => [...new Set(claims.map((c) => c.channel))].sort(channelOrder),
-    [claims]
-  );
+  const channels = useMemo(() => distinctChannels(claims), [claims]);
+  // Canal choisi absent après un rechargement : retour à « Tous les canaux »,
+  // plutôt qu'un tableau vide sans bouton actif.
+  const activeChannel = channels.some((c) => c.key === channelFilter)
+    ? channelFilter
+    : ALL_CHANNELS;
+  const activeChannelLabel =
+    channels.find((c) => c.key === activeChannel)?.label ?? "";
   // Ignorées par l'export : aucune donnée ML persistée sur la claim.
   const noMlDataCount = useMemo(
     () => claims.filter((c) => !c.hasMlInput).length,
@@ -305,9 +330,9 @@ export default function AdminClaimsPage() {
   // ── Filter, sort, paginate ─────────────────────────────────────────────────
 
   const channelFiltered = useMemo(() => {
-    if (channelFilter === ALL_CHANNELS) return rows;
-    return rows.filter((r) => byId.get(r.id)?.channel === channelFilter);
-  }, [rows, byId, channelFilter]);
+    if (activeChannel === ALL_CHANNELS) return rows;
+    return rows.filter((r) => byId.get(r.id)?.channel.key === activeChannel);
+  }, [rows, byId, activeChannel]);
 
   const exportFiltered = useMemo(() => {
     if (exportFilter === "all") return channelFiltered;
@@ -347,7 +372,7 @@ export default function AdminClaimsPage() {
   // Reset to first page when search/filter changes
   useEffect(() => {
     setPage(0);
-  }, [search, exportFilter, channelFilter]);
+  }, [search, exportFilter, activeChannel]);
 
   // ── Sort handler ───────────────────────────────────────────────────────────
 
@@ -553,19 +578,19 @@ export default function AdminClaimsPage() {
                   aria-label="Filtrer par canal"
                   className="inline-flex self-start flex-wrap rounded-lg border border-rule bg-paper p-0.5"
                 >
-                  {[ALL_CHANNELS, ...channels].map((channel) => (
+                  {[{ key: ALL_CHANNELS, label: "Tous les canaux" }, ...channels].map((channel) => (
                     <button
-                      key={channel}
+                      key={channel.key}
                       type="button"
-                      onClick={() => setChannelFilter(channel)}
-                      aria-pressed={channelFilter === channel}
+                      onClick={() => setChannelFilter(channel.key)}
+                      aria-pressed={activeChannel === channel.key}
                       className={`whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-                        channelFilter === channel
+                        activeChannel === channel.key
                           ? "bg-accent/8 text-accent"
                           : "text-muted hover:text-ink-2"
                       }`}
                     >
-                      {channel === ALL_CHANNELS ? "Tous les canaux" : channel}
+                      {channel.label}
                     </button>
                   ))}
                 </div>
@@ -629,8 +654,8 @@ export default function AdminClaimsPage() {
                           colSpan={TABLE_COLUMNS.length}
                           className="px-4 py-12 text-center text-sm text-muted"
                         >
-                          {channelFilter !== ALL_CHANNELS
-                            ? `Aucune réclamation du canal « ${channelFilter} » pour ces filtres.`
+                          {activeChannel !== ALL_CHANNELS
+                            ? `Aucune réclamation du canal « ${activeChannelLabel} » pour ces filtres.`
                             : exportFilter === "all"
                             ? `Aucun résultat pour "${search}"`
                             : exportFilter === "exported"
