@@ -206,7 +206,7 @@ Parcours de connexion :
 
 **Un lien d'autorisation ouvert ailleurs ne termine jamais la connexion côté app, et c'est voulu.** C'est le cas d'un lien copié-collé dans un autre onglet, envoyé à quelqu'un ou ouvert dans un autre navigateur. La page de retour n'y trouve aucun onglet de l'app à qui transmettre la connexion, et elle affiche « Connexion non transmise ». Aucun code n'est échangé et la demande reste inutilisée. Recommencez depuis l'app, dans l'admin YouCan.
 
-Cette garantie tient à trois protections ensemble. Le relais ne transmet le code qu'à l'iframe qui a ouvert l'onglet, vers l'origine exacte de `APP_URL`. La session impose que la fin de connexion porte le jeton de session YouCan de la boutique qui a préparé la demande. Le filtre des messages qantra empêche une autre page de remplacer ce jeton. Cette garantie porte sur l'app et sa clé API, pas sur la liaison côté Flowmerce : Flowmerce active la liaison dès « Autoriser », avant l'échange du code. Un lien autorisé ailleurs laisse donc une liaison active dans Flowmerce, sans qu'aucune clé ne soit remise à l'app. C'est un défaut connu de Flowmerce, dont la correction est reportée.
+Cette garantie tient à trois protections ensemble. Le relais ne transmet le code qu'à l'iframe qui a ouvert l'onglet, vers l'origine exacte de `APP_URL`. La session impose que la fin de connexion porte le jeton de session YouCan de la boutique qui a préparé la demande. Le filtre des messages qantra empêche une autre page de remplacer ce jeton. Côté Flowmerce, « Autoriser » n'active rien non plus : une nouvelle liaison ne devient active qu'à l'échange du code (voir « Connexion et sessions (lot S2) »). Un lien autorisé ailleurs ne laisse donc aucun accès.
 
 `APP_URL` vient de la CLI lancée par `pnpm dev` : c'est l'URL du tunnel, ou `http://localhost:<port>` sans tunnel (`pnpm dev --no-tunnel`, ou tunnel impossible, voir plus bas). Il n'y a rien à écrire dans le `.env` de l'app.
 
@@ -394,6 +394,25 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 - **Base : `DATABASE_URL`.** `pnpm dev` prend toujours `prisma/dev.db` par défaut (`scripts/with-database-url.mjs`). En production, `DATABASE_URL` est à fournir, en chemin absolu : le serveur avertit au démarrage si elle est relative. Sans `DATABASE_URL`, les routes qui lisent la base répondent 500, pas 503.
 - **Après la mise à jour, relancez `pnpm dev`** (arrêtez l'ancien d'abord : il verrouille le moteur Prisma, que `prisma generate` doit remplacer).
 - Vérifier qu'aucune valeur n'entre dans le build : dans le dossier de l'app, `node scripts/check-build-secrets.mjs` (sortie `OK : aucune occurrence de SENTINEL_S1`). Prérequis : le dossier `.nuxt` de l'app ; s'il manque, lancez d'abord `npx nuxi prepare`. Le build se fait dans un dossier temporaire à part, supprimé à la fin, même en cas d'échec : `.nuxt` et `.output` de l'app ne sont pas touchés. `--out <dossier>` choisit ce dossier : il doit être absent ou vide (ou déjà utilisé par le script), et ne peut être ni l'app, ni l'un de ses parents, ni l'un de ses sous-dossiers. À la fin, le script n'y supprime que ce qu'il a créé. `--keep` garde le build.
+
+### Connexion et sessions (lot S2)
+
+**Côté app YouCan :**
+
+- **Le jeton de la boutique reste sur le serveur.** `GET` et `POST /auth/session` ne renvoient que `{ id, store }`. Le jeton d'accès YouCan de la boutique, qui n'expire pas, n'est plus envoyé au navigateur.
+- **Un lien de lancement copié ne permet aucune action.** L'admin YouCan ouvre l'app par une adresse signée, rejouable pendant 90 secondes. Elle ne sert plus qu'à afficher la page : les routes de l'app n'acceptent que le jeton de session (`Authorization: Bearer`, une minute). Rejouer un lancement n'efface plus le jeton de la boutique, donc ne ferme plus la page de réclamation.
+- **Routes de démonstration supprimées** : `POST /api/products/generate`, qui créait un produit au hasard dans la vraie boutique, et `GET /api/store`.
+- **CORS** : seules les origines de l'admin YouCan sont acceptées, au lieu de `*`.
+- **Qui peut ouvrir Flowmerce ?** Toute personne qui a accès à l'app dans l'admin YouCan. La documentation publique de YouCan parle de permissions par membre de l'équipe, mais ne dit pas si l'accès à une app en fait partie : vérifiez-le dans l'admin (Paramètres, comptes de l'équipe, « Modifier »).
+- **Journal des ouvertures.** Chaque « Ouvrir Flowmerce » enregistre la boutique, la personne (identifiant YouCan, sans nom ni e-mail), la date et l'issue (`OPENED` ou le code du refus) dans la table `FlowmerceOpenEvent` de l'app. Si le journal ne peut pas s'écrire, Flowmerce ne s'ouvre pas. Les lignes de plus de 180 jours sont effacées à l'ouverture suivante. Pour le lire, dans le dossier de l'app : `node scripts/with-database-url.mjs "npx prisma studio"`.
+- **Après la mise à jour, relancez `pnpm dev`** : il applique la migration `20261222120000_flowmerce_open_event`. Sans elle, « Ouvrir Flowmerce » répond par une erreur.
+
+**Côté Flowmerce (contrat partenaire, commun à YouCan et Shopify) :**
+
+- **Une liaison n'est active qu'après l'échange du code.** Entre « Autoriser » et l'échange (60 secondes au plus), une nouvelle liaison est `REVOKED` sans date de révocation, c'est-à-dire « jamais activée » : elle ne donne aucun accès et n'apparaît pas dans « Applications ». Une liaison révoquée puis ré-autorisée reste révoquée jusqu'à l'échange. Si le vendeur la déconnecte entre les deux, le code ne la réactive pas.
+- **Reconnexion d'une liaison déjà active** : elle reste active et garde sa clé jusqu'à l'échange. La suspendre aussi demande d'adapter l'app Shopify : à faire à la reprise de cette intégration.
+- **Une seule boutique par plateforme et par vendeur.** Si le compte Flowmerce est déjà relié à une autre boutique YouCan, « Autoriser » est refusé : « Votre compte Flowmerce est déjà relié à une autre boutique de cette plateforme. Déconnectez-la d'abord… ». Avant, la première liaison était écrasée sans avertissement. Reconnecter la même boutique reste possible, ainsi qu'une autre boutique une fois la première déconnectée.
+- **Limite connue : la page d'autorisation révèle si une adresse e-mail a un compte.** Elle propose « Se connecter » ou « Créer un compte » selon l'adresse transmise. Seule une plateforme approuvée, avec son `client_secret`, peut préparer une telle demande : le risque est accepté et le code n'a pas changé.
 
 ---
 
