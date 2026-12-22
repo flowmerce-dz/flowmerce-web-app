@@ -30,6 +30,15 @@ describe('checkReturnPolicy', () => {
       }
     })
 
+    it.each([
+      [14, 15, 'autorise 14 jours, votre demande arrive après 15 jours.'],
+      [1, 2, 'autorise 1 jour, votre demande arrive après 2 jours.'],
+      [0, 1, 'autorise 0 jour, votre demande arrive après 1 jour.'],
+    ])('accorde « jour » avec le nombre (%i autorisés, %i passés)', (maxClaimDays, daysToReturn, end) => {
+      expect(checkReturnPolicy({ ...basePolicy, maxClaimDays }, { daysToReturn }))
+        .toMatchObject({ ok: false, message: `Délai de retour dépassé. La politique du vendeur ${end}` })
+    })
+
     it('accepte si le délai est exactement la limite', () => {
       const result = checkReturnPolicy(basePolicy, { daysToReturn: 14 })
       expect(result.ok).toBe(true)

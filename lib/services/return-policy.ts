@@ -32,6 +32,9 @@ export function isPermanentPolicyViolation(code: string): boolean {
 
 const norm = (s?: string | null) => (s ?? '').toLowerCase().trim();
 
+/** Nombre de jours accordé : « 1 jour », « 14 jours ». */
+const jours = (n: number) => `${n} jour${n > 1 ? 's' : ''}`;
+
 export function checkReturnPolicy(
   policy: PolicyData | null,
   input: {
@@ -49,7 +52,7 @@ export function checkReturnPolicy(
     return {
       ok:      false,
       code:    'DELAY_EXCEEDED',
-      message: `Délai de retour dépassé. La politique du vendeur autorise ${policy.maxClaimDays} jours, votre demande arrive après ${daysToReturn} jours.`,
+      message: `Délai de retour dépassé. La politique du vendeur autorise ${jours(policy.maxClaimDays)}, votre demande arrive après ${jours(daysToReturn)}.`,
       extra:   { policy_days: policy.maxClaimDays, days_actual: daysToReturn },
     };
   }

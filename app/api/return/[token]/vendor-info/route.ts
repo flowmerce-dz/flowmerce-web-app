@@ -68,7 +68,7 @@ export async function GET(
         valid:            false,
         alreadySubmitted: true,
         companyName:      '',
-        error:            'Votre demande de retour a déjà été envoyée. Elle est en cours de traitement par la boutique.',
+        error:            'Votre demande de retour a déjà été envoyée. La réponse vous est envoyée par e-mail.',
       },
       { status: 409 }
     )
