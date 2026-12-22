@@ -416,7 +416,9 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 
 ### Accès de l'équipe (lot S2 bis)
 
-YouCan n'a pas de permission « Applications » : toute personne de l'équipe voit l'app. C'est donc l'app qui décide, avec une liste tenue par le propriétaire de la boutique.
+**Aujourd'hui, seul le propriétaire de la boutique entre dans Flowmerce depuis YouCan.** Essai du 22 décembre 2026 sur la boutique de développement : un compte de l'équipe, même avec toutes les permissions, ne voit pas l'app (« No apps installed yet »), et l'adresse directe de l'app lui répond « Unauthorized ».
+
+La documentation de YouCan ne parle pas de cette règle, et ne dit pas si une app publiée se comporte de la même façon. L'app garde donc sa propre règle, avec une liste tenue par le propriétaire : elle servira si YouCan ouvre l'app à l'équipe.
 
 | Personne | Ouvrir Flowmerce | Connecter, déconnecter, gérer les accès |
 |---|---|---|
@@ -425,6 +427,7 @@ YouCan n'a pas de permission « Applications » : toute personne de l'équipe vo
 | Équipe, sans autorisation | non, bouton « Demander l'accès » | non |
 
 - **Qui est la personne ?** YouCan le dit à chaque demande : l'app échange le jeton de session contre un jeton « online » et lit `associated_user` (`id`, nom, e-mail, `account_owner`). Ce jeton n'est pas gardé. Si YouCan ne répond pas dans les 5 secondes, ou sans ces informations, rien n'est permis : la page affiche « Compte non confirmé » et les routes répondent 503 (`PERSON_UNAVAILABLE`).
+- **La section « Accès de votre équipe » est cachée tant qu'il n'y a aucune demande.** Elle apparaît chez le propriétaire dès la première, et se cache de nouveau quand la liste est vide.
 - **La liste** est la table `FlowmerceAccess` de l'app (migration `20261222180000_flowmerce_access`). Refuser ou retirer efface la ligne. Une personne peut faire 5 demandes par 24 heures et par boutique.
 - **« Déconnecter » et la désinstallation effacent toute la liste** : après une reconnexion, le propriétaire autorise de nouveau son équipe. Une connexion coupée côté Flowmerce, puis rétablie avec le même compte Flowmerce, garde la liste ; avec un autre compte, la liste repart de zéro.
 - **Session Flowmerce déjà ouverte.** Flowmerce ne sait pas quelle personne de la boutique est entrée : retirer un accès empêche toute nouvelle ouverture, mais ne ferme pas la session en cours. Une session ouverte depuis YouCan ou Shopify dure donc 12 heures au plus, même utilisée sans arrêt (avant, elle ne se fermait jamais tant qu'on s'en servait). Pour fermer tout de suite les sessions ouvertes depuis l'app : « Déconnecter ». Les sessions ouvertes avant cette mise à jour se ferment aussitôt. À la fin des 12 heures, Flowmerce revient à la page de connexion, qui dit de rouvrir Flowmerce depuis l'app de la boutique.
@@ -435,9 +438,12 @@ YouCan n'a pas de permission « Applications » : toute personne de l'équipe vo
 **Essayer :**
 
 1. Arrêtez puis relancez `pnpm dev` dans le dossier de l'app : il applique la migration. Sans elle, l'app affiche « État de la connexion indisponible ».
-2. Ouvrez l'app avec le compte **propriétaire**. La section « Accès de votre équipe » apparaît sous le lien de réclamation, avec « Aucune demande pour le moment ». « Ouvrir Flowmerce » marche comme avant.
+2. Ouvrez l'app avec le compte **propriétaire**. « Ouvrir Flowmerce » et « Déconnecter » marchent comme avant, sans section « Accès de votre équipe ».
+
+La suite demande un compte de l'équipe qui voit l'app. **Elle n'a donc jamais été essayée en vrai, seulement par des tests automatiques : à faire avec l'app publiée, avant la production.**
+
 3. Dans une fenêtre de navigation privée, ouvrez l'app avec un compte de l'**équipe** : « Demander l'accès » remplace « Ouvrir Flowmerce » (le lien public de réclamation reste visible). Cliquez : « Demande d'accès envoyée ».
-4. Côté propriétaire, rechargez la page : la demande porte le nom et l'e-mail du compte de l'équipe. Cliquez sur « Autoriser ».
+4. Côté propriétaire, rechargez la page : la section « Accès de votre équipe » apparaît sous le lien de réclamation, et la demande porte le nom et l'e-mail du compte de l'équipe. Cliquez sur « Autoriser ».
 5. Côté équipe, « Actualiser » : « Ouvrir Flowmerce » apparaît et fonctionne. « Déconnecter » n'apparaît pas.
 6. Côté propriétaire, « Retirer ». Côté équipe, sans recharger, cliquez sur « Ouvrir Flowmerce » : refusé avec un message, et « Demander l'accès » revient.
 
