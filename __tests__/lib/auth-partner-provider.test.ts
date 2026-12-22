@@ -148,6 +148,10 @@ describe('jwtCallback', () => {
     describe(`durée maximale (${PARTNER_SESSION_MAX_MS / 3_600_000} h après l’ouverture)`, () => {
       const OPENED = 1_000_000
 
+      it('12 heures', () => {
+        expect(PARTNER_SESSION_MAX_MS).toBe(43_200_000)
+      })
+
       it('juste avant la limite → conservée, même sans cesse utilisée', async () => {
         vi.spyOn(Date, 'now').mockReturnValue(OPENED + PARTNER_SESSION_MAX_MS)
         expect(await jwtCallback({ token: { ...partnerToken(), partnerOpenedAt: OPENED } }))
