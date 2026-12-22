@@ -396,6 +396,11 @@ export function PartnerDocs() {
             unique : <strong>redirigez le vendeur immédiatement</strong>, créez un ticket à chaque ouverture et ne le
             stockez pas. Si le ticket est expiré, déjà utilisé ou révoqué, le vendeur arrive sur une page d’erreur.
           </P>
+          <P>
+            La session ainsi ouverte dure <strong>12 heures au plus</strong>, puis le vendeur la rouvre depuis votre
+            plateforme. Si plusieurs personnes utilisent la boutique chez vous, c’est à vous de choisir lesquelles
+            peuvent ouvrir Flowmerce : un ticket donne accès à tout le compte du vendeur.
+          </P>
         </Section>
 
         <Section id="deja-lie" title="Vendeur déjà lié">

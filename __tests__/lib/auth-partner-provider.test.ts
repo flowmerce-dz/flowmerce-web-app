@@ -34,6 +34,7 @@ vi.mock('next-auth/providers/credentials', () => ({
 
 import {
   PARTNER_SESSION_GRACE_MS,
+  PARTNER_SESSION_MAX_MS,
   authorizePartnerTicket,
   authorizePassword,
   jwtCallback,
@@ -100,7 +101,7 @@ describe('jwtCallback', () => {
     expect(token).toMatchObject({
       sub: 'u1', role: 'VENDOR', vendorId: 'v1', vendorStatus: 'PENDING',
       authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1',
-      partnerCheckedAt: 1_000_000,
+      partnerCheckedAt: 1_000_000, partnerOpenedAt: 1_000_000,
     })
   })
 
@@ -109,20 +110,20 @@ describe('jwtCallback', () => {
     const token = await jwtCallback({ token: baseToken(), user })
     expect(token).toMatchObject({
       role: 'VENDOR', vendorId: 'v1', vendorStatus: 'APPROVED',
-      authMethod: 'password', partnerAppId: null, partnerLinkId: null, partnerCheckedAt: null,
+      authMethod: 'password', partnerAppId: null, partnerLinkId: null, partnerCheckedAt: null, partnerOpenedAt: null,
     })
   })
 
   it('mot de passe après une session partenaire : aucun champ partenaire ne survit', async () => {
     const previous = baseToken({
       role: 'VENDOR', vendorId: 'v9', vendorStatus: 'PENDING',
-      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1',
+      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1', partnerOpenedAt: 1_000_000,
     })
     const user = { id: 'u2', email: 'b@c.dz', name: 'B', role: 'VENDOR', vendorId: null, vendorStatus: null } as User
     const token = await jwtCallback({ token: previous, user })
     expect(token).toMatchObject({
       role: 'VENDOR', vendorId: null, vendorStatus: null,
-      authMethod: 'password', partnerAppId: null, partnerLinkId: null, partnerCheckedAt: null,
+      authMethod: 'password', partnerAppId: null, partnerLinkId: null, partnerCheckedAt: null, partnerOpenedAt: null,
     })
   })
 
@@ -130,9 +131,10 @@ describe('jwtCallback', () => {
     vi.spyOn(Date, 'now').mockReturnValue(2_000_000)
     const previous = baseToken({
       role: 'VENDOR', vendorId: 'v1', vendorStatus: 'PENDING',
-      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1', partnerCheckedAt: 1_000_000,
+      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1', partnerCheckedAt: 1_000_000, partnerOpenedAt: 1_000_000,
     })
     const token = await jwtCallback({ token: { ...previous } })
+    // L'usage renouvelle la vérification, jamais la date d'ouverture.
     expect(token).toEqual({ ...previous, partnerCheckedAt: 2_000_000 })
     expect(h.linkFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'l1' } }))
   })
@@ -140,7 +142,28 @@ describe('jwtCallback', () => {
   describe('lecture d’une session partenaire : le lien doit rester valable', () => {
     const partnerToken = () => baseToken({
       role: 'VENDOR', vendorId: 'v1', vendorStatus: 'APPROVED',
-      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1',
+      authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1', partnerOpenedAt: Date.now(),
+    })
+
+    describe(`durée maximale (${PARTNER_SESSION_MAX_MS / 3_600_000} h après l’ouverture)`, () => {
+      const OPENED = 1_000_000
+
+      it('juste avant la limite → conservée, même sans cesse utilisée', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(OPENED + PARTNER_SESSION_MAX_MS)
+        expect(await jwtCallback({ token: { ...partnerToken(), partnerOpenedAt: OPENED } }))
+          .toMatchObject({ partnerOpenedAt: OPENED })
+      })
+
+      it('après la limite → null, sans accès base, même vérifiée à l’instant', async () => {
+        const now = OPENED + PARTNER_SESSION_MAX_MS + 1
+        vi.spyOn(Date, 'now').mockReturnValue(now)
+        expect(await jwtCallback({ token: { ...partnerToken(), partnerOpenedAt: OPENED, partnerCheckedAt: now } })).toBeNull()
+        expect(h.linkFind).not.toHaveBeenCalled()
+      })
+
+      it('jeton d’avant cette limite (sans date d’ouverture) → null : il faut rouvrir depuis la plateforme', async () => {
+        expect(await jwtCallback({ token: { ...partnerToken(), partnerOpenedAt: undefined } })).toBeNull()
+      })
     })
 
     it.each([

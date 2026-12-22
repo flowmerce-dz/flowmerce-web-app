@@ -40,5 +40,7 @@ declare module "next-auth/jwt" {
     partnerLinkId: string | null;
     /** Dernière vérification réussie d'une session partenaire (ms, epoch). */
     partnerCheckedAt?: number | null;
+    /** Ouverture d'une session partenaire (ms, epoch) : elle dure 12 heures au plus. */
+    partnerOpenedAt?: number | null;
   }
 }

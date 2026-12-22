@@ -65,12 +65,23 @@ export async function authorizePartnerTicket(credentials: Credentials): Promise<
 export const PARTNER_SESSION_GRACE_MS = 120_000;
 
 /**
+ * Durée d'une session ouverte par un ticket, comptée depuis l'ouverture et
+ * jamais prolongée par l'usage (le JWT, lui, est renouvelé à chaque lecture).
+ * Flowmerce ne sait pas quelle personne de la boutique est entrée : quand le
+ * propriétaire retire un accès dans l'app de la plateforme, la session déjà
+ * ouverte se ferme donc au plus tard après ce délai.
+ */
+export const PARTNER_SESSION_MAX_MS = 12 * 60 * 60 * 1000;
+
+/**
  * Retourne `null` pour invalider la session (Auth.js efface alors le cookie) :
  * à chaque lecture d'une session partenaire, le lien doit être encore valable.
  * Sinon une liaison révoquée resterait utilisable jusqu'à l'expiration du JWT
  * (navigation côté client, routes /api/*). Session mot de passe : aucun accès base.
  * Jamais appelé par le proxy (auth.config.ts n'a pas ce callback) : il reste sans base.
  * `partnerCheckedAt` : date (ms) de la dernière vérification réussie.
+ * `partnerOpenedAt` : date (ms) de l'ouverture ; absente (jeton d'avant cette
+ * limite) ou trop ancienne, la session est fermée.
  */
 export async function jwtCallback({ token, user }: { token: JWT; user?: User | null }): Promise<JWT | null> {
   if (user) {
@@ -85,10 +96,14 @@ export async function jwtCallback({ token, user }: { token: JWT; user?: User | n
     token.partnerLinkId = isPartner ? user.partnerLinkId ?? null : null;
     // Le ticket vient d'être consommé avec un lien valide : vérifié maintenant.
     token.partnerCheckedAt = isPartner ? Date.now() : null;
+    token.partnerOpenedAt = isPartner ? Date.now() : null;
     return token;
   }
 
   if (token.authMethod === "partner") {
+    const openedAt = token.partnerOpenedAt;
+    if (typeof openedAt !== "number" || Date.now() - openedAt > PARTNER_SESSION_MAX_MS) return null;
+
     const check = await checkPartnerSession({
       partnerLinkId: token.partnerLinkId,
       userId:        token.sub,
