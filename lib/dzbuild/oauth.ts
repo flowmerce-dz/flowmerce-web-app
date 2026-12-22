@@ -9,13 +9,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { decrypt, encrypt } from '@/lib/crypto/encryption'
-import { DZBUILD_SCOPE, type DzbuildConfig } from './config'
+import { DZBUILD_SCOPES, type DzbuildConfig } from './config'
 
 const AUTHORIZE_URL = 'https://dzbuild.com/oauth/apps/authorize'
 const TOKEN_URL     = 'https://dzbuild.com/oauth/apps/token'
 const TIMEOUT_MS    = 10_000
 // Obligatoire : DZBuild répond 403 sans User-Agent.
-const USER_AGENT    = 'Flowmerce/1.0'
+export const USER_AGENT = 'Flowmerce/1.0'
 
 // ── Tentative de connexion ───────────────────────────────────────────────────
 
@@ -74,11 +74,11 @@ export function authorizeUrl(config: DzbuildConfig, attempt: OAuthAttempt): stri
     response_type:         'code',
     client_id:             config.clientId,
     redirect_uri:          config.redirectUri,
-    scope:                 DZBUILD_SCOPE,
+    scope:                 DZBUILD_SCOPES.join(' '),
     state:                 attempt.state,
     code_challenge:        sha256(attempt.verifier).digest('base64url'),
     code_challenge_method: 'S256',
-  }).toString()
+  }).toString().replaceAll('+', '%20') // séparateur de scopes attendu par DZBuild
   return url.toString()
 }
 
@@ -87,6 +87,7 @@ export function authorizeUrl(config: DzbuildConfig, attempt: OAuthAttempt): stri
 const id = z.union([z.string().trim().min(1), z.number().int()]).transform(String)
 
 const TokenResponseSchema = z.object({
+  scope: z.string().nullish(),
   stores: z.array(z.object({
     store_id:     id,
     store_name:   z.string().nullish(),
@@ -103,7 +104,7 @@ export interface DzbuildStore {
 }
 
 export type ExchangeResult =
-  | { ok: true; stores: DzbuildStore[] }
+  | { ok: true; stores: DzbuildStore[]; scopes: string[] }
   | { ok: false; reason: 'expired_code' | 'rejected' | 'unreachable' | 'unexpected'; status?: number }
 
 /**
@@ -148,6 +149,8 @@ export async function exchangeCode(config: DzbuildConfig, code: string, verifier
   if (!parsed.success) return { ok: false, reason: 'unexpected', status }
   return {
     ok: true,
+    // Scopes réellement accordés ; absents, ce sont ceux demandés (RFC 6749, 5.1).
+    scopes: parsed.data.scope?.split(/\s+/).filter(Boolean) ?? [...DZBUILD_SCOPES],
     stores: parsed.data.stores.map((s) => ({
       storeId:     s.store_id,
       storeName:   s.store_name?.trim() || null,

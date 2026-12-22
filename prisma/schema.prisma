@@ -855,23 +855,37 @@ enum DzbuildConnectionStatus {
 /// appartient à un seul marchand à la fois ; déconnectée, elle peut être reliée
 /// par un autre, et la ligne change alors de marchand.
 model DzbuildConnection {
-  id             String                  @id @default(cuid())
-  vendorId       String
+  id              String                  @id @default(cuid())
+  vendorId        String
   /// Identifiant de la boutique chez DZBuild.
-  storeId        String                  @unique
-  storeName      String?
-  installId      String
+  storeId         String                  @unique
+  storeName       String?
+  installId       String
   /// Token d'accès chiffré en AES-256-GCM (lib/crypto/encryption.ts), lié au
   /// couple (vendorId, storeId). Null une fois déconnectée. Jamais en clair,
   /// jamais renvoyé au navigateur.
-  accessToken    String?
-  scopes         String[]                @default([])
-  status         DzbuildConnectionStatus @default(ACTIVE)
+  accessToken     String?
+  scopes          String[]                @default([])
+  status          DzbuildConnectionStatus @default(ACTIVE)
   /// Dernière connexion réussie.
-  connectedAt    DateTime                @default(now())
-  disconnectedAt DateTime?
-  createdAt      DateTime                @default(now())
-  updatedAt      DateTime                @updatedAt
+  connectedAt     DateTime                @default(now())
+  disconnectedAt  DateTime?
+  /// Token refusé par DZBuild (app désinstallée ou réinstallée ailleurs) : la
+  /// boutique est à reconnecter. Remis à null par une nouvelle connexion.
+  tokenRejectedAt DateTime?
+
+  /// Lien vers /r/<slug> ajouté au menu de la boutique (lib/dzbuild/menu-link.ts).
+  /// URL telle qu'ajoutée : c'est elle que le retrait cherche. Null : non ajouté.
+  /// Conservée après une déconnexion si le lien n'a pas pu être retiré.
+  menuLinkUrl      String?
+  menuLinkAddedAt  DateTime?
+  /// Le menu était automatique avant l'ajout, et empreinte de ce menu sans
+  /// notre lien : le retrait rétablit le menu automatique s'il n'a pas changé.
+  menuWasAutomatic Boolean   @default(false)
+  menuFingerprint  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 

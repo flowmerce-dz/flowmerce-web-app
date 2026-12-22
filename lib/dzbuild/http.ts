@@ -25,6 +25,20 @@ export async function requireVendor(): Promise<VendorAccess> {
   return { ok: true, vendorId: vendor.id }
 }
 
+/** `requireVendor` pour une route JSON : la réponse d'erreur est prête à renvoyer. */
+export async function requireVendorJson(): Promise<
+  { ok: true; vendorId: string } | { ok: false; response: NextResponse }
+> {
+  const access = await requireVendor()
+  if (access.ok) return access
+  return {
+    ok: false,
+    response: access.reason === 'signed_out'
+      ? NextResponse.json({ error: 'Non autorisé' }, { status: 401 })
+      : NextResponse.json({ error: 'Accès refusé' }, { status: 403 }),
+  }
+}
+
 /** Redirection jamais mise en cache. Chemin relatif : même hôte que la requête, proxy compris. */
 export function redirectTo(location: string): NextResponse {
   return new NextResponse(null, { status: 303, headers: { Location: location, 'Cache-Control': 'no-store' } })

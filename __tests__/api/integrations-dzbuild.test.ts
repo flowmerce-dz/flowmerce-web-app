@@ -9,6 +9,7 @@ import { NextRequest } from 'next/server'
 interface Row {
   id: string; vendorId: string; storeId: string; storeName: string | null; installId: string
   accessToken: string | null; scopes: string[]; status: string; disconnectedAt: Date | null
+  tokenRejectedAt?: Date | null; menuLinkUrl?: string | null; menuLinkAddedAt?: Date | null
 }
 
 const { mockEnv, mockLog, mockSession, mockRateLimit, db, vendors, prisma } = vi.hoisted(() => {
@@ -29,6 +30,7 @@ const { mockEnv, mockLog, mockSession, mockRateLimit, db, vendors, prisma } = vi
     prisma: {
       vendor: { findUnique: vi.fn(async ({ where }: { where: { userId: string } }) => vendors[where.userId] ?? null) },
       dzbuildConnection: {
+        findFirst: vi.fn(async ({ where }: { where: Where }) => db.find((r) => matches(r, where)) ?? null),
         updateMany: vi.fn(async ({ where, data }: { where: Where; data: Partial<Row> }) => {
           const hit = db.filter((r) => matches(r, where))
           hit.forEach((r) => Object.assign(r, data))
@@ -123,11 +125,14 @@ describe('connect', () => {
     const { res, url, state, cookie } = await start()
     expect(url.origin + url.pathname).toBe('https://dzbuild.com/oauth/apps/authorize')
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      response_type: 'code', client_id: 'client-id', redirect_uri: REDIRECT_URI, scope: 'orders:read',
+      response_type: 'code', client_id: 'client-id', redirect_uri: REDIRECT_URI, scope: 'store:read store:write',
       state, code_challenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), code_challenge_method: 'S256',
     })
     expect(res.cookies.get(OAUTH_COOKIE)).toMatchObject({ httpOnly: true, secure: true, sameSite: 'lax', maxAge: 600 })
     expect(cookie).not.toContain(state)
+
+    // Espace encodé en %20, comme le demande DZBuild.
+    expect(url.search).toContain('scope=store%3Aread%20store%3Awrite')
 
     // Le verifier envoyé à l'échange correspond au challenge.
     await finish({ code: CODE, state }, cookie)
@@ -240,8 +245,8 @@ describe('callback : enregistrement', () => {
     expect(outcome(await run())).toBe('connected')
     expect(JSON.stringify(db)).not.toContain('SENSIBLE')
     expect(db.map((r) => [r.vendorId, r.storeId, r.storeName, r.installId, r.scopes])).toEqual([
-      ['vA', 's1', 'Boutique 1', 'i1', ['orders:read']],
-      ['vA', 's2', 'Boutique 2', 'i2', ['orders:read']],
+      ['vA', 's1', 'Boutique 1', 'i1', ['store:read', 'store:write']],
+      ['vA', 's2', 'Boutique 2', 'i2', ['store:read', 'store:write']],
     ])
     expect(decrypt(db[0].accessToken!, 'dzbuild:vA:s1')).toBe(TOKEN_1)
     expect(decrypt(db[1].accessToken!, 'dzbuild:vA:s2')).toBe(TOKEN_2)
@@ -278,6 +283,25 @@ describe('callback : enregistrement', () => {
     expect(db[0]).toMatchObject({ vendorId: 'vA', status: 'ACTIVE', disconnectedAt: null })
   })
 
+  it('scopes réellement accordés enregistrés', async () => {
+    respond({ scope: 'store:read', stores: [store(1, TOKEN_1)] })
+    await run()
+    expect(db[0].scopes).toEqual(['store:read'])
+  })
+
+  it('reconnexion : token refusé effacé, lien du menu conservé ; autre marchand : lien oublié', async () => {
+    const before = { tokenRejectedAt: new Date(), menuLinkUrl: 'https://x.dz/r/b', menuLinkAddedAt: new Date() }
+    db.push(existing({ vendorId: 'vA', ...before }))
+    respond({ stores: [store(1, TOKEN_1)] })
+    await run()
+    expect(db[0]).toMatchObject({ tokenRejectedAt: null, menuLinkUrl: 'https://x.dz/r/b' })
+
+    Object.assign(db[0], { vendorId: 'vB', status: 'DISCONNECTED' })
+    respond({ stores: [store(1, TOKEN_1)] })
+    await run()
+    expect(db[0]).toMatchObject({ vendorId: 'vA', menuLinkUrl: null, menuLinkAddedAt: null })
+  })
+
   it('échec d’enregistrement d’une boutique : les autres sont gardées', async () => {
     prisma.dzbuildConnection.create.mockRejectedValueOnce(new Error('base'))
     respond({ stores: [store(1, TOKEN_1), store(2, TOKEN_2)] })
@@ -294,7 +318,7 @@ describe('déconnexion', () => {
     db.push(existing({ vendorId: 'vA' }))
     const res = await del('c_s1')
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ success: true })
+    expect(await res.json()).toEqual({ success: true, menuLinkLeft: false })
     expect(db[0]).toMatchObject({ accessToken: null, status: 'DISCONNECTED', disconnectedAt: expect.any(Date) })
   })
 

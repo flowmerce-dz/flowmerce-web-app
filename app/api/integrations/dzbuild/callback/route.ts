@@ -63,7 +63,7 @@ async function handleCallback(req: NextRequest): Promise<NextResponse> {
   }
   if (exchange.stores.length === 0) return redirectOutcome("no_store");
 
-  const { linked, conflicts, failed } = await linkDzbuildStores(vendorId, exchange.stores);
+  const { linked, conflicts, failed } = await linkDzbuildStores(vendorId, exchange.stores, exchange.scopes);
   if (linked === 0) return redirectOutcome(conflicts > 0 ? "already_linked" : "failed");
   if (conflicts > 0) return redirectOutcome("partial");
   return redirectOutcome(failed > 0 ? "partial_error" : "connected");

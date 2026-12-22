@@ -10,7 +10,7 @@
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { encrypt } from '@/lib/crypto/encryption'
-import { DZBUILD_SCOPE } from './config'
+import { canEditMenu } from './config'
 import type { DzbuildStore } from './oauth'
 
 export const dzbuildTokenContext = (vendorId: string, storeId: string) => `dzbuild:${vendorId}:${storeId}`
@@ -21,12 +21,19 @@ export interface DzbuildConnectionView {
   storeName:   string | null
   active:      boolean
   connectedAt: string
+  /** Token refusé, ou connexion sans le droit de modifier le menu. */
+  needsReconnect:  boolean
+  /** Lien de réclamation dans le menu, dernier état connu. Null : non ajouté. */
+  menuLinkAddedAt: string | null
 }
 
 export async function listDzbuildConnections(vendorId: string): Promise<DzbuildConnectionView[]> {
   const rows = await prisma.dzbuildConnection.findMany({
     where:   { vendorId },
-    select:  { id: true, storeId: true, storeName: true, status: true, connectedAt: true },
+    select:  {
+      id: true, storeId: true, storeName: true, status: true, connectedAt: true,
+      scopes: true, tokenRejectedAt: true, menuLinkAddedAt: true,
+    },
     orderBy: [{ status: 'asc' }, { createdAt: 'asc' }],
   })
   return rows.map((r) => ({
@@ -35,8 +42,15 @@ export async function listDzbuildConnections(vendorId: string): Promise<DzbuildC
     storeName:   r.storeName,
     active:      r.status === 'ACTIVE',
     connectedAt: r.connectedAt.toISOString(),
+    needsReconnect:  r.status === 'ACTIVE' && (r.tokenRejectedAt !== null || !canEditMenu(r.scopes)),
+    menuLinkAddedAt: r.menuLinkAddedAt?.toISOString() ?? null,
   }))
 }
+
+/** Aucun lien dans le menu. */
+export const NO_MENU_LINK = {
+  menuLinkUrl: null, menuLinkAddedAt: null, menuWasAutomatic: false, menuFingerprint: null,
+} as const
 
 /**
  * Relie une boutique au marchand. `false` si elle est liée activement à un
@@ -46,23 +60,27 @@ export async function listDzbuildConnections(vendorId: string): Promise<DzbuildC
  * départage deux créations simultanées : pas de lecture préalable, que
  * l'écriture d'un autre marchand pourrait périmer.
  */
-async function linkStore(vendorId: string, store: DzbuildStore): Promise<boolean> {
+async function linkStore(vendorId: string, store: DzbuildStore, scopes: string[]): Promise<boolean> {
   const data = {
     vendorId,
     storeName:      store.storeName,
     installId:      store.installId,
     accessToken:    encrypt(store.accessToken, dzbuildTokenContext(vendorId, store.storeId)),
-    scopes:         [DZBUILD_SCOPE],
+    scopes,
     status:         'ACTIVE' as const,
     connectedAt:    new Date(),
     disconnectedAt: null,
+    tokenRejectedAt: null,
   }
   const takeOver = async () => {
-    const { count } = await prisma.dzbuildConnection.updateMany({
-      where: { storeId: store.storeId, OR: [{ vendorId }, { status: 'DISCONNECTED' }] },
-      data,
+    // Même marchand : l'état du lien ajouté au menu est conservé.
+    const own = await prisma.dzbuildConnection.updateMany({ where: { storeId: store.storeId, vendorId }, data })
+    if (own.count > 0) return true
+    const released = await prisma.dzbuildConnection.updateMany({
+      where: { storeId: store.storeId, status: 'DISCONNECTED' },
+      data:  { ...data, ...NO_MENU_LINK },
     })
-    return count > 0
+    return released.count > 0
   }
 
   if (await takeOver()) return true
@@ -79,11 +97,15 @@ async function linkStore(vendorId: string, store: DzbuildStore): Promise<boolean
 export interface LinkSummary { linked: number; conflicts: number; failed: number }
 
 /** Relie chaque boutique avec son propre token. L'échec de l'une ne perd pas les autres. */
-export async function linkDzbuildStores(vendorId: string, stores: DzbuildStore[]): Promise<LinkSummary> {
+export async function linkDzbuildStores(
+  vendorId: string,
+  stores:   DzbuildStore[],
+  scopes:   string[],
+): Promise<LinkSummary> {
   const summary: LinkSummary = { linked: 0, conflicts: 0, failed: 0 }
   for (const store of stores) {
     try {
-      if (await linkStore(vendorId, store)) {
+      if (await linkStore(vendorId, store, scopes)) {
         summary.linked++
       } else {
         summary.conflicts++

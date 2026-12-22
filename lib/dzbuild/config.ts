@@ -4,7 +4,11 @@
 
 import { env } from '@/lib/env'
 
-export const DZBUILD_SCOPE = 'orders:read'
+/** Lire et modifier le menu de la boutique, rien d'autre (ni commandes, ni clients). */
+export const DZBUILD_SCOPES = ['store:read', 'store:write'] as const
+
+/** Une connexion antérieure à ces scopes doit être refaite. */
+export const canEditMenu = (scopes: readonly string[]) => DZBUILD_SCOPES.every((s) => scopes.includes(s))
 
 export interface DzbuildConfig {
   clientId:     string
