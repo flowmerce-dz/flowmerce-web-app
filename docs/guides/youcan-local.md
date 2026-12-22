@@ -375,7 +375,7 @@ Une réclamation YouCan suit le même circuit Telegram que les autres réclamati
 node scripts/youcan-local/run.mjs npx vitest run __tests__/api/youcan-claim-telegram.test.ts
 ```
 
-Écart connu, non corrigé : après un refus d'office sur le formulaire hébergé, la réponse ne contient pas le lien Telegram, alors que le code annonce le contraire (le jeton est créé en base, mais pas renvoyé). Un test fige cet état actuel ; il sera inversé avec la correction.
+Une réclamation refusée d'office donne aussi le lien Telegram au client (corrigé au lot S4).
 
 **Colonne « Canal » du panneau super-admin.** `/admin/claims` montre, pour chaque réclamation, par où elle est arrivée, avec un filtre par canal au-dessus du tableau :
 
@@ -392,7 +392,7 @@ Le canal se déduit de la clé API de la réclamation, sans migration. Une clé 
 Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce :
 
 - **Plus aucun secret dans le build.** `nuxt.config.ts` ne lit plus `process.env` : `YOUCAN_API_SECRET`, `FLOWMERCE_CLIENT_SECRET`, `FLOWMERCE_ENCRYPTION_KEY`, etc. sont lus à l'exécution (`server/utils/runtime-env.ts`), sous les mêmes noms. Le `.env` ne change pas.
-- **Configuration incomplète.** Au démarrage, le journal de l'app donne les noms des variables manquantes (`[Config] configuration incomplète, variables manquantes : …`), jamais leurs valeurs. Les webhooks, l'ouverture dans l'admin YouCan et les routes Flowmerce de l'app (`/api/flowmerce/connection`, `connect`, `open`, `disconnect`, code `CONFIG`) répondent alors 503 (au lieu de 500 ou d'un 401), avec un message générique : le nom de la variable n'apparaît que dans le journal.
+- **Configuration incomplète.** Au démarrage, le journal de l'app donne les noms des variables manquantes (`[Config] configuration incomplète, variables manquantes : …`), jamais leurs valeurs. Les webhooks, l'ouverture dans l'admin YouCan et les routes Flowmerce de l'app (`/api/flowmerce/connection`, `connect`, `open`, `disconnect`, code `CONFIG`) répondent alors 503 (au lieu de 500 ou d'un 401), avec un message générique : le nom de la variable n'apparaît que dans le journal. Depuis le lot S5, une clé `FLOWMERCE_ENCRYPTION_KEY` absente ou invalide bloque toute l'app dans l'admin (503, journal `[session] configuration incomplète : …`).
 - **Base : `DATABASE_URL`.** `pnpm dev` prend toujours `prisma/dev.db` par défaut (`scripts/with-database-url.mjs`). En production, `DATABASE_URL` est à fournir, en chemin absolu : le serveur avertit au démarrage si elle est relative. Sans `DATABASE_URL`, les routes qui lisent la base répondent 500, pas 503.
 - **Après la mise à jour, relancez `pnpm dev`** (arrêtez l'ancien d'abord : il verrouille le moteur Prisma, que `prisma generate` doit remplacer).
 - Vérifier qu'aucune valeur n'entre dans le build : dans le dossier de l'app, `node scripts/check-build-secrets.mjs` (sortie `OK : aucune occurrence de SENTINEL_S1`). Prérequis : le dossier `.nuxt` de l'app ; s'il manque, lancez d'abord `npx nuxi prepare`. Le build se fait dans un dossier temporaire à part, supprimé à la fin, même en cas d'échec : `.nuxt` et `.output` de l'app ne sont pas touchés. `--out <dossier>` choisit ce dossier : il doit être absent ou vide (ou déjà utilisé par le script), et ne peut être ni l'app, ni l'un de ses parents, ni l'un de ses sous-dossiers. À la fin, le script n'y supprime que ce qu'il a créé. `--keep` garde le build.
@@ -401,7 +401,7 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 
 **Côté app YouCan :**
 
-- **Le jeton de la boutique reste sur le serveur.** `GET` et `POST /auth/session` ne renvoient que `{ id, store }`. Le jeton d'accès YouCan de la boutique, qui n'expire pas, n'est plus envoyé au navigateur.
+- **Le jeton de la boutique reste sur le serveur.** `GET` et `POST /auth/session` ne renvoient que `{ id, store }`. Le jeton d'accès YouCan de la boutique, qui n'expire pas, n'est plus envoyé au navigateur. Depuis le lot S5, il est aussi chiffré dans la base.
 - **Un lien de lancement copié ne permet aucune action.** L'admin YouCan ouvre l'app par une adresse signée, rejouable pendant 90 secondes. Elle ne sert plus qu'à afficher la page : les routes de l'app n'acceptent que le jeton de session (`Authorization: Bearer`, une minute). Rejouer un lancement n'efface plus le jeton de la boutique, donc ne ferme plus la page de réclamation.
 - **Routes de démonstration supprimées** : `POST /api/products/generate`, qui créait un produit au hasard dans la vraie boutique, et `GET /api/store`.
 - **CORS** : seules les origines de l'admin YouCan reçoivent une autorisation, au lieu de `*`. Pour le vérifier, app lancée : `curl.exe -i -X OPTIONS -A "Mozilla/5.0" -H "Origin: https://seller-area.youcan.shop" http://localhost:3000/` répond 204 avec `access-control-allow-origin` ; avec une autre origine, 204 sans cet en-tête.
@@ -474,6 +474,23 @@ Si le propriétaire voit « Compte non confirmé », regardez le journal de `pnp
 4. Reconnectez la boutique par « Connecter Flowmerce ».
 5. **Message de déconnexion.** Ouvrez l'app dans deux onglets. Déconnectez la boutique dans le premier. Dans le second, sans recharger, cliquez sur « Ouvrir Flowmerce » : un message dit « Cette boutique n'est plus connectée à Flowmerce. », et la carte propose de la reconnecter.
 
+### Permissions et jeton YouCan (lot S5)
+
+- **Deux permissions au lieu de toutes.** `youcan.app.json` ne demande plus `*`, mais `read-orders` (les commandes et leur client, pour la page de réclamation) et `view-store-info` (nom, e-mail, téléphone et devise de la boutique, pour le formulaire de connexion).
+- **`pnpm dev` n'envoie pas ces permissions à YouCan.** La CLI ne les transmet qu'avec `youcan app deploy`, qui publie une version de l'app pour toutes les boutiques qui l'ont installée. Jusqu'à ce déploiement (étape 7), l'app de développement garde donc ses anciennes permissions, et les essais locaux ne prouvent pas que les deux nouvelles suffisent. Ne lancez pas `pnpm youcan app config pull` : cette commande remplacerait les deux permissions du fichier par celles que YouCan connaît, donc `*`.
+- **Permission manquante.** YouCan répond 403, comme pour une boutique fermée ou suspendue. Le journal de l'app le dit sans donnée du client : `… HTTP 403 : permission manquante (oauth.scopes de youcan.app.json) ou boutique fermée`. Une commande reçue sans son client est aussi signalée : le contact ne peut alors pas être vérifié, et la page répond comme pour une commande introuvable.
+- **Le jeton YouCan de la boutique est chiffré** dans la base de l'app (`Session.accessTokenEncrypted`, AES-256-GCM, avec `FLOWMERCE_ENCRYPTION_KEY`), et lié à sa boutique. À côté, une empreinte (`accessTokenHash`) permet d'effacer un jeton refusé de toutes les sessions qui le portent, sans toucher à un jeton plus récent.
+- **Clé de chiffrement changée** : l'app redemande un jeton YouCan à la prochaine ouverture de son admin. La clé Flowmerce de la boutique, chiffrée elle aussi, devient illisible : il faut reconnecter la boutique.
+- **Webhook `order.created` retiré** : il venait du modèle YouCan et ne servait qu'à écrire dans le journal. Il ne reste que `app.uninstalled`.
+- **Après la mise à jour, relancez `pnpm dev`** : il applique la migration `20261222200000_session_token_encrypted`. Elle supprime les anciens jetons, qui étaient en clair, sans les reprendre : la page de réclamation reste fermée jusqu'à ce que l'app soit ouverte une fois dans l'admin YouCan. En local, des restes de l'ancien jeton peuvent subsister dans le fichier `prisma/dev.db`. La base de production, neuve, n'en aura jamais contenu.
+
+**Essayer** (Flowmerce et l'app relancés, boutique connectée) :
+
+1. Avant d'ouvrir l'app, ouvrez la page de réclamation de la boutique : « Réclamation en ligne indisponible ». Ouvrez l'app dans l'admin YouCan, puis rechargez la page : la recherche s'affiche.
+2. Cherchez une commande expédiée avec l'e-mail du client, puis avec son téléphone, et envoyez une réclamation jusqu'au bout.
+3. Dans l'app, cliquez sur « Ouvrir Flowmerce », puis sur « Déconnecter ». Le formulaire de connexion est prérempli (nom, e-mail, téléphone) : reconnectez la boutique.
+4. Désinstallez l'app dans l'admin YouCan. Le journal de `pnpm dev` dit `[Webhook] app.uninstalled pour "<slug>" : … vidée(s).` et `déconnectée de Flowmerce, clé révoquée et effacée`. Il faut pour cela le tunnel de `pnpm dev` ; sans lui, utilisez le script de simulation. Réinstallez l'app et reconnectez la boutique.
+
 ---
 
 ## 5. Arrêt et remise à zéro
@@ -517,6 +534,7 @@ Après un `down -v`, refaites `up -d`, `migrate deploy` puis le seed.
 | Après une vraie désinstallation, la liaison reste active dans Flowmerce (la clé est encore acceptée) | Flowmerce était injoignable : l'app garde la clé et la révoque à son entretien, chaque heure. Si l'app elle-même était arrêtée ou mal configurée pendant toutes les livraisons de YouCan (environ 4 heures), elle n'a rien su de la désinstallation | Démarrez Flowmerce et l'app, puis attendez l'entretien (30 secondes après le démarrage de l'app). Si l'app n'a rien reçu, simulez la désinstallation avec le script (`--store <slug de la boutique>`) |
 | La page de réclamation affiche « Réclamation en ligne indisponible » | Boutique pas encore validée, suspendue, coupée ou déconnectée ; aucun jeton YouCan accepté pour la boutique (tous refusés en 401, puis effacés) ; ou configuration incomplète (`YOUCAN_API_URL`, `APP_URL`, variables `FLOWMERCE_*`) | Vérifiez l'état dans la carte « Flowmerce ». Ouvrez l'app dans l'admin YouCan : elle obtient un nouveau jeton. Lisez le journal de `pnpm dev` (« réclamation : configuration incomplète : … ») |
 | Page de réclamation : « Le service de réclamation ne répond pas » au choix de l'article, à chaque essai | Flowmerce local est arrêté (la page de choix reste affichée), ou `pnpm dev` n'a pas été relancé depuis la mise à jour (table `FlowmerceReturnSession` absente de `prisma/dev.db` ; la page revient à une recherche vide, et le journal dit « erreur inattendue (TypeError) » ou « (P2021) ») | Démarrez Flowmerce (port 3001), relancez `pnpm dev`, puis recommencez la recherche |
+| Journal de l'app : `HTTP 403 : permission manquante (oauth.scopes de youcan.app.json) ou boutique fermée` ; la page de réclamation dit que le service ne répond pas, ou l'app affiche « Boutique illisible » à la place du formulaire de connexion | YouCan refuse la lecture : une permission manque à l'app, ou la boutique est fermée ou suspendue | Vérifiez l'état de la boutique dans YouCan. Sinon, ajoutez à `oauth.scopes` la seule permission que la doc YouCan demande pour cette lecture, jamais `*`, redéployez, puis ouvrez l'app dans l'admin : elle obtient un jeton avec les nouvelles permissions |
 | Page de réclamation : « Trop de tentatives. Réessayez dans une heure. » avec le bon contact | Sous `pnpm dev`, toutes les demandes partagent la même adresse : 10 recherches échouées sur ce numéro de commande en une heure suffisent | Attendez la fin de l'heure. Pour tester le message d'échec, utilisez un numéro de commande inexistant |
 
 ---
