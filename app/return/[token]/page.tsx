@@ -146,6 +146,9 @@ function formatValue(field: FormField, raw: string): string {
   return raw
 }
 
+/** Écran qui remplace le formulaire : le bouton cliqué a disparu, le focus passe au titre, lu par les lecteurs d'écran. */
+const focusOnMount = (heading: HTMLHeadingElement | null) => heading?.focus()
+
 // ── Coquille des écrans pleine page (chargement, lien mort, succès) ─────────
 function Standalone({ children }: { children: React.ReactNode }) {
   return (
@@ -482,7 +485,7 @@ export default function ReturnPage() {
           ? <XCircle size={22} className="text-error" />
           : <CheckCircle2 size={22} className="text-success" />}
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">
+      <h1 ref={focusOnMount} tabIndex={-1} className="text-lg font-bold tracking-[-0.015em] text-ink outline-none">
         {result.rejected ? 'Demande refusée' : 'Demande envoyée'}
       </h1>
       <p className="mt-1.5 text-[14px] text-body">{result.message}</p>

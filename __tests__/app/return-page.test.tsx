@@ -44,24 +44,24 @@ function page(result: unknown = null): { tree: ReactNode; setResult: ReturnType<
   return { tree, setResult: h.setters[5] as ReturnType<typeof vi.fn> }
 }
 
-function findButton(node: ReactNode): ReactElement<{ onClick: () => Promise<void> }> | null {
+function find<P>(node: ReactNode, type: string): ReactElement<P> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findButton(child)
+      const found = find<P>(child, type)
       if (found) return found
     }
     return null
   }
   if (!isValidElement<{ children?: ReactNode }>(node)) return null
-  if (node.type === 'button') return node as ReactElement<{ onClick: () => Promise<void> }>
-  return findButton(node.props.children)
+  if (node.type === type) return node as ReactElement<P>
+  return find<P>(node.props.children, type)
 }
 
 /** Envoie le formulaire, l'API répondant `body`, puis rend l'écran obtenu. */
 async function submitted(body: Record<string, unknown>): Promise<string> {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 201 })))
   const { tree, setResult } = page()
-  await findButton(tree)!.props.onClick()
+  await find<{ onClick: () => Promise<void> }>(tree, 'button')!.props.onClick()
   expect(setResult).toHaveBeenCalledTimes(1)
   return renderToStaticMarkup(page(setResult.mock.calls[0][0]).tree as ReactElement)
 }
@@ -94,6 +94,16 @@ describe('page de retour : après l’envoi', () => {
     expect(html).not.toContain('bien été enregistrée')
     expect(html).not.toContain('Demande envoyée')
     expect(html).not.toContain('text-success')
+  })
+
+  it.each([false, true])('le formulaire a disparu : le focus passe au titre (refusée : %s)', (rejected) => {
+    const { tree } = page({ success: true, rejected, message: REASON })
+    const title = find<{ tabIndex: number; ref: (el: unknown) => void }>(tree, 'h1')!
+    const focus = vi.fn()
+
+    title.props.ref({ focus })
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(title.props.tabIndex).toBe(-1)
   })
 
   it('refus sans raison lisible ni lien Telegram : texte de repli, pas de bouton', async () => {
