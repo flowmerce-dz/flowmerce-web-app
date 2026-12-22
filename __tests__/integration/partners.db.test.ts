@@ -30,9 +30,9 @@ vi.mock('@/lib/prisma', async () => {
 vi.mock('@/lib/env', () => ({ env: { NODE_ENV: 'test', NEXT_PUBLIC_BASE_URL: 'https://app.test' } }))
 vi.mock('@/lib/logger', () => ({ log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/partners/mail', () => ({ sendPartnerEmail: vi.fn() }))
-// Limiteur neutralisé : sa transaction Serializable peut échouer (fermée) sous
-// concurrence et produire un refus « rate_limited » — le test doit prouver
-// l'atomicité de la consommation elle-même, pas celle du limiteur.
+// Limiteur neutralisé : ces tests doivent prouver l'atomicité de la consommation
+// elle-même, sans refus « rate_limited » après de nombreux appels. Le limiteur a
+// ses propres tests (rate-limit.db.test.ts).
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(async () => true) }))
 
 import { prisma } from '@/lib/prisma'
