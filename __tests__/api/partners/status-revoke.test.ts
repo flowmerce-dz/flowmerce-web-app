@@ -187,7 +187,8 @@ describe('listVendorLinks', () => {
     h.linkFindMany.mockResolvedValue([])
     await listVendorLinks('v1')
     const arg = h.linkFindMany.mock.calls[0][0]
-    expect(arg.where).toEqual({ vendorId: 'v1' })
+    // Un lien jamais activé (consentement sans échange) n'est pas présenté comme « déconnecté ».
+    expect(arg.where).toEqual({ vendorId: 'v1', NOT: { status: 'REVOKED', revokedAt: null } })
     expect(arg.orderBy).toEqual({ linkedAt: 'desc' })
     expect(Object.keys(arg.select).sort()).toEqual(
       ['externalVendorId', 'id', 'lastUsedAt', 'linkedAt', 'partnerApp', 'revokedAt', 'status'])

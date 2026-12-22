@@ -84,12 +84,21 @@ export async function exchangeAuthCode(
       return null
     }
 
-    // 3. Verrou de ligne sur le lien actif AVANT de lire sa clé : deux échanges
+    // 3. Verrou de ligne sur le lien AVANT de lire sa clé : deux échanges
     // simultanés pour le même lien (deux codes distincts) sont sérialisés, et
     // la lecture suivante voit la clé validée par l'autre transaction.
+    //   · Même boutique que celle de la demande : une autorisation plus récente
+    //     pour une autre boutique rend ce code inutilisable.
+    //   · Lien ACTIVE, jamais activé (revokedAt vide), ou révoqué AVANT cette
+    //     autorisation. Révoqué depuis : la révocation l'emporte.
+    if (!request.usedAt) return null
     const locked = await tx.partnerLink.updateMany({
-      where: { id: code.linkId, status: 'ACTIVE' },
-      data:  { lastUsedAt: now },
+      where: {
+        id:               code.linkId,
+        externalVendorId: request.externalVendorId,
+        OR: [{ status: 'ACTIVE' }, { revokedAt: null }, { revokedAt: { lt: request.usedAt } }],
+      },
+      data: { lastUsedAt: now },
     })
     if (locked.count !== 1) return null
 
@@ -97,7 +106,7 @@ export async function exchangeAuthCode(
       where:   { id: code.linkId },
       include: { vendor: { select: { id: true, status: true } } },
     })
-    if (!link || link.status !== 'ACTIVE') return null
+    if (!link) return null
 
     // 4. Nouvelle clé ; toutes les autres clés actives du partenaire pour ce
     // vendeur sont désactivées (une clé partenaire appartient à un seul lien,
@@ -121,9 +130,17 @@ export async function exchangeAuthCode(
       },
       data:  { isActive: false },
     })
+    // 5. Le lien devient (ou reste) actif, avec cette clé.
+    const firstActivation = link.status !== 'ACTIVE' && link.revokedAt === null
     await tx.partnerLink.update({
       where: { id: link.id },
-      data:  { apiKeyId: apiKey.id, lastUsedAt: now },
+      data:  {
+        status:     'ACTIVE',
+        revokedAt:  null,
+        apiKeyId:   apiKey.id,
+        lastUsedAt: now,
+        ...(firstActivation && { linkedAt: now }),
+      },
     })
     await tx.partnerAuthCode.update({
       where: { id: code.id },

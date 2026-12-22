@@ -40,6 +40,7 @@ import { createConnectRequest } from '@/lib/partners/connect-requests'
 import { authorizeConnectRequest } from '@/lib/partners/authorization'
 import { exchangeAuthCode } from '@/lib/partners/token-exchange'
 import { createLoginTicket, consumeLoginTicket } from '@/lib/partners/login-tickets'
+import { listVendorLinks, revokeLink } from '@/lib/partners/links'
 import { generateToken, hashToken, pkceChallengeS256 } from '@/lib/partners/crypto'
 
 const REDIRECT_URI = 'https://partenaire.test/callback'
@@ -235,6 +236,110 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
       where: { partnerAppId_vendorId: { partnerAppId: partner.id, vendorId: vendor.vendorId } },
     })
     expect(link.apiKeyId).toBe(active[0].id)
+  })
+
+  const linkOf = (partner: PartnerApp, vendor: { vendorId: string }) =>
+    prisma.partnerLink.findUniqueOrThrow({
+      where: { partnerAppId_vendorId: { partnerAppId: partner.id, vendorId: vendor.vendorId } },
+    })
+
+  it('autorisation seule → aucun accès : lien non actif, sans clé, absent de la page Applications ; activé par l’échange', async () => {
+    const partner = await seedPartner()
+    const vendor = await seedVendor()
+    const grant = await authorizedCode(partner, vendor, uid('ext'))
+
+    expect(await linkOf(partner, vendor)).toMatchObject({ status: 'REVOKED', revokedAt: null, apiKeyId: null })
+    expect(await listVendorLinks(vendor.vendorId)).toEqual([])
+
+    expect((await exchangeAuthCode(partner, exchangeInput(grant), null)).ok).toBe(true)
+    expect(await linkOf(partner, vendor)).toMatchObject({ status: 'ACTIVE', revokedAt: null, apiKeyId: expect.any(String) })
+    expect(await listVendorLinks(vendor.vendorId)).toHaveLength(1)
+  })
+
+  it('lien révoqué puis ré-autorisé : reste révoqué jusqu’à l’échange ; ré-autorisation d’un lien actif : clé gardée', async () => {
+    const partner = await seedPartner()
+    const vendor = await seedVendor()
+    const ext = uid('ext')
+    await exchangeAuthCode(partner, exchangeInput(await authorizedCode(partner, vendor, ext)), null)
+    const active = await linkOf(partner, vendor)
+
+    const again = await authorizedCode(partner, vendor, ext)
+    expect(await linkOf(partner, vendor)).toMatchObject({ status: 'ACTIVE', apiKeyId: active.apiKeyId })
+
+    // Révocation APRÈS l'autorisation : le code en cours ne réactive pas le lien.
+    await revokeLink(active.id, { type: 'VENDOR' }, null)
+    expect(await exchangeAuthCode(partner, exchangeInput(again), null)).toEqual({ ok: false, code: 'invalid_grant' })
+    expect((await linkOf(partner, vendor)).status).toBe('REVOKED')
+
+    // Nouvelle autorisation après la révocation : l'échange réactive.
+    const fresh = await authorizedCode(partner, vendor, ext)
+    expect((await linkOf(partner, vendor)).status).toBe('REVOKED')
+    expect((await exchangeAuthCode(partner, exchangeInput(fresh), null)).ok).toBe(true)
+    expect(await linkOf(partner, vendor)).toMatchObject({ status: 'ACTIVE', revokedAt: null })
+  })
+
+  it('deuxième boutique d’un vendeur déjà relié → refusée, première intacte ; acceptée après déconnexion', async () => {
+    const partner = await seedPartner()
+    const vendor = await seedVendor()
+    await exchangeAuthCode(partner, exchangeInput(await authorizedCode(partner, vendor, uid('boutique-1'))), null)
+    const first = await linkOf(partner, vendor)
+
+    const second = uid('boutique-2')
+    const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, second)
+    expect(await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null))
+      .toEqual({ ok: false, code: 'vendor_already_linked' })
+    expect(await linkOf(partner, vendor)).toEqual(first)
+
+    // La demande n'est pas consommée : elle resert une fois la première déconnectée.
+    await revokeLink(first.id, { type: 'VENDOR' }, null)
+    expect((await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null)).ok).toBe(true)
+    expect(await linkOf(partner, vendor)).toMatchObject({ externalVendorId: second, status: 'REVOKED' })
+  })
+
+  it('même vendeur, autre plateforme → les deux liaisons coexistent', async () => {
+    const [a, b] = [await seedPartner(), await seedPartner()]
+    const vendor = await seedVendor()
+    for (const partner of [a, b]) {
+      const grant = await authorizedCode(partner, vendor, uid('ext'))
+      expect((await exchangeAuthCode(partner, exchangeInput(grant), null)).ok).toBe(true)
+    }
+    expect((await listVendorLinks(vendor.vendorId)).map((l) => l.status)).toEqual(['ACTIVE', 'ACTIVE'])
+  })
+
+  it('code d’une boutique, puis autorisation d’une autre avant l’échange → le premier code ne sert plus', async () => {
+    const partner = await seedPartner()
+    const vendor = await seedVendor()
+    const first = await authorizedCode(partner, vendor, uid('boutique-1'))
+    const ext2 = uid('boutique-2')
+    const second = await authorizedCode(partner, vendor, ext2)
+
+    expect(await exchangeAuthCode(partner, exchangeInput(first), null)).toEqual({ ok: false, code: 'invalid_grant' })
+    expect((await exchangeAuthCode(partner, exchangeInput(second), null)).ok).toBe(true)
+    expect(await linkOf(partner, vendor)).toMatchObject({ externalVendorId: ext2, status: 'ACTIVE' })
+  })
+
+  it(`échange d'une boutique et autorisation d'une autre en même temps (${PARALLEL} fois) → jamais une liaison active écrasée`, async () => {
+    const partner = await seedPartner()
+
+    await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      const vendor = await seedVendor()
+      const ext1 = uid('boutique-1')
+      const first = await authorizedCode(partner, vendor, ext1)
+      const ext2 = uid('boutique-2')
+      const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, ext2)
+
+      const [exchanged, authorized] = await Promise.all([
+        exchangeAuthCode(partner, exchangeInput(first), null),
+        authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null),
+      ])
+      const link = await linkOf(partner, vendor)
+
+      // Un seul des deux l'emporte, et le lien décrit la boutique du gagnant.
+      expect([exchanged.ok, authorized.ok].filter(Boolean)).toHaveLength(1)
+      expect(link).toMatchObject(exchanged.ok
+        ? { externalVendorId: ext1, status: 'ACTIVE' }
+        : { externalVendorId: ext2, status: 'REVOKED', apiKeyId: null })
+    }))
   })
 
   it('contrainte unique PartnerLink(partnerAppId, vendorId) effective', async () => {

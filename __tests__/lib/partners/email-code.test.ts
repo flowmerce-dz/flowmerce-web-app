@@ -4,7 +4,7 @@ const h = vi.hoisted(() => {
   const tx = {
     partnerConnectRequest: { updateMany: vi.fn() },
     user:                  { create: vi.fn(), findFirst: vi.fn() },
-    partnerLink:           { findUnique: vi.fn(), delete: vi.fn(), upsert: vi.fn() },
+    partnerLink:           { findUnique: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
     partnerAuthCode:       { create: vi.fn() },
   }
   return {
@@ -121,6 +121,7 @@ beforeEach(() => {
   h.tx.partnerConnectRequest.updateMany.mockImplementation(async (args) => applyUpdateMany(args))
   h.tx.partnerLink.findUnique.mockResolvedValue(null)
   h.tx.partnerLink.upsert.mockResolvedValue({ id: 'link1', vendorId: 'v1' })
+  h.tx.partnerLink.updateMany.mockResolvedValue({ count: 1 })
   h.tx.partnerAuthCode.create.mockResolvedValue({ id: 'ac1' })
 })
 

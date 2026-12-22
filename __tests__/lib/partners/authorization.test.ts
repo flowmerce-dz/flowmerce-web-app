@@ -5,7 +5,7 @@ const h = vi.hoisted(() => {
   const tx = {
     partnerConnectRequest: { updateMany: vi.fn() },
     user:                  { create: vi.fn(), findFirst: vi.fn() },
-    partnerLink:           { findUnique: vi.fn(), delete: vi.fn(), upsert: vi.fn() },
+    partnerLink:           { findUnique: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
     partnerAuthCode:       { create: vi.fn() },
   }
   return {
@@ -89,6 +89,8 @@ function setupTx() {
   h.tx.partnerLink.upsert.mockImplementation(async (args: { create: { vendorId: string } }) => ({
     id: 'link1', vendorId: args.create.vendorId,
   }))
+  h.tx.partnerLink.updateMany.mockResolvedValue({ count: 1 })
+  h.tx.partnerLink.deleteMany.mockResolvedValue({ count: 1 })
   h.tx.partnerAuthCode.create.mockResolvedValue({ id: 'ac1' })
   h.tx.user.create.mockResolvedValue({ id: 'u-new', vendor: { id: 'v-new' } })
   h.tx.user.findFirst.mockResolvedValue(null)
@@ -97,8 +99,8 @@ function setupTx() {
 function writeMocks() {
   return [
     h.reqUpdateMany, h.reqUpdate, h.userCreate, h.auditCreate, h.transaction,
-    h.tx.partnerConnectRequest.updateMany, h.tx.user.create, h.tx.partnerLink.delete,
-    h.tx.partnerLink.upsert, h.tx.partnerAuthCode.create, h.sendMail, h.rateLimit,
+    h.tx.partnerConnectRequest.updateMany, h.tx.user.create, h.tx.partnerLink.deleteMany,
+    h.tx.partnerLink.upsert, h.tx.partnerLink.updateMany, h.tx.partnerAuthCode.create, h.sendMail, h.rateLimit,
   ]
 }
 
@@ -283,7 +285,7 @@ describe('authorizeConnectRequest', () => {
 
     expect(h.tx.partnerLink.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where:  { partnerAppId_vendorId: { partnerAppId: 'p1', vendorId: 'v-new' } },
-      create: expect.objectContaining({ partnerAppId: 'p1', vendorId: 'v-new', externalVendorId: 'ext-1', status: 'ACTIVE' }),
+      create: expect.objectContaining({ partnerAppId: 'p1', vendorId: 'v-new', externalVendorId: 'ext-1', status: 'REVOKED' }),
     }))
 
     expect(auditActions()).toEqual(['ACCOUNT_CREATED', 'AUTHORIZED'])
@@ -387,7 +389,7 @@ describe('authorizeConnectRequest', () => {
     expect(h.userFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'u-session' } }))
     expect(h.tx.partnerLink.upsert.mock.calls[0][0]).toMatchObject({
       where:  { partnerAppId_vendorId: { partnerAppId: 'p1', vendorId: 'v-session' } },
-      create: { vendorId: 'v-session', externalVendorId: 'ext-1', status: 'ACTIVE' },
+      create: { vendorId: 'v-session', externalVendorId: 'ext-1', status: 'REVOKED' },
     })
     expect(h.tx.user.create).not.toHaveBeenCalled()
     expect(auditOf('AUTHORIZED')).toMatchObject({ actorId: 'u-session', vendorId: 'v-session', metadata: { mode: 'session' } })
@@ -474,6 +476,8 @@ describe('authorizeConnectRequest', () => {
   it('external_vendor_id actif sur un autre vendeur → refus et annulation de la transaction', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
     h.tx.partnerLink.findUnique.mockResolvedValue({ id: 'link-other', vendorId: 'v-other', status: 'ACTIVE' })
+    // La suppression conditionnelle (status ≠ ACTIVE) ne trouve rien.
+    h.tx.partnerLink.deleteMany.mockResolvedValue({ count: 0 })
     expect(await authorizeConnectRequest(TOKEN, session(), IP))
       .toEqual({ ok: false, code: 'external_vendor_already_linked' })
     expect(h.tx.partnerLink.findUnique).toHaveBeenCalledWith(expect.objectContaining({
@@ -481,7 +485,7 @@ describe('authorizeConnectRequest', () => {
     }))
     // L'erreur est levée DANS la transaction : la consommation est annulée.
     await expect(h.transaction.mock.results[0].value).rejects.toBeDefined()
-    expect(h.tx.partnerLink.delete).not.toHaveBeenCalled()
+    expect(h.tx.partnerLink.deleteMany).toHaveBeenCalledWith({ where: { id: 'link-other', status: { not: 'ACTIVE' } } })
     expect(h.tx.partnerLink.upsert).not.toHaveBeenCalled()
     expect(h.tx.partnerAuthCode.create).not.toHaveBeenCalled()
     expect(h.auditCreate).not.toHaveBeenCalled()
@@ -492,26 +496,40 @@ describe('authorizeConnectRequest', () => {
     h.tx.partnerLink.findUnique.mockResolvedValue({ id: 'link-old', vendorId: 'v-other', status: 'REVOKED' })
     const res = await authorizeConnectRequest(TOKEN, session(), IP)
     expect(res.ok).toBe(true)
-    expect(h.tx.partnerLink.delete).toHaveBeenCalledWith({ where: { id: 'link-old' } })
-    expect(h.tx.partnerLink.delete.mock.invocationCallOrder[0])
+    expect(h.tx.partnerLink.deleteMany).toHaveBeenCalledWith({ where: { id: 'link-old', status: { not: 'ACTIVE' } } })
+    expect(h.tx.partnerLink.deleteMany.mock.invocationCallOrder[0])
       .toBeLessThan(h.tx.partnerLink.upsert.mock.invocationCallOrder[0])
   })
 
-  it('lien révoqué du même vendeur → réactivé (clé conservée jusqu\'à l\'échange)', async () => {
+  it("l'autorisation n'active rien : lien créé REVOKED sans revokedAt, statut jamais écrit sur un lien existant", async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
     h.tx.partnerLink.findUnique.mockResolvedValue({ id: 'link1', vendorId: 'v-session', status: 'REVOKED' })
     const res = await authorizeConnectRequest(TOKEN, session(), IP)
     expect(res.ok).toBe(true)
-    expect(h.tx.partnerLink.delete).not.toHaveBeenCalled()
+    expect(h.tx.partnerLink.deleteMany).not.toHaveBeenCalled()
     const { update, create } = h.tx.partnerLink.upsert.mock.calls[0][0]
-    expect(update).toEqual({
-      externalVendorId: 'ext-1', status: 'ACTIVE', revokedAt: null, lastAuthorizedAt: expect.any(Date),
-    })
-    expect(update).not.toHaveProperty('apiKeyId')
+    expect(update).toEqual({})
     expect(create).toEqual({
-      partnerAppId: 'p1', vendorId: 'v-session', externalVendorId: 'ext-1', status: 'ACTIVE',
+      partnerAppId: 'p1', vendorId: 'v-session', externalVendorId: 'ext-1', status: 'REVOKED',
       linkedAt: expect.any(Date), lastAuthorizedAt: expect.any(Date),
     })
+    // Ni statut, ni revokedAt, ni clé : l'échange du code s'en charge.
+    expect(h.tx.partnerLink.updateMany.mock.calls[0][0].data).toEqual({
+      externalVendorId: 'ext-1', lastAuthorizedAt: expect.any(Date),
+    })
+  })
+
+  it('autre boutique de la plateforme déjà active pour ce vendeur → vendor_already_linked, transaction annulée', async () => {
+    h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
+    // La mise à jour conditionnelle (même boutique, ou lien non actif) ne trouve rien.
+    h.tx.partnerLink.updateMany.mockResolvedValue({ count: 0 })
+    expect(await authorizeConnectRequest(TOKEN, session(), IP)).toEqual({ ok: false, code: 'vendor_already_linked' })
+    expect(h.tx.partnerLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'link1', OR: [{ externalVendorId: 'ext-1' }, { status: { not: 'ACTIVE' } }] },
+    }))
+    await expect(h.transaction.mock.results[0].value).rejects.toBeDefined()
+    expect(h.tx.partnerAuthCode.create).not.toHaveBeenCalled()
+    expect(h.auditCreate).not.toHaveBeenCalled()
   })
 })
 

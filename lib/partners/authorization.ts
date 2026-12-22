@@ -46,7 +46,7 @@ export type AuthorizeView =
 
 export type AuthorizeResult =
   | { ok: true; redirectTo: string }
-  | { ok: false; code: 'invalid_request' | 'identity_required' | 'admin_account' | 'external_vendor_already_linked' | 'rate_limited' }
+  | { ok: false; code: 'invalid_request' | 'identity_required' | 'admin_account' | 'external_vendor_already_linked' | 'vendor_already_linked' | 'rate_limited' }
 
 export type DenyResult = { ok: true; redirectTo: string } | { ok: false; code: 'invalid_request' }
 
@@ -241,7 +241,7 @@ async function resolveIdentity(request: UsableRequest, session: Session | null):
 
 /** Levée dans la transaction pour l'annuler (consommation comprise). */
 class AuthorizationAbort extends Error {
-  constructor(readonly code: 'invalid_request' | 'identity_required' | 'external_vendor_already_linked') {
+  constructor(readonly code: 'invalid_request' | 'identity_required' | 'external_vendor_already_linked' | 'vendor_already_linked') {
     super(code)
   }
 }
@@ -325,7 +325,7 @@ export async function authorizeConnectRequest(
         vendorId = identity.vendorId
       }
 
-      // 3. Liaison : external_vendor_id actif ailleurs → refus ; révoqué → supprimé.
+      // 3. Liaison : external_vendor_id actif ailleurs → refus ; révoqué ou jamais activé → supprimé.
       const byExternal = await tx.partnerLink.findUnique({
         where: {
           partnerAppId_externalVendorId: {
@@ -335,29 +335,44 @@ export async function authorizeConnectRequest(
         },
       })
       if (byExternal && byExternal.vendorId !== vendorId) {
-        if (byExternal.status === 'ACTIVE') throw new AuthorizationAbort('external_vendor_already_linked')
-        await tx.partnerLink.delete({ where: { id: byExternal.id } })
+        // Condition dans la suppression : un échange simultané a pu l'activer depuis la lecture.
+        const removed = await tx.partnerLink.deleteMany({ where: { id: byExternal.id, status: { not: 'ACTIVE' } } })
+        if (removed.count !== 1) throw new AuthorizationAbort('external_vendor_already_linked')
       }
 
-      // Lien (partenaire, vendeur) réactivé ou créé. La clé (apiKeyId) est
-      // conservée : elle est remplacée lors de l'échange du code.
+      // Lien (partenaire, vendeur) retrouvé ou créé. L'autorisation n'active rien :
+      // c'est l'échange du code (token-exchange.ts) qui rend le lien ACTIVE, donc un
+      // consentement dont le code n'est jamais échangé ne laisse aucun accès.
+      //   · nouveau lien : REVOKED sans revokedAt, c'est-à-dire « jamais activé »
+      //     (PartnerLinkStatus n'a pas de PENDING, l'ajouter demande une migration) ;
+      //   · lien révoqué : reste révoqué jusqu'à l'échange ;
+      //   · lien ACTIVE (ré-autorisation) : inchangé, il garde sa clé jusqu'à
+      //     l'échange. Le suspendre aussi couperait l'app Shopify pendant sa
+      //     reconnexion : à revoir quand elle saura attendre.
       const link = await tx.partnerLink.upsert({
         where:  { partnerAppId_vendorId: { partnerAppId: request.partnerAppId, vendorId } },
-        update: {
-          externalVendorId: request.externalVendorId,
-          status:           'ACTIVE',
-          revokedAt:        null,
-          lastAuthorizedAt: now,
-        },
+        update: {},
         create: {
           partnerAppId:     request.partnerAppId,
           vendorId,
           externalVendorId: request.externalVendorId,
-          status:           'ACTIVE',
+          status:           'REVOKED',
           linkedAt:         now,
           lastAuthorizedAt: now,
         },
       })
+
+      // Une seule boutique de la plateforme par vendeur : un lien ACTIVE vers une
+      // autre boutique n'est jamais écrasé. Condition dans l'écriture et non dans une
+      // lecture : un échange simultané qui vient d'activer l'autre boutique est vu.
+      const claimed = await tx.partnerLink.updateMany({
+        where: {
+          id: link.id,
+          OR: [{ externalVendorId: request.externalVendorId }, { status: { not: 'ACTIVE' } }],
+        },
+        data: { externalVendorId: request.externalVendorId, lastAuthorizedAt: now },
+      })
+      if (claimed.count !== 1) throw new AuthorizationAbort('vendor_already_linked')
 
       // 4. Code d'autorisation à usage unique, stocké haché.
       const code = generateToken('fma')

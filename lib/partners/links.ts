@@ -48,10 +48,14 @@ export async function revokeLink(
   return { revoked: true }
 }
 
-/** Liaisons d'un vendeur, sans aucun secret ni identifiant client. */
+/**
+ * Liaisons d'un vendeur, sans aucun secret ni identifiant client. Une liaison
+ * jamais activée (REVOKED sans revokedAt : consentement sans échange du code)
+ * n'a jamais donné d'accès, elle n'est pas présentée comme « déconnectée ».
+ */
 export function listVendorLinks(vendorId: string) {
   return prisma.partnerLink.findMany({
-    where: { vendorId },
+    where: { vendorId, NOT: { status: 'REVOKED', revokedAt: null } },
     orderBy: { linkedAt: 'desc' },
     select: {
       id: true,

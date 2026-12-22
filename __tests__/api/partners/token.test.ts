@@ -49,8 +49,11 @@ const partner = (over: Record<string, unknown> = {}) => ({
   redirectUris: [REDIRECT], ...over,
 })
 
+const AUTHORIZED_AT = new Date(Date.now() - 5_000)
+
 const link = (over: Record<string, unknown> = {}) => ({
-  id: 'l1', partnerAppId: 'p1', vendorId: 'v1', status: 'ACTIVE', apiKeyId: null, ...over,
+  id: 'l1', partnerAppId: 'p1', vendorId: 'v1', externalVendorId: 'ext-1', status: 'ACTIVE',
+  revokedAt: null, apiKeyId: null, ...over,
 })
 
 const authCode = (over: Record<string, unknown> = {}) => ({
@@ -63,6 +66,7 @@ const authCode = (over: Record<string, unknown> = {}) => ({
   usedAt: null,
   connectRequest: {
     id: 'r1', partnerAppId: 'p1', redirectUri: REDIRECT, state: STATE,
+    externalVendorId: 'ext-1', usedAt: AUTHORIZED_AT,
     codeChallenge: pkceChallengeS256(VERIFIER),
   },
   link: link(),
@@ -137,7 +141,7 @@ describe('POST /api/partners/token', () => {
 
     expect(h.tx.partnerLink.update).toHaveBeenCalledWith({
       where: { id: 'l1' },
-      data:  { apiKeyId: 'k-new', lastUsedAt: expect.any(Date) },
+      data:  { status: 'ACTIVE', revokedAt: null, apiKeyId: 'k-new', lastUsedAt: expect.any(Date) },
     })
     expect(h.tx.partnerAuthCode.update).toHaveBeenCalledWith({
       where: { id: 'ac1' },
@@ -150,10 +154,41 @@ describe('POST /api/partners/token', () => {
     })
   })
 
-  it('verrouille le lien actif avant de lire sa clé et de créer la nouvelle', async () => {
+  it('première activation : le lien jamais activé devient ACTIVE, daté de l’échange', async () => {
+    h.tx.partnerLink.findUnique.mockResolvedValue({
+      ...link({ status: 'REVOKED' }), vendor: { id: 'v1', status: 'PENDING' },
+    })
+    expect((await call(validBody())).status).toBe(200)
+    expect(h.tx.partnerLink.update.mock.calls[0][0].data).toMatchObject({
+      status: 'ACTIVE', revokedAt: null, apiKeyId: 'k-new', linkedAt: expect.any(Date),
+    })
+  })
+
+  it('lien révoqué puis ré-autorisé : réactivé par l’échange, date de liaison d’origine gardée', async () => {
+    h.tx.partnerLink.findUnique.mockResolvedValue({
+      ...link({ status: 'REVOKED', revokedAt: new Date(AUTHORIZED_AT.getTime() - 60_000) }),
+      vendor: { id: 'v1', status: 'APPROVED' },
+    })
+    expect((await call(validBody())).status).toBe(200)
+    const { data } = h.tx.partnerLink.update.mock.calls[0][0]
+    expect(data).toMatchObject({ status: 'ACTIVE', revokedAt: null, apiKeyId: 'k-new' })
+    expect(data).not.toHaveProperty('linkedAt')
+  })
+
+  it('demande sans date d’autorisation (état impossible) → 400, lien non touché', async () => {
+    h.codeFind.mockResolvedValue(authCode({ connectRequest: { ...authCode().connectRequest, usedAt: null } }))
+    await expectInvalidGrant(await call(validBody()))
+    expect(h.tx.partnerLink.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('verrouille le lien avant de lire sa clé : même boutique, et pas de révocation depuis l’autorisation', async () => {
     await call(validBody())
     expect(h.tx.partnerLink.updateMany).toHaveBeenCalledWith({
-      where: { id: 'l1', status: 'ACTIVE' },
+      where: {
+        id: 'l1',
+        externalVendorId: 'ext-1',
+        OR: [{ status: 'ACTIVE' }, { revokedAt: null }, { revokedAt: { lt: AUTHORIZED_AT } }],
+      },
       data:  { lastUsedAt: expect.any(Date) },
     })
     const lockAt = h.tx.partnerLink.updateMany.mock.invocationCallOrder[0]
@@ -268,8 +303,8 @@ describe('POST /api/partners/token', () => {
       ['PKCE faux', () => {}],
       ['state faux', () => {}],
       ['redirect_uri différente', () => {}],
-      // Verrou refusé : le lien n'est plus ACTIVE.
-      ['lien révoqué (verrou count 0)', () => h.tx.partnerLink.updateMany.mockResolvedValue({ count: 0 })],
+      // Verrou refusé : lien révoqué depuis l'autorisation, ou passé à une autre boutique.
+      ['lien révoqué depuis (verrou count 0)', () => h.tx.partnerLink.updateMany.mockResolvedValue({ count: 0 })],
       ['lien absent', () => h.tx.partnerLink.findUnique.mockResolvedValue(null)],
     ]
     const bodies: Record<string, Record<string, unknown>> = {
@@ -292,7 +327,7 @@ describe('POST /api/partners/token', () => {
     })
   })
 
-  it('verrou refusé (lien plus ACTIVE) → aucune lecture de clé ni création, code brûlé', async () => {
+  it('verrou refusé (révoqué depuis, autre boutique) → aucune lecture de clé ni création, code brûlé', async () => {
     h.tx.partnerLink.updateMany.mockResolvedValue({ count: 0 })
     await expectInvalidGrant(await call(validBody()))
     await expect(h.transaction.mock.results[0].value).resolves.toBeNull()

@@ -22,6 +22,8 @@ const MESSAGES: Record<string, string> = {
   admin_account: "Un compte administrateur ne peut pas être lié à une plateforme.",
   external_vendor_already_linked:
     "Ce compte vendeur de la plateforme est déjà lié à une autre boutique Flowmerce.",
+  vendor_already_linked:
+    "Votre compte Flowmerce est déjà relié à une autre boutique de cette plateforme. Déconnectez-la d’abord dans Flowmerce, page « Applications », puis réessayez.",
   rate_limited: "Trop de tentatives, réessayez dans quelques minutes.",
   invalid_code: "Code incorrect.",
   expired_code: "Code expiré, demandez-en un nouveau.",
