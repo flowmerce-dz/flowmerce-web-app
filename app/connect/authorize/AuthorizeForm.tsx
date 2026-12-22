@@ -11,7 +11,7 @@ import {
   AUTH_INPUT,
   AUTH_LABEL,
 } from "@/components/auth/AuthShell";
-import type { AuthorizeRequest } from "@/lib/partners/authorization";
+import type { AuthorizeRequest, LinkedStore } from "@/lib/partners/authorization";
 import {
   authorizeAction,
   denyAction,
@@ -20,10 +20,10 @@ import {
 } from "./actions";
 
 export type ConsentView =
-  | { kind: "link-session"; request: AuthorizeRequest; sessionEmail: string; alreadyLinked: boolean }
+  | { kind: "link-session"; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore }
   | { kind: "session-not-linkable"; request: AuthorizeRequest; reason: "admin" | "no-vendor" | "partner-session" }
   | { kind: "login-required"; request: AuthorizeRequest }
-  | { kind: "email-code"; request: AuthorizeRequest; codeSent: boolean; verified: boolean; alreadyLinked: boolean }
+  | { kind: "email-code"; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore }
   | { kind: "create-account"; request: AuthorizeRequest; codeSent: boolean; verified: boolean };
 
 const SHARED_INFO = [
@@ -134,8 +134,8 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
     </button>
   );
 
-  const alreadyLinked =
-    (view.kind === "link-session" || view.kind === "email-code") && view.alreadyLinked;
+  const linked: LinkedStore =
+    view.kind === "link-session" || view.kind === "email-code" ? view.linked : "none";
 
   return (
     <div className="flex flex-col gap-6">
@@ -187,15 +187,15 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
         </ul>
       </div>
 
-      {alreadyLinked && (
+      {linked !== "none" && (
         <p
           role="status"
           className="flex items-start gap-2.5 rounded-control bg-warning-soft px-3.5 py-3 text-[13px] text-warning"
         >
           <AlertTriangle size={16} className="mt-px shrink-0" aria-hidden />
-          Votre boutique est déjà liée à {partner.name}. Autoriser à nouveau remplacera la clé
-          d’accès actuelle : les liens de retour déjà envoyés à vos clients avec l’ancienne
-          clé ne fonctionneront plus.
+          {linked === "same"
+            ? `Votre boutique est déjà liée à ${partner.name}. Autoriser à nouveau remplacera la clé d’accès actuelle : les liens de retour déjà envoyés à vos clients avec l’ancienne clé ne fonctionneront plus.`
+            : `Votre compte Flowmerce est déjà relié à une autre boutique ${partner.name}. Pour connecter ${request.shopName}, déconnectez d’abord cette autre boutique, depuis son application Flowmerce ou dans Flowmerce, page « Applications ». Puis rechargez cette page.`}
         </p>
       )}
 
@@ -215,7 +215,7 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
             Connecté en tant que <span className="font-semibold text-ink">{view.sessionEmail}</span>
           </p>
           <div className="flex flex-col gap-3">
-            {authorizeButton}
+            {linked !== "other" && authorizeButton}
             {otherAccountButton}
             {denyButton}
           </div>
@@ -265,7 +265,7 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
           )}
           {view.verified ? (
             <div className="flex flex-col gap-3">
-              {authorizeButton}
+              {linked !== "other" && authorizeButton}
               {denyButton}
             </div>
           ) : (

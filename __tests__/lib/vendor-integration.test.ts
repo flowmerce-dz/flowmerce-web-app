@@ -33,6 +33,9 @@ describe('vendorIntegration', () => {
   it('compte classique (clés API) : Clés API, pas d’Applications', async () => {
     mockUserFind.mockResolvedValue(user())
     expect(await vendorIntegration('u1')).toEqual({ apiKeys: true, applications: false })
+    // Une liaison jamais activée (consentement sans échange du code) ne compte pas.
+    expect(mockUserFind.mock.calls[0][0].select.vendor.select._count.select.partnerLinks)
+      .toEqual({ where: { NOT: { status: 'REVOKED', revokedAt: null } } })
   })
 
   it('compte classique qui a relié une plateforme : les deux, pour pouvoir la déconnecter', async () => {

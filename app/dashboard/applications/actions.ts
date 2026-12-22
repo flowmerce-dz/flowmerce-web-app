@@ -17,8 +17,9 @@ export type DisconnectResult = { ok: true } | { error: string };
 const UNEXPECTED = "Service temporairement indisponible. Réessayez.";
 
 export async function disconnectAction(linkId: string): Promise<DisconnectResult> {
-  // Redirige (et lève) pour un vendeur non validé : volontairement hors du try.
-  await checkVendorAccess();
+  // Redirige (et lève) sans session valable : volontairement hors du try. Un vendeur
+  // en attente ou suspendu peut déconnecter : il ne fait que retirer un accès.
+  await checkVendorAccess({ allowBlocked: true });
 
   const session = await getSessionServer();
   const userId = session?.user?.id;

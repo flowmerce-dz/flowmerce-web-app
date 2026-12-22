@@ -4,8 +4,8 @@ const h = vi.hoisted(() => {
   const tx = {
     partnerConnectRequest: { updateMany: vi.fn() },
     user:                  { create: vi.fn(), findFirst: vi.fn() },
-    partnerLink:           { findUnique: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
-    partnerAuthCode:       { create: vi.fn() },
+    partnerLink:           { findUnique: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+    partnerAuthCode:       { create: vi.fn(), deleteMany: vi.fn() },
   }
   return {
     tx,
@@ -119,8 +119,9 @@ beforeEach(() => {
 
   h.transaction.mockImplementation(async (fn: (tx: typeof h.tx) => unknown) => fn(h.tx))
   h.tx.partnerConnectRequest.updateMany.mockImplementation(async (args) => applyUpdateMany(args))
-  h.tx.partnerLink.findUnique.mockResolvedValue(null)
-  h.tx.partnerLink.upsert.mockResolvedValue({ id: 'link1', vendorId: 'v1' })
+  h.tx.partnerLink.findUnique.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+    where.partnerAppId_vendorId ? { id: 'link1' } : null)
+  h.tx.partnerLink.createMany.mockResolvedValue({ count: 1 })
   h.tx.partnerLink.updateMany.mockResolvedValue({ count: 1 })
   h.tx.partnerAuthCode.create.mockResolvedValue({ id: 'ac1' })
 })
@@ -422,8 +423,7 @@ describe('verifyEmailCode', () => {
 
     const res = await authorizeConnectRequest(TOKEN, null, IP)
     expect(res.ok).toBe(true)
-    expect(h.tx.partnerLink.upsert.mock.calls[0][0].where)
-      .toEqual({ partnerAppId_vendorId: { partnerAppId: 'p1', vendorId: 'v1' } })
+    expect(h.tx.partnerLink.createMany.mock.calls[0][0].data).toMatchObject([{ partnerAppId: 'p1', vendorId: 'v1' }])
     expect(row.usedAt).toBeInstanceOf(Date)
   })
 })

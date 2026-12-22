@@ -18,7 +18,7 @@ import { DisconnectButton } from "./DisconnectButton";
 const initials = (name: string) => name.trim().slice(0, 2).toUpperCase() || "?";
 
 export default async function ApplicationsPage() {
-  await checkVendorAccess();
+  await checkVendorAccess({ allowBlocked: true });
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
   // Compte intégré par clés API, sans plateforme reliée : pas de page « Applications ».

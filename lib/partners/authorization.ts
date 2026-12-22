@@ -33,12 +33,18 @@ export type AuthorizeRequest = {
   partnerApp: { id: string; name: string; logoUrl: string | null; website: string | null }
 }
 
+/**
+ * Boutique de la plateforme déjà reliée (lien ACTIVE) au compte : la même que celle
+ * de la demande (`same`), une autre (`other` : l'autorisation sera refusée) ou aucune.
+ */
+export type LinkedStore = 'none' | 'same' | 'other'
+
 export type AuthorizeView =
   | { kind: 'invalid' }
-  | { kind: 'link-session'; request: AuthorizeRequest; sessionEmail: string; alreadyLinked: boolean }
+  | { kind: 'link-session'; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore }
   | { kind: 'session-not-linkable'; request: AuthorizeRequest; reason: 'admin' | 'no-vendor' | 'partner-session' }
   | { kind: 'login-required'; request: AuthorizeRequest }
-  | { kind: 'email-code'; request: AuthorizeRequest; codeSent: boolean; verified: boolean; alreadyLinked: boolean }
+  | { kind: 'email-code'; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore }
   // Aucun compte : la possession de l'adresse déclarée doit être prouvée par
   // code avant la création (sinon une plateforme pourrait réserver le compte
   // d'une adresse qui n'est pas la sienne).
@@ -106,13 +112,14 @@ export function isEmailCodeAccount(a: AccountSummary): boolean {
   return !a.hasPassword && a.role !== 'ADMIN'
 }
 
-async function hasActiveLink(partnerAppId: string, vendorId: string | null): Promise<boolean> {
-  if (!vendorId) return false
+async function linkedStore(request: UsableRequest, vendorId: string | null): Promise<LinkedStore> {
+  if (!vendorId) return 'none'
   const link = await prisma.partnerLink.findFirst({
-    where:  { partnerAppId, vendorId, status: 'ACTIVE' },
-    select: { id: true },
+    where:  { partnerAppId: request.partnerAppId, vendorId, status: 'ACTIVE' },
+    select: { externalVendorId: true },
   })
-  return link !== null
+  if (!link) return 'none'
+  return link.externalVendorId === request.externalVendorId ? 'same' : 'other'
 }
 
 /**
@@ -176,10 +183,10 @@ export async function getAuthorizeView(rawToken: string, session: Session | null
     if (account?.role === 'ADMIN') return { kind: 'session-not-linkable', request: view, reason: 'admin' }
     if (!account?.vendorId) return { kind: 'session-not-linkable', request: view, reason: 'no-vendor' }
     return {
-      kind:          'link-session',
-      request:       view,
-      sessionEmail:  account.email,
-      alreadyLinked: await hasActiveLink(request.partnerAppId, account.vendorId),
+      kind:         'link-session',
+      request:      view,
+      sessionEmail: account.email,
+      linked:       await linkedStore(request, account.vendorId),
     }
   }
 
@@ -198,11 +205,11 @@ export async function getAuthorizeView(rawToken: string, session: Session | null
   if (account.hasPassword) return { kind: 'login-required', request: view }
 
   return {
-    kind:          'email-code',
-    request:       view,
-    codeSent:      hasPendingEmailCode(request),
-    verified:      request.emailVerifiedUserId === account.id,
-    alreadyLinked: await hasActiveLink(request.partnerAppId, account.vendorId),
+    kind:     'email-code',
+    request:  view,
+    codeSent: hasPendingEmailCode(request),
+    verified: request.emailVerifiedUserId === account.id,
+    linked:   await linkedStore(request, account.vendorId),
   }
 }
 
@@ -335,6 +342,9 @@ export async function authorizeConnectRequest(
         },
       })
       if (byExternal && byExternal.vendorId !== vendorId) {
+        // Codes d'abord, lien ensuite : même ordre de verrous que l'échange du code
+        // (sinon, interblocage : la suppression du lien emporte ses codes). Annulé si le lien est actif.
+        await tx.partnerAuthCode.deleteMany({ where: { linkId: byExternal.id } })
         // Condition dans la suppression : un échange simultané a pu l'activer depuis la lecture.
         const removed = await tx.partnerLink.deleteMany({ where: { id: byExternal.id, status: { not: 'ACTIVE' } } })
         if (removed.count !== 1) throw new AuthorizationAbort('external_vendor_already_linked')
@@ -349,18 +359,25 @@ export async function authorizeConnectRequest(
       //   · lien ACTIVE (ré-autorisation) : inchangé, il garde sa clé jusqu'à
       //     l'échange. Le suspendre aussi couperait l'app Shopify pendant sa
       //     reconnexion : à revoir quand elle saura attendre.
-      const link = await tx.partnerLink.upsert({
-        where:  { partnerAppId_vendorId: { partnerAppId: request.partnerAppId, vendorId } },
-        update: {},
-        create: {
+      // createMany + skipDuplicates (ON CONFLICT DO NOTHING) et non upsert : avec un
+      // `update` vide, Prisma lit puis insère, et deux demandes simultanées échouent (P2002).
+      await tx.partnerLink.createMany({
+        data: [{
           partnerAppId:     request.partnerAppId,
           vendorId,
           externalVendorId: request.externalVendorId,
           status:           'REVOKED',
           linkedAt:         now,
           lastAuthorizedAt: now,
-        },
+        }],
+        skipDuplicates: true,
       })
+      const link = await tx.partnerLink.findUnique({
+        where:  { partnerAppId_vendorId: { partnerAppId: request.partnerAppId, vendorId } },
+        select: { id: true },
+      })
+      // Un autre vendeur vient de demander cette même boutique : tout est annulé, à réessayer.
+      if (!link) throw new Error('partner link conflict')
 
       // Une seule boutique de la plateforme par vendeur : un lien ACTIVE vers une
       // autre boutique n'est jamais écrasé. Condition dans l'écriture et non dans une

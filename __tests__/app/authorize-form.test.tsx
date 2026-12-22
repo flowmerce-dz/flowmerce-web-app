@@ -43,18 +43,38 @@ describe('AuthorizeForm', () => {
     expect(html).toContain('Refuser')
     expect(html).not.toContain('Autoriser</button>')
   })
+
+  it.each<ConsentView>([
+    { kind: 'link-session', request, sessionEmail: 's@exemple.com', linked: 'other' },
+    { kind: 'email-code', request, codeSent: false, verified: true, linked: 'other' },
+  ])('$kind, autre boutique déjà reliée : refus annoncé avec la marche à suivre, pas d’Autoriser', (view) => {
+    const html = renderToStaticMarkup(<AuthorizeForm token="fmr_x" view={view} />)
+    expect(html).toContain('Votre compte Flowmerce est déjà relié à une autre boutique Boutique Partenaire. Pour connecter Caba Store, déconnectez d’abord cette autre boutique')
+    expect(html).not.toContain('remplacera la clé')
+    expect(html).not.toContain('Autoriser</button>')
+    expect(html).toContain('Refuser')
+  })
+
+  it('même boutique déjà reliée : remplacement de la clé annoncé, Autoriser proposé', () => {
+    const html = renderToStaticMarkup(
+      <AuthorizeForm token="fmr_x" view={{ kind: 'link-session', request, sessionEmail: 's@exemple.com', linked: 'same' }} />,
+    )
+    expect(html).toContain('Autoriser à nouveau remplacera la clé d’accès actuelle')
+    expect(html).toContain('Autoriser</button>')
+  })
 })
 
 describe('page de consentement : typographie (comme /auth/login)', () => {
   const views: ConsentView[] = [
-    { kind: 'link-session', request, sessionEmail: 's@exemple.com', alreadyLinked: true },
+    { kind: 'link-session', request, sessionEmail: 's@exemple.com', linked: 'same' },
+    { kind: 'link-session', request, sessionEmail: 's@exemple.com', linked: 'other' },
     { kind: 'session-not-linkable', request, reason: 'admin' },
     { kind: 'session-not-linkable', request, reason: 'no-vendor' },
     { kind: 'session-not-linkable', request, reason: 'partner-session' },
     { kind: 'login-required', request },
-    { kind: 'email-code', request, codeSent: true, verified: false, alreadyLinked: true },
-    { kind: 'email-code', request, codeSent: false, verified: false, alreadyLinked: false },
-    { kind: 'email-code', request, codeSent: false, verified: true, alreadyLinked: false },
+    { kind: 'email-code', request, codeSent: true, verified: false, linked: 'same' },
+    { kind: 'email-code', request, codeSent: false, verified: false, linked: 'none' },
+    { kind: 'email-code', request, codeSent: false, verified: true, linked: 'none' },
     { kind: 'create-account', request, codeSent: false, verified: false },
     { kind: 'create-account', request, codeSent: true, verified: false },
     { kind: 'create-account', request, codeSent: false, verified: true },

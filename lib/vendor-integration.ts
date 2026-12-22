@@ -10,6 +10,7 @@
 // même connecté par mot de passe.
 
 import { prisma } from '@/lib/prisma'
+import { ACTIVATED_LINK } from '@/lib/partners/links'
 
 export type VendorIntegration = { apiKeys: boolean; applications: boolean }
 
@@ -19,7 +20,7 @@ export async function vendorIntegration(userId: string): Promise<VendorIntegrati
     select: {
       role:                   true,
       createdViaPartnerAppId: true,
-      vendor:                 { select: { _count: { select: { partnerLinks: true } } } },
+      vendor:                 { select: { _count: { select: { partnerLinks: { where: ACTIVATED_LINK } } } } },
     },
   })
   if (!user) return { apiKeys: false, applications: false }

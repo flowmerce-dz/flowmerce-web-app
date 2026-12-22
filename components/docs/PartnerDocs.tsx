@@ -302,7 +302,7 @@ export function PartnerDocs() {
               [<Mono key="2">name</Mono>, 'Nom du vendeur, 1 à 120 caractères.'],
               [<Mono key="3">phone</Mono>, 'Téléphone, 1 à 40 caractères, conservé tel que vous l’envoyez.'],
               [<Mono key="4">shop_name</Mono>, 'Nom de la boutique, 1 à 120 caractères.'],
-              [<Mono key="5">external_vendor_id</Mono>, 'Identifiant du vendeur chez vous, 1 à 128 caractères. Un identifiant déjà lié à un autre vendeur est refusé lors de l’autorisation.'],
+              [<Mono key="5">external_vendor_id</Mono>, 'Identifiant du vendeur chez vous, 1 à 128 caractères. Un identifiant déjà lié à un autre vendeur est refusé lors de l’autorisation, comme une deuxième boutique pour un vendeur déjà lié.'],
               [<Mono key="6">redirect_uri</Mono>, 'L’une de vos adresses de retour enregistrées, à l’identique.'],
               [<Mono key="7">state</Mono>, '8 à 256 caractères, aléatoire, renvoyé tel quel au retour.'],
               [<Mono key="8">code_challenge</Mono>, '43 caractères base64url (voir PKCE).'],
@@ -399,6 +399,11 @@ export function PartnerDocs() {
         </Section>
 
         <Section id="deja-lie" title="Vendeur déjà lié">
+          <P>
+            Un vendeur Flowmerce est relié à <strong>une seule boutique par plateforme</strong>. S’il est déjà lié avec un
+            autre <Mono>external_vendor_id</Mono>, l’autorisation est refusée sur la page Flowmerce : il doit d’abord
+            déconnecter la première boutique (<Mono>/api/partners/revoke</Mono>, ou page « Applications » de Flowmerce).
+          </P>
           <Note>
             <strong>Recommandé :</strong> si vous détenez déjà la clé du vendeur et que la liaison est active, ne
             relancez pas d’autorisation : créez directement un ticket de connexion.

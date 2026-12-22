@@ -247,4 +247,23 @@ describe('checkVendorAccess', () => {
     mockPrisma.vendor.findUnique.mockResolvedValue({ status: 'APPROVED', rejectionReason: null })
     await expect(checkVendorAccess()).resolves.toBeUndefined()
   })
+
+  it.each([
+    ['en attente', { status: 'PENDING', rejectionReason: null }],
+    ['documents demandés', { status: 'DOCUMENTS_REQUESTED', rejectionReason: null }],
+    ['suspendu', { status: 'REJECTED', rejectionReason: '[SUSPENDU] impayé' }],
+  ])('vendeur %s : renvoyé vers /dashboard, sauf avec allowBlocked (page Applications)', async (_label, vendor) => {
+    mockSession.mockResolvedValue(session())
+    mockPrisma.vendor.findUnique.mockResolvedValue(vendor)
+    await expect(checkVendorAccess()).rejects.toThrow('NEXT_REDIRECT:/dashboard')
+    await expect(checkVendorAccess({ allowBlocked: true })).resolves.toBeUndefined()
+  })
+
+  it('allowBlocked ne dispense ni de session, ni d’une session partenaire encore valable', async () => {
+    mockSession.mockResolvedValue(null)
+    await expect(checkVendorAccess({ allowBlocked: true })).rejects.toThrow('NEXT_REDIRECT:/auth/login')
+    mockSession.mockResolvedValue(session())
+    mockPrisma.partnerLink.findUnique.mockResolvedValue(activeLink({ status: 'REVOKED' }))
+    await expect(checkVendorAccess({ allowBlocked: true })).rejects.toThrow(ENDED)
+  })
 })

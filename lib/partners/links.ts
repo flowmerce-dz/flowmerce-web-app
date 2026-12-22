@@ -1,12 +1,22 @@
 // Liaisons vendeur / plateforme partenaire : révocation et liste.
 
-import type { PartnerActorType } from '@prisma/client'
+import type { PartnerActorType, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { recordAudit } from './audit'
 
 /**
+ * Liaisons activées au moins une fois. Une liaison jamais activée (REVOKED sans
+ * revokedAt : consentement sans échange du code) n'a jamais donné d'accès : elle
+ * ne compte pas et n'est pas présentée comme « déconnectée ».
+ */
+export const ACTIVATED_LINK = {
+  NOT: { status: 'REVOKED', revokedAt: null },
+} satisfies Prisma.PartnerLinkWhereInput
+
+/**
  * Révoque une liaison et désactive les clés actives du couple partenaire +
- * vendeur (un vendeur a au plus une liaison par partenaire).
+ * vendeur (un vendeur a au plus une liaison par partenaire). Les codes pas encore
+ * échangés sont supprimés : une nouvelle autorisation ne les rend pas utilisables.
  * Idempotent : `revoked: false` si la liaison était déjà révoquée (ou inconnue).
  */
 export async function revokeLink(
@@ -20,6 +30,9 @@ export async function revokeLink(
       select: { partnerAppId: true, vendorId: true },
     })
     if (!link) return null
+
+    // Avant le lien : même ordre de verrous que l'échange du code (pas d'interblocage).
+    await tx.partnerAuthCode.deleteMany({ where: { linkId, usedAt: null } })
 
     const res = await tx.partnerLink.updateMany({
       where: { id: linkId, status: 'ACTIVE' },
@@ -48,14 +61,10 @@ export async function revokeLink(
   return { revoked: true }
 }
 
-/**
- * Liaisons d'un vendeur, sans aucun secret ni identifiant client. Une liaison
- * jamais activée (REVOKED sans revokedAt : consentement sans échange du code)
- * n'a jamais donné d'accès, elle n'est pas présentée comme « déconnectée ».
- */
+/** Liaisons d'un vendeur (activées au moins une fois), sans aucun secret ni identifiant client. */
 export function listVendorLinks(vendorId: string) {
   return prisma.partnerLink.findMany({
-    where: { vendorId, NOT: { status: 'REVOKED', revokedAt: null } },
+    where: { vendorId, ...ACTIVATED_LINK },
     orderBy: { linkedAt: 'desc' },
     select: {
       id: true,

@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   linkFindUnique: vi.fn(),
   linkUpdateMany: vi.fn(),
   linkFindMany:   vi.fn(),
+  codeDeleteMany: vi.fn(),
   auditCreate:    vi.fn(),
   rateLimit:      vi.fn(),
   freeUntil:      vi.fn(),
@@ -15,8 +16,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/prisma', () => {
   const tx = {
-    partnerLink: { findUnique: h.linkFindUnique, updateMany: h.linkUpdateMany },
-    apiKey:      { updateMany: h.keyUpdateMany },
+    partnerLink:     { findUnique: h.linkFindUnique, updateMany: h.linkUpdateMany },
+    partnerAuthCode: { deleteMany: h.codeDeleteMany },
+    apiKey:          { updateMany: h.keyUpdateMany },
   }
   return {
     prisma: {
@@ -69,6 +71,7 @@ beforeEach(() => {
   h.linkFindUnique.mockResolvedValue({ partnerAppId: 'p1', vendorId: 'v1' })
   h.linkUpdateMany.mockResolvedValue({ count: 1 })
   h.keyUpdateMany.mockResolvedValue({ count: 1 })
+  h.codeDeleteMany.mockResolvedValue({ count: 0 })
   h.auditCreate.mockResolvedValue({})
   h.rateLimit.mockResolvedValue(true)
   h.freeUntil.mockReturnValue(null)
@@ -168,6 +171,12 @@ describe('POST /api/partners/revoke', () => {
 })
 
 describe('revokeLink', () => {
+  it('codes pas encore échangés supprimés, avant de toucher au lien (même ordre de verrous que l’échange)', async () => {
+    expect(await revokeLink('l1', { type: 'VENDOR', id: 'u1' }, null)).toEqual({ revoked: true })
+    expect(h.codeDeleteMany).toHaveBeenCalledWith({ where: { linkId: 'l1', usedAt: null } })
+    expect(h.codeDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(h.linkUpdateMany.mock.invocationCallOrder[0])
+  })
+
   it('lien déjà révoqué : { revoked: false }, ni désactivation ni audit', async () => {
     h.linkUpdateMany.mockResolvedValue({ count: 0 })
     expect(await revokeLink('l1', { type: 'PARTNER', id: 'p1' }, null)).toEqual({ revoked: false })

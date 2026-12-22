@@ -2,6 +2,7 @@ import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
+import { ACTIVATED_LINK } from "@/lib/partners/links";
 import { formatDate } from "@/lib/utils";
 import { ArrowLeft } from "lucide-react";
 import { PartnerForm } from "../PartnerForm";
@@ -30,6 +31,7 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
       secretSetAt: true,
       account: { select: { activatedAt: true, createdAt: true } },
       links: {
+        where: ACTIVATED_LINK,
         orderBy: { linkedAt: "desc" },
         select: {
           id: true,

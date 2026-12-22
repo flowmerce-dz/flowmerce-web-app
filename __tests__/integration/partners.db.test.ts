@@ -342,6 +342,58 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
     }))
   })
 
+  it('code antérieur à une déconnexion → inutilisable, même après une nouvelle connexion ; la nouvelle clé reste active', async () => {
+    const partner = await seedPartner()
+    const vendor = await seedVendor()
+    const ext = uid('ext')
+    await exchangeAuthCode(partner, exchangeInput(await authorizedCode(partner, vendor, ext)), null)
+
+    const old = await authorizedCode(partner, vendor, ext)
+    await revokeLink((await linkOf(partner, vendor)).id, { type: 'VENDOR' }, null)
+    expect((await exchangeAuthCode(partner, exchangeInput(await authorizedCode(partner, vendor, ext)), null)).ok).toBe(true)
+    const active = await linkOf(partner, vendor)
+
+    expect(await exchangeAuthCode(partner, exchangeInput(old), null)).toEqual({ ok: false, code: 'invalid_grant' })
+    expect(await linkOf(partner, vendor)).toMatchObject({ status: 'ACTIVE', apiKeyId: active.apiKeyId })
+    expect((await partnerKeys(partner.id, vendor.vendorId)).filter((k) => k.isActive).map((k) => k.id)).toEqual([active.apiKeyId])
+  })
+
+  it('demandes différentes d’un vendeur sans liaison, autorisées en même temps → toutes acceptées, un seul lien', async () => {
+    const partner = await seedPartner()
+
+    for (let i = 0; i < PARALLEL; i++) {
+      const vendor = await seedVendor()
+      const ext = uid('ext')
+      const requests = await Promise.all([1, 2, 3].map(() => prepareRequest(partner, `${uid('decl')}@shop.test`, ext)))
+      const results = await Promise.all(requests.map((r) => authorizeConnectRequest(r.requestToken, sessionOf(vendor.userId), null)))
+      expect(results.map((r) => r.ok)).toEqual([true, true, true])
+      expect(await prisma.partnerLink.count({ where: { partnerAppId: partner.id, vendorId: vendor.vendorId } })).toBe(1)
+    }
+  })
+
+  it('même boutique, deux comptes : échange de l’un et autorisation de l’autre en même temps → ni interblocage, ni accès double', async () => {
+    const partner = await seedPartner()
+
+    for (let i = 0; i < PARALLEL * 5; i++) {
+      const [a, b] = [await seedVendor(), await seedVendor()]
+      const ext = uid('boutique')
+      const first = await authorizedCode(partner, a, ext)
+      const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, ext)
+
+      // Une erreur levée (P2034) ferait échouer le test : chacun doit réussir ou être refusé proprement.
+      const [exchanged, authorized] = await Promise.all([
+        exchangeAuthCode(partner, exchangeInput(first), null),
+        authorizeConnectRequest(req.requestToken, sessionOf(b.userId), null),
+      ])
+      expect([exchanged.ok, authorized.ok].filter(Boolean)).toHaveLength(1)
+      const links = await prisma.partnerLink.findMany({ where: { partnerAppId: partner.id, externalVendorId: ext } })
+      expect(links).toHaveLength(1)
+      expect(links[0]).toMatchObject(exchanged.ok
+        ? { vendorId: a.vendorId, status: 'ACTIVE' }
+        : { vendorId: b.vendorId, status: 'REVOKED', apiKeyId: null })
+    }
+  }, 60_000)
+
   it('contrainte unique PartnerLink(partnerAppId, vendorId) effective', async () => {
     const partner = await seedPartner()
     const vendor = await seedVendor()

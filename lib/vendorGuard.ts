@@ -5,6 +5,9 @@ import { getSessionServer } from "@/lib/getSession";
  * Appeler cette fonction en haut de chaque sous-page dashboard (Server Component).
  * Si le compte vendeur est bloqué (PENDING, DOCUMENTS_REQUESTED, ou SUSPENDU),
  * l'utilisateur est redirigé vers /dashboard qui affiche le banner d'erreur.
+ *
+ * `allowBlocked` : page « Applications » seulement. Un vendeur bloqué doit pouvoir
+ * retirer l'accès d'une plateforme (déconnecter ne donne jamais de droit).
  */
 
 
@@ -12,7 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { assertPartnerSessionActive } from "@/lib/partners/session";
 
-export async function checkVendorAccess() {
+export async function checkVendorAccess({ allowBlocked = false }: { allowBlocked?: boolean } = {}) {
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
 
@@ -44,7 +47,7 @@ export async function checkVendorAccess() {
     vendor.status === "PENDING" ||
     vendor.status === "DOCUMENTS_REQUESTED";
 
-  if (isBlocked) {
+  if (isBlocked && !allowBlocked) {
     redirect("/dashboard");
   }
 }

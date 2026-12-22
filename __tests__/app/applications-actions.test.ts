@@ -44,6 +44,8 @@ describe('disconnectAction', () => {
     )
     expect(m.revokeLink).toHaveBeenCalledWith('l1', { type: 'VENDOR', id: 'u1' }, '1.2.3.4')
     expect(m.revalidatePath).toHaveBeenCalledWith('/dashboard/applications')
+    // Vendeur en attente ou suspendu : retirer un accès reste possible.
+    expect(m.checkVendorAccess).toHaveBeenCalledWith({ allowBlocked: true })
   })
 
   it('lien d’un autre vendeur : erreur, rien révoqué', async () => {
