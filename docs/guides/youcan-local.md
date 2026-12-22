@@ -403,8 +403,8 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 - **Un lien de lancement copié ne permet aucune action.** L'admin YouCan ouvre l'app par une adresse signée, rejouable pendant 90 secondes. Elle ne sert plus qu'à afficher la page : les routes de l'app n'acceptent que le jeton de session (`Authorization: Bearer`, une minute). Rejouer un lancement n'efface plus le jeton de la boutique, donc ne ferme plus la page de réclamation.
 - **Routes de démonstration supprimées** : `POST /api/products/generate`, qui créait un produit au hasard dans la vraie boutique, et `GET /api/store`.
 - **CORS** : seules les origines de l'admin YouCan reçoivent une autorisation, au lieu de `*`. Pour le vérifier, app lancée : `curl.exe -i -X OPTIONS -A "Mozilla/5.0" -H "Origin: https://seller-area.youcan.shop" http://localhost:3000/` répond 204 avec `access-control-allow-origin` ; avec une autre origine, 204 sans cet en-tête.
-- **Qui peut ouvrir Flowmerce ?** Toute personne qui a accès à l'app dans l'admin YouCan. La documentation publique de YouCan parle de permissions par membre de l'équipe, mais ne dit pas si l'accès à une app en fait partie : vérifiez-le dans l'admin (Paramètres, comptes de l'équipe, « Modifier »).
-- **Journal des ouvertures.** Chaque ouverture réussie de Flowmerce (`OPENED`), et chaque refus ou panne côté Flowmerce (`CONNECTION_LOST`, `OPEN_SUSPENDED`, `OPEN_REFUSED`, `FLOWMERCE_UNAVAILABLE`), enregistre la boutique, la personne (identifiant YouCan, sans nom ni e-mail), la date et l'issue dans la table `FlowmerceOpenEvent` de l'app. Les clics arrêtés avant (boutique non connectée, trop de tentatives, configuration incomplète, erreur interne) ne sont pas enregistrés. Si le journal ne peut pas s'écrire, Flowmerce ne s'ouvre pas. Les lignes de plus de 180 jours sont effacées à l'ouverture suivante. Pour le lire, dans le dossier de l'app : `node scripts/with-database-url.mjs "npx prisma studio"`.
+- **Qui peut ouvrir Flowmerce ?** Le propriétaire, et les personnes qu'il autorise : voir « Accès de l'équipe » ci-dessous.
+- **Journal des ouvertures.** Chaque ouverture réussie de Flowmerce (`OPENED`), et chaque refus ou panne côté Flowmerce (`CONNECTION_LOST`, `OPEN_SUSPENDED`, `OPEN_REFUSED`, `FLOWMERCE_UNAVAILABLE`), enregistre la boutique, la personne (identifiant de son compte YouCan, sans nom ni e-mail), la date et l'issue dans la table `FlowmerceOpenEvent` de l'app. Les clics arrêtés avant (accès non donné, boutique non connectée, trop de tentatives, configuration incomplète, erreur interne) ne sont pas enregistrés. Si le journal ne peut pas s'écrire, Flowmerce ne s'ouvre pas. Les lignes de plus de 180 jours sont effacées à l'ouverture suivante. Pour le lire, dans le dossier de l'app : `node scripts/with-database-url.mjs "npx prisma studio"`.
 - **Après la mise à jour, relancez `pnpm dev`** : il applique la migration `20261222120000_flowmerce_open_event`. Sans elle, « Ouvrir Flowmerce » répond par une erreur.
 
 **Côté Flowmerce (contrat partenaire, commun à YouCan et Shopify) :**
@@ -413,6 +413,34 @@ Changements côté app YouCan (`flowmerce-youcan-app`), sans effet sur Flowmerce
 - **Reconnexion d'une liaison déjà active** : elle reste active et garde sa clé jusqu'à l'échange. La suspendre aussi demande d'adapter l'app Shopify : à faire à la reprise de cette intégration.
 - **Une seule boutique par plateforme et par vendeur.** Si le compte Flowmerce est déjà relié à une autre boutique YouCan, la page d'autorisation l'annonce et ne propose plus « Autoriser ». Il faut d'abord déconnecter l'autre boutique, depuis son app YouCan ou dans Flowmerce, page « Applications » (ouverte aussi à un vendeur en attente de validation ou suspendu : déconnecter ne fait que retirer un accès). Désinstaller l'app de cette autre boutique la déconnecte aussi. Avant, la première liaison était écrasée sans avertissement. Reconnecter la même boutique reste possible, ainsi qu'une autre boutique une fois la première déconnectée.
 - **Limite connue : la page d'autorisation révèle si une adresse e-mail a un compte.** Elle propose « Se connecter » ou « Créer un compte » selon l'adresse transmise. Seule une plateforme approuvée, avec son `client_secret`, peut préparer une telle demande : le risque est accepté et le code n'a pas changé.
+
+### Accès de l'équipe (lot S2 bis)
+
+YouCan n'a pas de permission « Applications » : toute personne de l'équipe voit l'app. C'est donc l'app qui décide, avec une liste tenue par le propriétaire de la boutique.
+
+| Personne | Ouvrir Flowmerce | Connecter, déconnecter, gérer les accès |
+|---|---|---|
+| Propriétaire de la boutique | oui | oui |
+| Équipe, autorisée par le propriétaire | oui | non |
+| Équipe, sans autorisation | non, bouton « Demander l'accès » | non |
+
+- **Qui est la personne ?** YouCan le dit à chaque demande : l'app échange le jeton de session contre un jeton « online » et lit `associated_user` (`id`, nom, e-mail, `account_owner`). Ce jeton n'est pas gardé. Si YouCan ne répond pas dans les 5 secondes, ou sans ces informations, rien n'est permis : la page affiche « Compte non confirmé » et les routes répondent 503 (`PERSON_UNAVAILABLE`).
+- **La liste** est la table `FlowmerceAccess` de l'app (migration `20261222180000_flowmerce_access`). Refuser ou retirer efface la ligne. Une personne peut faire 5 demandes par 24 heures et par boutique.
+- **« Déconnecter » et la désinstallation effacent toute la liste** : après une reconnexion, le propriétaire autorise de nouveau son équipe. Une connexion coupée côté Flowmerce, puis rétablie, garde la liste.
+- **Session Flowmerce déjà ouverte.** Flowmerce ne sait pas quelle personne de la boutique est entrée : retirer un accès empêche toute nouvelle ouverture, mais ne ferme pas la session en cours. Une session ouverte depuis YouCan ou Shopify dure donc 12 heures au plus, même utilisée sans arrêt (avant, elle ne se fermait jamais tant qu'on s'en servait). Pour couper tout de suite : « Déconnecter ». Les sessions ouvertes avant cette mise à jour se ferment aussitôt.
+- **Limite : une personne autorisée a tout le compte Flowmerce de la boutique**, y compris la page « Applications », d'où la boutique peut être déconnectée. Elle ne peut pas créer de clé API, et définir un mot de passe demande un code envoyé à l'e-mail du compte.
+- **Pas de notification** : le propriétaire voit les demandes en ouvrant l'app.
+
+**Essayer :**
+
+1. Arrêtez puis relancez `pnpm dev` dans le dossier de l'app : il applique la migration. Sans elle, l'app affiche « État de la connexion indisponible ».
+2. Ouvrez l'app avec le compte **propriétaire**. La section « Accès de votre équipe » apparaît sous le lien de réclamation, avec « Aucune demande pour le moment ». « Ouvrir Flowmerce » marche comme avant.
+3. Dans une fenêtre de navigation privée, ouvrez l'app avec un compte de l'**équipe** : seul « Demander l'accès » est proposé. Cliquez : « Demande d'accès envoyée ».
+4. Côté propriétaire, rechargez la page : la demande porte le nom et l'e-mail du compte de l'équipe. Cliquez sur « Autoriser ».
+5. Côté équipe, « Actualiser » : « Ouvrir Flowmerce » apparaît et fonctionne. « Déconnecter » n'apparaît pas.
+6. Côté propriétaire, « Retirer ». Côté équipe, sans recharger, cliquez sur « Ouvrir Flowmerce » : refusé, et « Demander l'accès » revient.
+
+Si le propriétaire voit « Compte non confirmé », regardez le journal de `pnpm dev` : `[flowmerce] personne YouCan non lue (…)` donne le statut HTTP de YouCan, et `personne YouCan illisible` signifie que sa réponse ne décrit pas la personne.
 
 ---
 
