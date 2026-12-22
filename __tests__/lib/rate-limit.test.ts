@@ -1,5 +1,6 @@
-// Le comptage lui-même est vérifié sur une vraie base :
-// __tests__/integration/rate-limit.db.test.ts.
+// Ici, la base est simulée : ces tests ne comptent rien. Après tout changement de
+// la requête, lancer aussi __tests__/integration/rate-limit.db.test.ts, qui
+// compte sur une vraie base (ignoré sans PARTNERS_TEST_DATABASE_URL).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({ queryRaw: vi.fn(), transaction: vi.fn() }))
@@ -41,5 +42,18 @@ describe('checkRateLimit', () => {
     expect(h.transaction).not.toHaveBeenCalled()
     expect(sql.join('?')).not.toContain('DROP TABLE')
     expect(params).toEqual(expect.arrayContaining([`contact:'; DROP TABLE "User"; --`, 7]))
+  })
+
+  it('la requête ne compte que si la fenêtre est finie ou si la limite n’est pas atteinte', async () => {
+    h.queryRaw.mockResolvedValue([{ count: 1 }])
+    await checkRateLimit('test-key', 7, 60_000)
+
+    const [sql, ...params] = h.queryRaw.mock.calls[0]
+
+    // Sans cette condition, la requête accepterait tout.
+    expect(sql.join('?').replace(/\s+/g, ' ')).toMatch(
+      /WHERE current\."resetAt" < \?::timestamptz AT TIME ZONE 'UTC' OR current\."count" < \? RETURNING "count"$/,
+    )
+    expect(params.at(-1)).toBe(7)
   })
 })

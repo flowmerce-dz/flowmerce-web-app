@@ -12,6 +12,9 @@ import { prisma } from './prisma'
  *
  * `resetAt` est une colonne sans fuseau que Prisma lit et écrit en UTC : les
  * dates sont converties de même, quel que soit le fuseau de la connexion.
+ *
+ * Après tout changement de cette requête, lancer
+ * __tests__/integration/rate-limit.db.test.ts : les autres tests ne comptent pas.
  */
 export async function checkRateLimit(
   key: string,
