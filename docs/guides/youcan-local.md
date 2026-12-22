@@ -509,6 +509,16 @@ Si le propriétaire voit « Compte non confirmé », regardez le journal de `pnp
 4. Déconnectez la boutique : la carte Telegram disparaît, et la page de réclamation, fermée, ne montre plus le nom. Reconnectez la boutique.
 5. **Remise.** Créez un code promo de 10 % dans l'admin YouCan, passez une commande avec ce code, marquez-la expédiée, puis faites une réclamation. Dans Flowmerce, ouvrez cette réclamation et comparez le prix affiché avec le prix de l'article dans la boutique.
 
+### Ménage (lot S7)
+
+Rien ne change pour le marchand ni pour le client.
+
+- **SQL portable** : le compteur des limites de fréquence (`server/utils/flowmerce/ratelimit.ts`) n'utilise plus une fonction propre à SQLite. Ses deux requêtes marchent aussi sous PostgreSQL. L'app reste sur SQLite.
+- **Restes du modèle YouCan retirés** : la page de démonstration `/additional`, et dans `lib/youcan` l'accès aux produits, aux commandes, à la facturation et aux abonnements webhook, que l'app n'appelait pas. Ce client ne lit plus que la boutique (`GET /me`) ; les commandes passent toujours par `server/utils/flowmerce/youcan-orders.ts`. `pnpm typecheck` ne signale plus d'erreur.
+- **README de l'app** réécrit : rôle, prérequis, commandes, et commandes à ne pas lancer.
+
+**Essayer** (Flowmerce et l'app relancés) : ouvrez l'app dans l'admin YouCan, déconnectez puis reconnectez la boutique (le formulaire est prérempli), faites une recherche sur la page de réclamation, puis cliquez sur « Ouvrir Flowmerce ».
+
 ---
 
 ## 5. Arrêt et remise à zéro
