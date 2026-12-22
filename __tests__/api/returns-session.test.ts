@@ -254,6 +254,8 @@ describe('POST /api/v1/returns — jeton de session', () => {
     expect(res.status).toBe(201)
     expect(body.rejected).toBe(true)
     expect(body.code).toBe('DELAY_EXCEEDED')
+    expect(body.message).toContain('Délai de retour dépassé')
+    expect(body).not.toHaveProperty('telegramUrl')   // bot client non configuré
     expect(mockIngestClaim).toHaveBeenCalledWith(expect.objectContaining({
       // notify: true — sur la page hébergée, Flowmerce porte la relation client.
       policyViolation: expect.objectContaining({ code: 'DELAY_EXCEEDED', notify: true }),

@@ -560,13 +560,7 @@ describe('réclamation YouCan — Telegram du client', () => {
     expect(h.db.tokens).toEqual([])
   })
 
-  // ÉCART constaté, NON corrigé (bogue connu, à corriger plus tard) : le
-  // commentaire de return-submission.ts (« Toujours proposé, même quand la
-  // décision est déjà prise (refus d'office…) ») n'est pas tenu pour un client
-  // de la page hébergée dont la demande est hors politique : le jeton est créé
-  // en base, mais la réponse « rejected » ne renvoie pas telegramUrl. Ce test
-  // fige l'état actuel ; il devra être inversé avec la correction.
-  it('ÉCART (bogue connu) : refus d’office sur la page hébergée, jeton créé mais telegramUrl absent', async () => {
+  it('6c. refus d’office sur la page hébergée : telegramUrl renvoyé ; en rejoignant le bot, le client reçoit le refus', async () => {
     h.db.policies.set('v_atlas', {
       id: 'pol', vendorId: 'v_atlas', maxClaimDays: 7, acceptedTypes: ['EXCHANGE', 'REFUND', 'REPAIR'],
       validationMode: 'MANUAL', nonRefundableCategories: [], exchangeOnlyCategories: [], acceptedReturnReasons: [],
@@ -576,8 +570,14 @@ describe('réclamation YouCan — Telegram du client', () => {
     h.db.sessions[0].orderDate = isoDay(30 * DAY)
     const { body } = await submit()
     expect(body.rejected).toBe(true)
-    expect(h.db.tokens).toHaveLength(1)                // jeton bien créé…
-    expect(body).not.toHaveProperty('telegramUrl')     // …mais jamais renvoyé
+    expect(h.db.tokens).toHaveLength(1)
+    expect(h.db.tokens[0]).toMatchObject({ role: 'CUSTOMER', claimId: body.claimId })
+
+    await telegramStart(4242, new URL(body.telegramUrl).searchParams.get('start')!)
+
+    const [msg] = sent().filter((m) => m.bot === 'customer')
+    expect(msg.body.chat_id).toBe('4242')
+    expect(msg.body.text).toContain('Demande non retenue')
   })
 
   it('7. en rejoignant le bot client, le client reçoit le statut de SA demande YouCan', async () => {

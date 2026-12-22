@@ -506,6 +506,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
         code:     policyViolation?.code,
         message:  policyViolation?.message
           ?? "Votre demande a été enregistrée mais ne peut pas être acceptée : elle est hors de la politique de retour du vendeur.",
+        ...(telegramUrl ? { telegramUrl } : {}),
       },
       { status: 201 },
     )

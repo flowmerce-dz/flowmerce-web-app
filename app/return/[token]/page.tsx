@@ -304,7 +304,7 @@ export default function ReturnPage() {
   const [answers, setAnswers]             = useState<Record<string, FieldValue>>({})
   const [consent, setConsent]             = useState(false)
   const [submitting, setSubmitting]       = useState(false)
-  const [result, setResult]               = useState<{ success: boolean; claimId?: string; message: string; telegramUrl?: string } | null>(null)
+  const [result, setResult]               = useState<{ success: boolean; rejected?: boolean; claimId?: string; message: string; telegramUrl?: string } | null>(null)
 
   useEffect(() => {
     fetch(`/api/return/${token}/vendor-info`)
@@ -425,7 +425,14 @@ export default function ReturnPage() {
           typeof data.telegramUrl === 'string' && data.telegramUrl.startsWith('https://t.me/')
             ? data.telegramUrl
             : undefined
-        setResult({ success: true, claimId: data.claimId, message: 'Votre demande de retour a bien été enregistrée.', telegramUrl })
+        // Refus d'office (politique de retour) : l'API répond aussi 201, avec la raison.
+        const rejected = data.rejected === true
+        const message = !rejected
+          ? 'Votre demande de retour a bien été enregistrée.'
+          : typeof data.message === 'string' && data.message
+            ? data.message
+            : 'Votre demande ne respecte pas la politique de retour de la boutique.'
+        setResult({ success: true, rejected, claimId: data.claimId, message, telegramUrl })
       } else {
         setResult({ success: false, message: data.error ?? 'Une erreur est survenue.' })
       }
@@ -464,16 +471,20 @@ export default function ReturnPage() {
     </Standalone>
   )
 
-  // ── Succès ───────────────────────────────────────────────────
+  // ── Demande enregistrée, ou refusée d'office ─────────────────
   if (result?.success) return (
     <Standalone>
       <span
         aria-hidden
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft"
+        className={`mx-auto mb-4 flex size-12 items-center justify-center rounded-full ${result.rejected ? 'bg-error-soft' : 'bg-success-soft'}`}
       >
-        <CheckCircle2 size={22} className="text-success" />
+        {result.rejected
+          ? <XCircle size={22} className="text-error" />
+          : <CheckCircle2 size={22} className="text-success" />}
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande envoyée</h1>
+      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">
+        {result.rejected ? 'Demande refusée' : 'Demande envoyée'}
+      </h1>
       <p className="mt-1.5 text-[14px] text-body">{result.message}</p>
 
       {result.claimId && (
@@ -488,7 +499,7 @@ export default function ReturnPage() {
       <p className="mt-3 flex items-center justify-center gap-2 rounded-control bg-brand-soft px-4 py-3 text-[13px] text-brand-ink">
         <Mail size={14} className="shrink-0" aria-hidden />
         <span>
-          Confirmation envoyée à <strong className="font-semibold">{vendor.customerEmail}</strong>
+          {result.rejected ? 'Réponse' : 'Confirmation'} envoyée à <strong className="font-semibold">{vendor.customerEmail}</strong>
         </span>
       </p>
 
@@ -504,7 +515,7 @@ export default function ReturnPage() {
             Suivre sur Telegram
           </a>
           <p className="mt-1.5 text-[12px] text-faint">
-            Recevez la décision directement sur Telegram. Le lien est valable 30 minutes.
+            {result.rejected ? 'Recevez cette réponse sur Telegram.' : 'Recevez la décision directement sur Telegram.'} Le lien est valable 30 minutes.
           </p>
         </div>
       )}
