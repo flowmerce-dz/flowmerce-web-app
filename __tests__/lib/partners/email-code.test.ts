@@ -242,6 +242,16 @@ describe('sendEmailCode — plafonds contre l’envoi en masse', () => {
     expect(h.sendMail).toHaveBeenCalledTimes(20)
   })
 
+  it('une adresse IP au-delà de sa limite ne bloque pas toute la plateforme', async () => {
+    for (let i = 1; i <= 150; i++) {
+      row = { ...freshRow(), id: `req${i}`, email: `client${i}@exemple.com` }
+      await sendEmailCode(TOKEN, IP)
+    }
+    row = { ...freshRow(), id: 'req151', email: 'client151@exemple.com' }
+    expect(await sendEmailCode(TOKEN, '198.51.100.7')).toEqual({ ok: true })
+    expect(h.sendMail).toHaveBeenCalledTimes(21)
+  })
+
   it('sans adresse IP connue : le plafond par plateforme s’applique seul', async () => {
     expect(await sendEmailCode(TOKEN, null)).toEqual({ ok: true })
     const keys = h.rateLimit.mock.calls.map((c) => c[0] as string)

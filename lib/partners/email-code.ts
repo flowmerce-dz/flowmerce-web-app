@@ -148,11 +148,12 @@ export async function sendEmailCode(rawToken: string, ip: string | null): Promis
   if (!(await checkRateLimit(`partners:email-code-send-${target.rateKey}`, ACCOUNT_SEND_MAX, ACCOUNT_WINDOW_MS))) {
     return { ok: false, code: 'rate_limited' }
   }
-  if (!(await checkRateLimit(`partners:email-code-send-partner:${request.partnerAppId}`, PARTNER_SEND_MAX, VOLUME_WINDOW_MS))) {
-    log.warn('partners.email_code_partner_cap', { partnerAppId: request.partnerAppId })
+  // L'IP avant la plateforme : une personne seule n'épuise pas le quota de toutes les boutiques.
+  if (ip && !(await checkRateLimit(`partners:email-code-send-ip:${ip}`, IP_SEND_MAX, VOLUME_WINDOW_MS))) {
     return { ok: false, code: 'rate_limited' }
   }
-  if (ip && !(await checkRateLimit(`partners:email-code-send-ip:${ip}`, IP_SEND_MAX, VOLUME_WINDOW_MS))) {
+  if (!(await checkRateLimit(`partners:email-code-send-partner:${request.partnerAppId}`, PARTNER_SEND_MAX, VOLUME_WINDOW_MS))) {
+    log.warn('partners.email_code_partner_cap', { partnerAppId: request.partnerAppId })
     return { ok: false, code: 'rate_limited' }
   }
   const purpose: Purpose = target.kind === 'new' ? 'create' : 'link'
