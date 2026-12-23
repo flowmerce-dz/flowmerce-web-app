@@ -521,18 +521,19 @@ Rien ne change pour le marchand ni pour le client.
 
 ### Refus à la livraison
 
-La carte « Signaler un refus à la livraison », dans l'admin de l'app, sert quand un client a refusé son colis. Le marchand tape le numéro de la commande, vérifie qu'il s'agit de la bonne, choisit un motif et signale. Chaque refus ajoute 10 points au score de fraude du client (40 au plus), partagé entre toutes les boutiques Flowmerce. Le score monte aussi quand plusieurs boutiques différentes connaissent le client : 15 points par boutique en plus de la première, 30 au plus.
+La carte « Signaler un refus à la livraison », dans l'admin de l'app, sert quand un client a refusé son colis. Le marchand choisit la commande dans la liste, ou la cherche par son numéro, vérifie qu'il s'agit de la bonne, choisit un motif et signale. Chaque refus ajoute 10 points au score de fraude du client (40 au plus), partagé entre toutes les boutiques Flowmerce. Le score monte aussi quand plusieurs boutiques différentes connaissent le client : 15 points par boutique en plus de la première, 30 au plus.
 
 - **C'est le marchand qui signale.** YouCan n'a pas de statut « refusé » : l'app ne peut pas le deviner.
+- **Vos dernières commandes** : cinq par page, les plus récentes d'abord, avec « Précédent » et « Suivant ». « Signaler » ouvre la commande, et rien n'est envoyé avant la confirmation. « Détails » le remplace quand la commande est déjà signalée ou ne peut pas l'être. La liste montre toutes les commandes, pas seulement les expédiées : sinon, celles que le marchand a passées à « annulée » ou « retournée », donc souvent les colis refusés, seraient cachées. Elle est relue quand le marchand revient sur l'onglet de l'app.
 - **Le client vient de la commande.** L'app relit la commande chez YouCan à chaque action et envoie son e-mail et son téléphone. Le marchand ne les tape jamais.
 - **Commandes acceptées** : celles qui sont parties et pas encore livrées, y compris annulées ou dans un statut propre à la boutique (« Retournée »…). Une commande que YouCan dit pas expédiée (`unfulfilled`, `processing`) ou livrée (`fulfilled`), ou sans e-mail ni téléphone algérien, est montrée avec la raison qui empêche de la signaler. L'app ne comprend pas un statut inventé par la boutique, même « Livrée » : elle l'affiche, et le marchand décide.
 - **Une commande compte une seule fois.** Un signalement fait par erreur s'annule avec « Annuler le signalement », même si la commande est passée à « livrée » : le client est alors décompté. Il faut que la commande existe encore dans YouCan : après sa suppression, l'app ne peut plus annuler.
 - **Qui voit la carte** : le propriétaire, et les personnes qu'il a autorisées à ouvrir Flowmerce. La boutique doit être connectée et validée. L'app note qui a signalé ou annulé, et quand, sans la commande ni le client (`FlowmerceOpenEvent`, gardé 180 jours). Si Flowmerce n'a pas répondu, elle note la demande comme incertaine.
-- **Limites** : 200 commandes signalées par boutique et par 24 heures dans Flowmerce (30 avec une clé API créée à la main), et 60 demandes par minute dans l'app.
+- **Limites** : 200 commandes signalées par boutique et par 24 heures dans Flowmerce (30 avec une clé API créée à la main), et 60 demandes par minute dans l'app, pages de la liste comprises.
 - **Numéro envoyé à Flowmerce** : `YC-<code>-<numéro>-0`. Une réclamation se termine par la position de l'article (1, 2…), jamais par 0.
 - **Où voir le résultat** : à la prochaine réclamation du client. Flowmerce calcule le score quand une réclamation arrive et ne le change plus ensuite : un refus ne modifie donc pas les réclamations déjà là. Flowmerce n'affiche nulle part la liste des refus ; l'app dit si une commande est signalée.
 - **Flowmerce, pour toutes les plateformes** : `POST /api/fraud/report-refusal`, `GET /api/fraud/report-refusal?order_id=…` et `POST /api/fraud/report-refusal/cancel`, avec la clé de la boutique. L'app Shopify pourra s'en servir sans changement dans Flowmerce. Migrations : `20261223120000_refusal_report_fraud_record` et `20261223130000_refusal_report_fraud_record_index`.
-- **Mise en production** : Flowmerce d'abord, l'app ensuite. Avec un ancien Flowmerce, la recherche d'une commande échoue.
+- **Mise en production** : Flowmerce d'abord, l'app ensuite. Avec un ancien Flowmerce, la liste et la recherche d'une commande échouent.
 
 **Essayer** (`node scripts/youcan-local/run.mjs npx prisma migrate deploy`, puis Flowmerce et l'app relancés, boutique connectée et validée) :
 
@@ -541,7 +542,8 @@ La carte « Signaler un refus à la livraison », dans l'admin de l'app, sert qu
 3. Choisissez un motif, puis « Signaler le refus » : « Refus signalé » s'affiche avec la date. Faites une réclamation pour la seconde commande : dans Flowmerce, son score dépasse de 15 points celui de la première, soit 10 pour le refus et 5 pour la première réclamation (moins si le score a déjà atteint ses plafonds).
 4. Rechargez l'app et cherchez de nouveau la première commande : elle est toujours marquée « Refus signalé ». Cliquez sur « Annuler le signalement » : la commande peut être signalée de nouveau.
 5. Cherchez une commande **pas expédiée**, puis un numéro qui n'existe pas : l'app explique pourquoi, sans rien signaler.
-6. Faites arriver une vraie commande dans l'état où vous mettez vos colis refusés, et vérifiez que l'app accepte de la signaler. Les statuts réels des colis retournés n'ont pas pu être vérifiés dans la documentation de YouCan.
+6. Dans « Vos dernières commandes », vérifiez l'ordre (la plus récente en premier), passez à la page suivante puis revenez (il faut plus de cinq commandes). Signalez une commande avec « Signaler » : sa ligne affiche « Refus signalé ». Annulez avec « Détails ».
+7. Faites arriver une vraie commande dans l'état où vous mettez vos colis refusés, et vérifiez que l'app accepte de la signaler. Les statuts réels des colis retournés n'ont pas pu être vérifiés dans la documentation de YouCan.
 
 ---
 
