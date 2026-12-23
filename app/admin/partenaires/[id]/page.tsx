@@ -3,11 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ACTIVATED_LINK } from "@/lib/partners/links";
+import { isPublicPlatform } from "@/lib/partners/public-platform";
 import { formatDate } from "@/lib/utils";
 import { ArrowLeft } from "lucide-react";
 import { PartnerForm } from "../PartnerForm";
 import { PartnerControls } from "../PartnerControls";
 import { PARTNER_STATUS_CLASSES, PARTNER_STATUS_LABELS } from "../status";
+import { CutLinkButton } from "./CutLinkButton";
 
 export default async function AdminPartnerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSessionServer();
@@ -45,6 +47,7 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
     },
   });
   if (!partner) notFound();
+  const canCutLinks = isPublicPlatform(partner.redirectUris);
 
   const infoRows = [
     { label: "client_id", value: partner.clientId },
@@ -122,6 +125,7 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
                     <th className="px-3 py-2 font-medium">Statut</th>
                     <th className="px-3 py-2 font-medium">Lié le</th>
                     <th className="px-3 py-2 font-medium">Dernière utilisation</th>
+                    {canCutLinks && <th className="px-3 py-2 font-medium">Action</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -132,6 +136,19 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
                       <td className="px-3 py-2 text-ink-2">{l.status === "ACTIVE" ? "Actif" : "Révoqué"}</td>
                       <td className="px-3 py-2 text-ink-2">{formatDate(l.linkedAt)}</td>
                       <td className="px-3 py-2 text-ink-2">{l.lastUsedAt ? formatDate(l.lastUsedAt) : "—"}</td>
+                      {canCutLinks && (
+                        <td className="px-3 py-2 text-ink-2">
+                          {l.status === "ACTIVE" ? (
+                            <CutLinkButton
+                              partnerId={partner.id}
+                              linkId={l.id}
+                              store={`${l.vendor.companyName} (${l.externalVendorId.split("~")[0]})`}
+                            />
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

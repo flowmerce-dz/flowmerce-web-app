@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { revokeLink } from "@/lib/partners/links";
 import { invitePartner } from "@/lib/partners/portal";
+import { isPublicPlatform } from "@/lib/partners/public-platform";
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
@@ -123,6 +126,31 @@ export async function invitePartnerAction(id: string): Promise<SimpleResult> {
     return r.ok ? { success: true, message: `Invitation envoyée à ${r.email}.` } : { error: INVITE_ERRORS[r.code] };
   } catch (err) {
     return failure(err, "invite");
+  }
+}
+
+/**
+ * Coupe la liaison d'une boutique associée frauduleusement : sa clé ne marche plus et la
+ * boutique peut être reliée de nouveau. Plateforme publique seulement : les autres
+ * identifient elles-mêmes leurs boutiques.
+ */
+export async function cutLinkAction(partnerId: string, linkId: string): Promise<SimpleResult> {
+  const admin = await requireAdmin();
+  if (!admin) return DENIED;
+  try {
+    const link = await prisma.partnerLink.findFirst({
+      where: { id: linkId, partnerAppId: partnerId },
+      select: { partnerApp: { select: { redirectUris: true } } },
+    });
+    if (!link || !isPublicPlatform(link.partnerApp.redirectUris)) return { error: "Liaison introuvable." };
+
+    const h = await headers();
+    const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null;
+    await revokeLink(linkId, { type: "ADMIN", id: admin.id }, ip);
+    revalidatePath(`/admin/partenaires/${partnerId}`);
+    return { success: true };
+  } catch (err) {
+    return failure(err, "cut-link");
   }
 }
 
