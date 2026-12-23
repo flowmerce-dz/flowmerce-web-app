@@ -1200,6 +1200,7 @@ if (![1].includes(form.version)) {
   "ok":              true,
   "verified":        true,    // une réclamation ou un lien de retour existe pour cette commande
   "alreadyReported": false,   // true : commande déjà signalée, rien n'est compté deux fois
+  "reportedAt":      "2026-12-23T10:00:00.000Z",
   "newFraudScore":   35,
   "distinctVendors": 1,
   "totalRefusals":   1
@@ -1210,6 +1211,28 @@ if (![1].includes(form.version)) {
               téléphone n&apos;est fourni, si l&apos;e-mail est invalide, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
               référencée ; <strong>429</strong> au-delà du quota de signalements non vérifiés.
             </p>
+            <p className="text-sm text-body leading-relaxed">
+              Envoyez le téléphone sous la même forme que dans vos demandes de retour (par exemple 0555123456) : c&apos;est
+              ainsi que le refus rejoint le bon client. Une app de plateforme connectée par Flowmerce (YouCan, Shopify…) a son
+              propre quota : 200 commandes par boutique et par 24 h.
+            </p>
+            <p className="text-sm text-ink"><code className="font-mono text-sm">GET https://flowmerce.app/api/fraud/report-refusal?order_id=CMD-123&amp;order_id=CMD-124</code> — parmi ces commandes (50 au plus), celles que vous avez déjà signalées.</p>
+            <CodeBlock
+              lang="JSON — réponse 200"
+              code={`{
+  "ok": true,
+  "reports": [
+    { "orderId": "CMD-123", "reportedAt": "2026-12-23T10:00:00.000Z", "refusalReason": "Client absent" }
+  ]
+}`}
+            />
+            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://flowmerce.app/api/fraud/report-refusal/cancel</code> — annule un signalement fait par erreur : le client est décompté.</p>
+            <CodeBlock
+              lang="JSON — requête, puis réponse 200"
+              code={`{ "order_id": "CMD-123" }
+
+{ "ok": true, "cancelled": true }   // false : cette commande n'était pas signalée`}
+            />
           </div>
         </section>
 

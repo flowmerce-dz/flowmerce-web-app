@@ -346,6 +346,9 @@ model RefusalReport {
   orderId       String
   claimId       String?
   reason        String?
+  /// Dossier client où ce refus a été compté (CustomerFraudRecord.id) : une
+  /// annulation décompte celui-là. NULL : signalement antérieur à la colonne.
+  fraudRecordId String?
   createdAt     DateTime @default(now())
 
   @@unique([vendorId, orderId])

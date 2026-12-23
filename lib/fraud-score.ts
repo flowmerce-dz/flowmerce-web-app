@@ -14,7 +14,7 @@
 //     report-refusal/route.ts) ; on ne peut pas signaler un client jamais traité.
 
 import { prisma } from '@/lib/prisma'
-import type { CustomerFraudRecord } from '@prisma/client'
+import type { CustomerFraudRecord, RefusalReport } from '@prisma/client'
 
 export type { CustomerFraudRecord }
 
@@ -161,6 +161,13 @@ async function countDistinctVendors(
 // Enregistre un refusal traçable (vendeur signalant connu) et
 // met à jour le cache CustomerFraudRecord.
 //
+// Le signalement et son compteur sont écrits ensemble : sans cela, un
+// signalement enregistré mais jamais compté serait décompté à son annulation.
+//
+// Rejeu (commande déjà signalée) : rien n'est écrit, et le résultat est celui
+// du client signalé la première fois, jamais celui du contact envoyé cette
+// fois-ci. Sinon, un rejeu donnerait le score de n'importe quel client.
+//
 // Le caller est responsable de vérifier que la transaction
 // (orderId) appartient bien au vendeur signalant (cf. route.ts).
 // ─────────────────────────────────────────────────────────────
@@ -175,6 +182,8 @@ export interface ReportRefusalInput {
 
 export interface ReportRefusalResult {
   alreadyReported: boolean
+  /** Date du signalement : celle du premier pour un rejeu. */
+  reportedAt:      Date
   newFraudScore:   number
   distinctVendors: number
   totalRefusals:   number
@@ -185,54 +194,134 @@ export async function reportRefusal(
 ): Promise<ReportRefusalResult> {
   const email = input.customerEmail?.trim().toLowerCase() || null
   const phone = input.customerPhone?.trim() || null
+  const where = { vendorId_orderId: { vendorId: input.vendorId, orderId: input.orderId } }
 
-  // 1. Insertion idempotente (unique sur vendorId+orderId)
-  let alreadyReported = false
-  try {
-    await prisma.refusalReport.create({
-      data: {
-        vendorId:      input.vendorId,
-        customerEmail: email,
-        customerPhone: phone,
-        orderId:       input.orderId,
-        claimId:       input.claimId ?? null,
-        reason:        input.reason ?? null,
-      },
-    })
-  } catch (err) {
-    if ((err as { code?: string })?.code === 'P2002') {
-      alreadyReported = true
-    } else {
-      throw err
-    }
-  }
+  // 1. Commande déjà signalée : rejeu
+  const existing = await prisma.refusalReport.findUnique({ where })
+  if (existing) return replayedRefusal(existing)
 
   // 2. findOrCreate du record (sert aussi de pivot pour le cache)
   const { record } = await findOrCreateFraudRecord(email ?? undefined, phone ?? undefined)
+  const now = new Date()
 
-  // 3. Recompter les vendeurs distincts (claims + refusals)
+  // 3. Signalement et compteur, ensemble (unique sur vendorId+orderId)
+  try {
+    await prisma.$transaction([
+      prisma.refusalReport.create({
+        data: {
+          vendorId:      input.vendorId,
+          customerEmail: email,
+          customerPhone: phone,
+          orderId:       input.orderId,
+          claimId:       input.claimId ?? null,
+          reason:        input.reason ?? null,
+          fraudRecordId: record.id,
+          createdAt:     now,
+        },
+      }),
+      prisma.customerFraudRecord.update({
+        where: { id: record.id },
+        data:  { totalRefusals: { increment: 1 }, lastRefusalAt: now },
+      }),
+    ])
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'P2002') throw err
+    // Deux signalements simultanés : l'autre a gagné, celui-ci est un rejeu.
+    return replayedRefusal(await prisma.refusalReport.findUniqueOrThrow({ where }))
+  }
+
+  // 4. Recompter les vendeurs distincts (claims + refusals)
   const distinctVendors = await countDistinctVendors(email, phone)
-
-  // 4. Mise à jour idempotente du cache
   const updated = await prisma.customerFraudRecord.update({
     where: { id: record.id },
-    data: {
-      distinctVendors,
-      ...(alreadyReported
-        ? {}
-        : {
-            totalRefusals: { increment: 1 },
-            lastRefusalAt: new Date(),
-          }),
-    },
+    data:  { distinctVendors },
   })
 
   return {
-    alreadyReported,
+    alreadyReported: false,
+    reportedAt:      now,
     newFraudScore:   computeFraudScore(updated),
     distinctVendors: updated.distinctVendors,
     totalRefusals:   updated.totalRefusals,
   }
+}
+
+/** Dossier où un refus a été compté ; à défaut (ancien signalement), celui de son client. */
+async function recordOfRefusal(report: RefusalReport): Promise<CustomerFraudRecord | null> {
+  if (report.fraudRecordId) {
+    return prisma.customerFraudRecord.findUnique({ where: { id: report.fraudRecordId } })
+  }
+
+  return findFraudRecord(report.customerEmail ?? undefined, report.customerPhone ?? undefined)
+}
+
+async function replayedRefusal(report: RefusalReport): Promise<ReportRefusalResult> {
+  const record = await recordOfRefusal(report)
+
+  return {
+    alreadyReported: true,
+    reportedAt:      report.createdAt,
+    newFraudScore:   computeFraudScore(record),
+    distinctVendors: record?.distinctVendors ?? 0,
+    totalRefusals:   record?.totalRefusals ?? 0,
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// cancelRefusal
+// Annule le signalement d'une commande, fait par erreur : la ligne est
+// supprimée et le dossier du client décompté, ensemble. Un vendeur n'annule que
+// ses propres signalements. Rien à annuler : false, sans erreur (un double clic
+// ne décompte qu'une fois).
+// ─────────────────────────────────────────────────────────────
+export async function cancelRefusal(vendorId: string, orderId: string): Promise<boolean> {
+  const report = await prisma.refusalReport.findUnique({
+    where: { vendorId_orderId: { vendorId, orderId } },
+  })
+  if (!report) return false
+
+  const record = await recordOfRefusal(report)
+
+  try {
+    await prisma.$transaction([
+      // Lève P2025 si un autre appel vient de l'annuler : rien n'est alors décompté.
+      prisma.refusalReport.delete({ where: { id: report.id } }),
+      ...(record
+        ? [prisma.customerFraudRecord.updateMany({
+            where: { id: record.id, totalRefusals: { gt: 0 } },
+            data:  { totalRefusals: { decrement: 1 } },
+          })]
+        : []),
+    ])
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'P2025') return false
+    throw err
+  }
+
+  if (record) {
+    const { customerEmail, customerPhone } = report
+    const [distinctVendors, last] = await Promise.all([
+      countDistinctVendors(customerEmail, customerPhone),
+      prisma.refusalReport.findFirst({
+        where: {
+          OR: [
+            { fraudRecordId: record.id },
+            ...(customerEmail ? [{ customerEmail }] : []),
+            ...(customerPhone ? [{ customerPhone }] : []),
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        select:  { createdAt: true },
+      }),
+    ])
+
+    await prisma.customerFraudRecord.updateMany({
+      where: { id: record.id },
+      data:  { distinctVendors, lastRefusalAt: last?.createdAt ?? null },
+    })
+  }
+
+  return true
 }
 
 // ─────────────────────────────────────────────────────────────
