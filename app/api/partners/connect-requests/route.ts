@@ -4,17 +4,18 @@
 import type { NextRequest } from 'next/server'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { log } from '@/lib/logger'
-import { authenticatePartner } from '@/lib/partners/auth'
+import { authenticatePartner, partnerLimitScope } from '@/lib/partners/auth'
 import { clientIp, partnerError, partnerJson } from '@/lib/partners/http'
 import { isRegisteredRedirectUri } from '@/lib/partners/redirect'
 import { connectRequestBodySchema, createConnectRequest } from '@/lib/partners/connect-requests'
+import { isPublicPlatform, parseStoreId } from '@/lib/partners/public-platform'
 
 export async function POST(req: NextRequest) {
   const auth = await authenticatePartner(req)
   if (!auth.ok) return auth.response
   const { partner } = auth
 
-  const allowed = await checkRateLimit(`partners:connect:${partner.id}`, 60, 60_000)
+  const allowed = await checkRateLimit(`partners:connect:${partnerLimitScope(partner, req)}`, 60, 60_000)
   if (!allowed) {
     return partnerError(429, 'rate_limited', 'Trop de requêtes, réessayez plus tard', { 'Retry-After': '60' })
   }
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest) {
 
   if (!isRegisteredRedirectUri(parsed.data.redirect_uri, partner.redirectUris)) {
     return partnerError(400, 'invalid_redirect_uri', "redirect_uri ne correspond à aucune adresse enregistrée")
+  }
+  // La page d'autorisation montre cette adresse au vendeur, et le code ne part que vers elle.
+  if (isPublicPlatform(partner.redirectUris) && !parseStoreId(parsed.data.external_vendor_id)) {
+    return partnerError(400, 'invalid_request', 'Paramètre invalide : external_vendor_id')
   }
 
   let result: Awaited<ReturnType<typeof createConnectRequest>>

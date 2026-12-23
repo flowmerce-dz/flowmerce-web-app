@@ -4,7 +4,7 @@
 import type { NextRequest } from 'next/server'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { log } from '@/lib/logger'
-import { authenticatePartner } from '@/lib/partners/auth'
+import { authenticatePartner, partnerLimitScope } from '@/lib/partners/auth'
 import { clientIp, partnerError, partnerJson } from '@/lib/partners/http'
 import { exchangeAuthCode, tokenBodySchema } from '@/lib/partners/token-exchange'
 
@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response
   const { partner } = auth
 
-  const allowed = await checkRateLimit(`partners:token:${partner.id}`, 30, 60_000)
+  const allowed = await checkRateLimit(`partners:token:${partnerLimitScope(partner, req)}`, 30, 60_000)
   if (!allowed) {
     return partnerError(429, 'rate_limited', 'Trop de requêtes, réessayez plus tard', { 'Retry-After': '60' })
   }

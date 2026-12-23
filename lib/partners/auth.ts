@@ -6,7 +6,8 @@ import type { ApiKey, PartnerApp, PartnerLink, Vendor, User } from '@prisma/clie
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { hashToken, safeEqual } from './crypto'
-import { parseBasicAuth, partnerError, readApiKey } from './http'
+import { clientIp, parseBasicAuth, partnerError, readApiKey } from './http'
+import { isPublicPlatform } from './public-platform'
 
 export type PartnerAuthResult =
   | { ok: true; partner: PartnerApp }
@@ -37,12 +38,23 @@ export async function authenticatePartner(req: Request): Promise<PartnerAuthResu
 
   // Le hachage est calculé même si le client est inconnu (temps de réponse comparable).
   const secretHash = hashToken(creds.clientSecret)
-  if (!partner || !safeEqual(secretHash, partner.secretHash)) {
+  const identified = partner !== null && (isPublicPlatform(partner.redirectUris)
+    ? creds.clientSecret === ''
+    : safeEqual(secretHash, partner.secretHash))
+  if (!partner || !identified) {
     return { ok: false, response: invalidClient() }
   }
   if (partner.status !== 'APPROVED') return { ok: false, response: notApproved() }
 
   return { ok: true, partner }
+}
+
+/**
+ * Portée des limites de débit. Plateforme publique : par IP, car n'importe qui peut
+ * appeler sans secret et bloquerait sinon toutes les boutiques à la fois.
+ */
+export function partnerLimitScope(partner: PartnerApp, req: Request): string {
+  return isPublicPlatform(partner.redirectUris) ? `${partner.id}:${clientIp(req) ?? 'sans-ip'}` : partner.id
 }
 
 export async function validatePartnerKey(req: Request): Promise<PartnerKeyResult> {
