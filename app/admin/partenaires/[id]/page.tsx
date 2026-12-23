@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ACTIVATED_LINK } from "@/lib/partners/links";
-import { isPublicPlatform } from "@/lib/partners/public-platform";
+import { isPublicPlatform, parseStoreId } from "@/lib/partners/public-platform";
 import { formatDate } from "@/lib/utils";
 import { ArrowLeft } from "lucide-react";
 import { PartnerForm } from "../PartnerForm";
@@ -142,7 +142,7 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
                             <CutLinkButton
                               partnerId={partner.id}
                               linkId={l.id}
-                              store={`${l.vendor.companyName} (${l.externalVendorId.split("~")[0]})`}
+                              store={`${l.vendor.companyName} (${parseStoreId(l.externalVendorId)?.storeUrl ?? l.externalVendorId})`}
                             />
                           ) : (
                             "—"

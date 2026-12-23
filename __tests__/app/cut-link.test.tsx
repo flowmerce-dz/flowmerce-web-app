@@ -86,17 +86,17 @@ describe('page d’une plateforme : « Couper la liaison »', () => {
       clientId: 'fmc_x', redirectUris, status: 'APPROVED', createdAt: new Date('2026-12-23'), secretSetAt: null,
       account: null,
       links: [
-        link('l1', 'ACTIVE', 'Boutique active', 'active.dz~AAAAAAAAAAAAAAAAAAAAAA'),
+        link('l1', 'ACTIVE', 'Boutique active', 'active.dz/~ali~AAAAAAAAAAAAAAAAAAAAAA'),
         link('l2', 'REVOKED', 'Boutique coupée', 'coupee.dz~BBBBBBBBBBBBBBBBBBBBBB'),
       ],
     })
     return renderToStaticMarkup(await AdminPartnerDetailPage({ params: Promise.resolve({ id: 'app-1' }) }))
   }
 
-  it('plateforme publique : un bouton, sur la seule liaison active', async () => {
+  it('plateforme publique : un bouton, sur la seule liaison active, avec l’adresse entière', async () => {
     const html = await render([RELAY])
     expect(html.match(/aria-label="Couper la liaison[^"]*"/g)).toEqual([
-      'aria-label="Couper la liaison de Boutique active (active.dz)"',
+      'aria-label="Couper la liaison de Boutique active (https://active.dz/~ali)"',
     ])
     expect(html).toContain('Action</th>')
   })
