@@ -54,6 +54,26 @@ function Spinner({ show }: { show: boolean }) {
   return show ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null;
 }
 
+/** Adresse qui recevra l'accès : en entier, domaine en gras, avant les informations déclarées par le site. */
+function StoreAddress({ address }: { address: string }) {
+  const { protocol, host } = new URL(address);
+  const scheme = `${protocol}//`;
+  return (
+    <div className="rounded-control border border-line bg-page px-4 py-3 text-[14px]">
+      <p className="text-[12px] font-semibold text-body">Adresse de la boutique</p>
+      <p className="break-all text-ink">
+        {scheme}
+        <strong className="font-bold">{host}</strong>
+        {address.slice(scheme.length + host.length)}
+      </p>
+      <p className="mt-2 text-[13px] leading-snug text-body">
+        Vérifiez cette adresse avant d’autoriser : la boutique qui s’y trouve pourra ouvrir votre compte
+        Flowmerce. Si ce n’est pas la vôtre, cliquez sur « Refuser ».
+      </p>
+    </div>
+  );
+}
+
 export function AuthorizeForm({ token, view }: { token: string; view: ConsentView }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -160,6 +180,8 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
           Flowmerce.
         </p>
       </div>
+
+      {request.storeAddress && <StoreAddress address={request.storeAddress} />}
 
       <dl className="grid gap-3 rounded-control border border-line bg-page px-4 py-3 text-[14px] sm:grid-cols-3">
         <div>

@@ -11,6 +11,7 @@ import { checkRateLimit } from '@/lib/rate-limit'
 import { findUsableConnectRequest } from './connect-requests'
 import { generateToken, hashToken } from './crypto'
 import { recordAudit } from './audit'
+import { isPublicPlatform, parseStoreId, storeReturnUrl, type StoreAddress } from './public-platform'
 
 export const AUTH_CODE_TTL_MS = 60_000
 const AUTHORIZE_RATE_MAX = 20
@@ -29,6 +30,8 @@ export type AuthorizeRequest = {
   phone:            string
   shopName:         string
   externalVendorId: string
+  /** Plateforme publique seulement : adresse de la boutique qui recevra l'accès. */
+  storeAddress?:    string
   expiresAt:        Date
   partnerApp: { id: string; name: string; logoUrl: string | null; website: string | null }
 }
@@ -132,7 +135,20 @@ function isForeignPartnerSession(session: Session, partnerAppId: string): boolea
   return session.user.authMethod === 'partner' && session.user.partnerAppId !== partnerAppId
 }
 
+/**
+ * Boutique d'une plateforme publique ; null pour les autres. Une adresse illisible est
+ * une erreur (elle est contrôlée à la création de la demande) : sans adresse à montrer
+ * au vendeur, rien ne doit pouvoir être autorisé.
+ */
+function publicStore(r: UsableRequest): StoreAddress | null {
+  if (!isPublicPlatform(r.partnerApp.redirectUris)) return null
+  const store = parseStoreId(r.externalVendorId)
+  if (!store) throw new Error('unreadable store address')
+  return store
+}
+
 function toViewRequest(r: UsableRequest): AuthorizeRequest {
+  const store = publicStore(r)
   return {
     id:               r.id,
     email:            r.email,
@@ -140,6 +156,7 @@ function toViewRequest(r: UsableRequest): AuthorizeRequest {
     phone:            r.phone,
     shopName:         r.shopName,
     externalVendorId: r.externalVendorId,
+    ...(store && { storeAddress: store.storeUrl }),
     expiresAt:        r.expiresAt,
     partnerApp: {
       id:      r.partnerApp.id,
@@ -166,6 +183,11 @@ function withParams(base: string, params: Record<string, string>): string {
   const url = new URL(base)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   return url.toString()
+}
+
+/** Retour à la plateforme ; publique : par la page relais, vers la seule adresse montrée au vendeur. */
+function returnUrl(r: UsableRequest, store: StoreAddress | null, params: Record<string, string>): string {
+  return store ? storeReturnUrl(r.redirectUri, store.origin, params) : withParams(r.redirectUri, params)
 }
 
 // ── Vue (lecture seule) ───────────────────────────────────────────────────────
@@ -264,6 +286,7 @@ export async function authorizeConnectRequest(
 ): Promise<AuthorizeResult> {
   const request = await findUsableConnectRequest(rawToken)
   if (!request) return { ok: false, code: 'invalid_request' }
+  const store = publicStore(request)
 
   if (!(await checkRateLimit(`partners:authorize:${request.id}`, AUTHORIZE_RATE_MAX, AUTHORIZE_RATE_WINDOW_MS))) {
     return { ok: false, code: 'rate_limited' }
@@ -433,7 +456,7 @@ export async function authorizeConnectRequest(
     },
   })
 
-  return { ok: true, redirectTo: withParams(request.redirectUri, { code: outcome.code, state: request.state }) }
+  return { ok: true, redirectTo: returnUrl(request, store, { code: outcome.code, state: request.state }) }
 }
 
 // ── Refus ─────────────────────────────────────────────────────────────────────
@@ -450,6 +473,7 @@ export async function denyConnectRequest(
 ): Promise<DenyResult> {
   const request = await findUsableConnectRequest(rawToken)
   if (!request) return { ok: false, code: 'invalid_request' }
+  const store = publicStore(request)
 
   if (!(await checkRateLimit(`partners:authorize:${request.id}`, AUTHORIZE_RATE_MAX, AUTHORIZE_RATE_WINDOW_MS))) {
     return { ok: false, code: 'invalid_request' }
@@ -471,5 +495,5 @@ export async function denyConnectRequest(
     metadata:     { requestId: request.id },
   })
 
-  return { ok: true, redirectTo: withParams(request.redirectUri, { error: 'access_denied', state: request.state }) }
+  return { ok: true, redirectTo: returnUrl(request, store, { error: 'access_denied', state: request.state }) }
 }

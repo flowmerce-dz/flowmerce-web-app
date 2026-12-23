@@ -184,8 +184,8 @@ function LoginForm() {
 
       {/* Compte créé depuis une boutique : souvent sans mot de passe, et sa session se ferme après 12 heures. */}
       <p className="mt-6 text-[13px] leading-relaxed text-body">
-        Votre boutique est sur YouCan ou Shopify ? Ouvrez Flowmerce depuis l’application Flowmerce de votre
-        boutique, sans mot de passe.
+        Votre boutique est sur YouCan, Shopify ou WooCommerce ? Ouvrez Flowmerce depuis l’application
+        Flowmerce de votre boutique, sans mot de passe.
       </p>
     </AuthShell>
   );
