@@ -15,13 +15,12 @@
 //   2. orderId obligatoire. Si une trace (Claim ou ReturnSession) existe chez
 //      ce vendeur pour cette commande, le signalement est « vérifié » et
 //      l'email/téléphone fourni doit correspondre à celui de la transaction.
-//   3. Sans réclamation du même client pour cette commande, le signalement est
-//      accepté mais compté : quota de MAX_UNVERIFIED commandes par vendeur et par
-//      fenêtre — un vendeur ne peut pas déverser des centaines de faux refus. Un
-//      lien de retour n'en dispense pas : le vendeur le crée lui-même, pour
-//      l'e-mail de son choix. Une app de plateforme (clé partenaire) a son propre
-//      quota, plus large : le vendeur ne voit pas sa clé, et elle lit la commande
-//      et son client chez la plateforme.
+//   3. Tout nouveau signalement compte : quota de MAX_REPORTS commandes par
+//      vendeur et par fenêtre — un vendeur ne peut pas déverser des centaines de
+//      faux refus. Un lien de retour ou une réclamation n'en dispense pas : le
+//      vendeur peut les créer lui-même, pour le client de son choix. Une app de
+//      plateforme (clé partenaire) a son propre quota, plus large : le vendeur ne
+//      voit pas sa clé, et elle lit la commande et son client chez la plateforme.
 //   4. Insertion idempotente (unique vendorId+orderId) — pas de spam sur une
 //      même commande.
 //   5. Le score plafonne un signalant isolé (refus locaux max 40 points) : il
@@ -46,12 +45,12 @@ import { log }              from '@/lib/logger'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// Quota des signalements sans réclamation, par vendeur. Dimensionné pour couvrir
+// Quota des nouveaux signalements, par vendeur. Dimensionné pour couvrir
 // largement les refus réels d'une boutique sur 24 h tout en rendant coûteuse
 // la fabrication en masse.
-const MAX_UNVERIFIED         = 30
-const MAX_UNVERIFIED_PARTNER = 200
-const UNVERIFIED_WINDOW      = 24 * 60 * 60 * 1000
+const MAX_REPORTS         = 30
+const MAX_REPORTS_PARTNER = 200
+const REPORTS_WINDOW      = 24 * 60 * 60 * 1000
 
 /** Longueur d'order_id acceptée, comme POST /api/return-sessions. */
 const MAX_ORDER_ID  = 200
@@ -150,38 +149,26 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // 6. Quota par vendeur, sauf si une réclamation donne déjà chaque contact
-  //    envoyé : un contact qu'elle ne connaît pas pourrait être celui de
-  //    n'importe quel client. Il n'est consommé que par une commande qui n'est pas
-  //    déjà signalée — un rejeu à l'identique reste idempotent et gratuit, sinon un
+  // 6. Quota par vendeur, pour toute commande pas encore signalée : une trace n'en
+  //    dispense pas (voir l'en-tête). Un rejeu à l'identique reste gratuit, sinon un
   //    client qui reclique brûlerait le quota du vendeur.
-  const knownClient =
-    claim !== null &&
-    (!customerEmail || Boolean(claim.customerEmail)) &&
-    (!customerPhone || Boolean(claim.customerPhone))
+  const existing = await prisma.refusalReport.findUnique({
+    where:  { vendorId_orderId: { vendorId, orderId } },
+    select: { id: true },
+  })
 
-  if (!knownClient) {
-    const existing = await prisma.refusalReport.findUnique({
-      where:  { vendorId_orderId: { vendorId, orderId } },
-      select: { id: true },
-    })
-
-    if (!existing) {
-      const allowed = await checkRateLimit(
-        partnerAppId ? `refusal:${vendorId}:${partnerAppId}` : `refusal:${vendorId}`,
-        partnerAppId ? MAX_UNVERIFIED_PARTNER : MAX_UNVERIFIED,
-        UNVERIFIED_WINDOW,
+  if (!existing) {
+    const allowed = await checkRateLimit(
+      partnerAppId ? `refusal:${vendorId}:${partnerAppId}` : `refusal:${vendorId}`,
+      partnerAppId ? MAX_REPORTS_PARTNER : MAX_REPORTS,
+      REPORTS_WINDOW,
+    )
+    if (!allowed) {
+      log.warn('report-refusal.quota_exceeded', { vendorId, orderId })
+      return NextResponse.json(
+        { error: 'Quota de signalements atteint. Réessayez plus tard.' },
+        { status: 429 },
       )
-      if (!allowed) {
-        log.warn('report-refusal.quota_exceeded', { vendorId, orderId })
-        return NextResponse.json(
-          {
-            error:
-              'Quota de signalements non rattachés à une réclamation atteint. Réessayez plus tard.',
-          },
-          { status: 429 },
-        )
-      }
     }
   }
 

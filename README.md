@@ -347,7 +347,7 @@ Un vendeur, ou l'app de sa plateforme (YouCan, Shopify…) avec la clé de ce ve
 - Incrémente `totalRefusals` sur le `CustomerFraudRecord` du client (+10 pts au score)
 - Met à jour `distinctVendors` en recomptant toutes les interactions cross-réseau
 - Est **idempotent** : un double signalement sur la même commande est ignoré
-- Est rattaché au vendeur signalant et limité, sans réclamation du même client pour la commande, à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait côté route avant l'appel au service
+- Est rattaché au vendeur signalant et limité à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait côté route avant l'appel au service
 - S'annule (`cancelRefusal`) : le dossier où il a été compté (`RefusalReport.fraudRecordId`) est décompté
 
 ---

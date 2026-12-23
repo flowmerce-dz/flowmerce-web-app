@@ -7,9 +7,8 @@
 //
 // Un vendeur n'annule que ses propres signalements. Rien à annuler : 200 et
 // `cancelled: false`, un rejeu est sans effet. Signaler de nouveau la commande
-// consomme le quota comme un premier signalement (../route.ts), sauf pour le client
-// d'une réclamation : alterner signalement et annulation ne permet donc pas de
-// passer en revue des clients inconnus du vendeur.
+// consomme le quota comme un premier signalement (../route.ts) : alterner
+// signalement et annulation reste donc borné.
 //
 // Auth : x-api-key du vendeur (ou Authorization: Bearer)
 // Body : { order_id }

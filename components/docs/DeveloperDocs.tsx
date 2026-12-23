@@ -1179,9 +1179,8 @@ if (![1].includes(form.version)) {
           <h2 id="refus-livraison" className="text-xl font-bold text-ink mb-2">Signaler un refus à la livraison</h2>
           <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
             Quand un client refuse un colis à la livraison, signalez-le : ces refus alimentent le score de fraude partagé entre
-            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande. Les
-            commandes sans réclamation du même client sont limitées à 30 par boutique et par 24 h. Un seul signalement par
-            commande est compté (appel idempotent).
+            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande, dans
+            la limite de 30 commandes par boutique et par 24 h. Un seul signalement par commande est compté (appel idempotent).
           </p>
           <div className="space-y-4">
             <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://flowmerce.app/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
