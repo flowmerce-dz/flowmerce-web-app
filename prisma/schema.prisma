@@ -352,6 +352,7 @@ model RefusalReport {
   createdAt     DateTime @default(now())
 
   @@unique([vendorId, orderId])
+  @@index([fraudRecordId])
   @@index([vendorId])
   @@index([customerEmail])
   @@index([customerPhone])

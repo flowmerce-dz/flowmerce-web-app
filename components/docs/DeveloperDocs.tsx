@@ -1179,9 +1179,9 @@ if (![1].includes(form.version)) {
           <h2 id="refus-livraison" className="text-xl font-bold text-ink mb-2">Signaler un refus à la livraison</h2>
           <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
             Quand un client refuse un colis à la livraison, signalez-le : ces refus alimentent le score de fraude partagé entre
-            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande ;
-            il est alors marqué « non vérifié » et limité à 30 commandes par boutique et par 24 h. Un seul signalement par commande
-            est compté (appel idempotent).
+            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande. Les
+            commandes sans réclamation du même client sont limitées à 30 par boutique et par 24 h. Un seul signalement par
+            commande est compté (appel idempotent).
           </p>
           <div className="space-y-4">
             <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://flowmerce.app/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
@@ -1209,12 +1209,13 @@ if (![1].includes(form.version)) {
             <p className="text-sm text-body leading-relaxed">
               Erreurs : <strong>400</strong> si le body n&apos;est pas du JSON ; <strong>401 / 403</strong> comme pour les retours ; <strong>422</strong> si order_id manque, si ni e-mail ni
               téléphone n&apos;est fourni, si l&apos;e-mail est invalide, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
-              référencée ; <strong>429</strong> au-delà du quota de signalements non vérifiés.
+              référencée ; <strong>429</strong> au-delà du quota de 24 h.
             </p>
             <p className="text-sm text-body leading-relaxed">
               Envoyez le téléphone sous la même forme que dans vos demandes de retour (par exemple 0555123456) : c&apos;est
               ainsi que le refus rejoint le bon client. Une app de plateforme connectée par Flowmerce (YouCan, Shopify…) a son
-              propre quota : 200 commandes par boutique et par 24 h.
+              propre quota : 200 commandes par boutique et par 24 h. Elle ajoute aussi un préfixe à elle dans order_id (par exemple
+              YC-…), car les numéros sont communs à toutes les clés d&apos;une même boutique.
             </p>
             <p className="text-sm text-ink"><code className="font-mono text-sm">GET https://flowmerce.app/api/fraud/report-refusal?order_id=CMD-123&amp;order_id=CMD-124</code> — parmi ces commandes (50 au plus), celles que vous avez déjà signalées.</p>
             <CodeBlock

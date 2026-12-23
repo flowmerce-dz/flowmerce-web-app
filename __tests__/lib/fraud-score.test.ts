@@ -108,11 +108,17 @@ describe('findOrCreateFraudRecord', () => {
   })
 
   it('crée un nouveau record si aucun existant', async () => {
+    const lock = vi.fn()
+    mockTransaction.mockImplementation((run: (tx: unknown) => unknown) =>
+      run({ customerFraudRecord: { findFirst: mockFindFirst, create: mockCreate }, $executeRaw: lock }))
     mockFindFirst.mockResolvedValue(null)
     mockCreate.mockResolvedValue(mockFraudRecord)
     const result = await findOrCreateFraudRecord('new@example.com')
     expect(result.matchedBy).toBe('new')
     expect(mockCreate).toHaveBeenCalled()
+    // Verrou, puis relecture : un autre appel a pu créer le dossier entre-temps.
+    expect(lock).toHaveBeenCalledTimes(1)
+    expect(mockFindFirst).toHaveBeenCalledTimes(2)
   })
 
   it('normalise l\'email en minuscules', async () => {

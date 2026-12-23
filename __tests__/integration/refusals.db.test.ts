@@ -23,7 +23,7 @@ vi.mock('@/lib/prisma', async () => {
 })
 
 import { prisma } from '@/lib/prisma'
-import { cancelRefusal, reportRefusal } from '@/lib/fraud-score'
+import { cancelRefusal, findOrCreateFraudRecord, recomputeNetworkSignals, reportRefusal } from '@/lib/fraud-score'
 
 const RUN = `essai-refus-${Date.now().toString(36)}`
 let seq = 0
@@ -65,9 +65,64 @@ describe.skipIf(!DB_URL)('refus de livraison sur PostgreSQL', () => {
     expect(await recordOf(c.email)).toMatchObject({ totalRefusals: 0, distinctVendors: 0, lastRefusalAt: null })
   })
 
+  it('client nouveau, 10 évènements simultanés : un seul dossier, tout y est compté', async () => {
+    const c = fresh()
+    await Promise.all([
+      ...Array.from({ length: 5 }, (_, i) => reportRefusal({ vendorId: c.a, customerEmail: c.email, customerPhone: c.phone, orderId: `${i}` })),
+      ...Array.from({ length: 5 }, () => findOrCreateFraudRecord(c.email, c.phone)),
+    ])
+
+    expect(await recordOf(c.email)).toMatchObject({ totalRefusals: 5, distinctVendors: 1 })
+    expect(await prisma.customerFraudRecord.count({ where: { customerPhone: c.phone } })).toBe(1)
+  })
+
+  it('vendeurs différents en même temps : tous comptés', async () => {
+    const c = fresh()
+    await Promise.all(Array.from({ length: 6 }, (_, i) => reportRefusal({ vendorId: `${c.a}-${i}`, customerEmail: c.email, orderId: '1' })))
+
+    expect(await recordOf(c.email)).toMatchObject({ totalRefusals: 6, distinctVendors: 6 })
+  })
+
+  it('client connu par son e-mail, commande qui n\'a que son téléphone : aucun vendeur perdu, ni au signalement ni à l\'annulation', async () => {
+    const c = fresh()
+    await reportRefusal({ vendorId: `${c.a}-1`, customerEmail: c.email, customerPhone: c.phone, orderId: '1' })
+    await reportRefusal({ vendorId: `${c.a}-2`, customerEmail: c.email, orderId: '1' })
+    await reportRefusal({ vendorId: `${c.a}-3`, customerEmail: c.email, orderId: '1' })
+
+    const byPhone = await reportRefusal({ vendorId: c.b, customerPhone: c.phone, orderId: '1' })
+    expect(byPhone).toMatchObject({ totalRefusals: 4, distinctVendors: 4 })
+
+    await cancelRefusal(c.b, '1')
+    expect(await recordOf(c.email)).toMatchObject({ totalRefusals: 3, distinctVendors: 3 })
+    await recomputeNetworkSignals(null, c.phone)
+    expect(await recordOf(c.email)).toMatchObject({ distinctVendors: 3 })
+  })
+
+  it('e-mail d\'un client et téléphone d\'un autre : les vendeurs du second ne passent pas au premier', async () => {
+    const victim = fresh()
+    const other = fresh()
+    await reportRefusal({ vendorId: victim.a, customerEmail: victim.email, orderId: '1' })
+    for (const n of [1, 2, 3]) await reportRefusal({ vendorId: `${other.a}-${n}`, customerPhone: other.phone, orderId: '1' })
+
+    const mixed = await reportRefusal({ vendorId: victim.b, customerEmail: victim.email, customerPhone: other.phone, orderId: '1' })
+    expect(mixed).toMatchObject({ totalRefusals: 2, distinctVendors: 2, newFraudScore: 35 })
+
+    await cancelRefusal(victim.b, '1')
+    expect(await recordOf(victim.email)).toMatchObject({ totalRefusals: 1, distinctVendors: 1 })
+  })
+
+  it('signalements et annulations simultanés : le compteur est celui des signalements restants', async () => {
+    const c = fresh()
+    await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 3 === 2
+      ? cancelRefusal(c.a, `${i % 4}`)
+      : reportRefusal({ vendorId: c.a, customerEmail: c.email, orderId: `${i % 4}` }))))
+
+    const left = await prisma.refusalReport.count({ where: { vendorId: c.a } })
+    expect(await recordOf(c.email)).toMatchObject({ totalRefusals: left, distinctVendors: left > 0 ? 1 : 0 })
+  })
+
   it('10 signalements simultanés de la même commande : un seul compté', async () => {
     const c = fresh()
-    await prisma.customerFraudRecord.create({ data: { customerEmail: c.email } })
     const results = await Promise.all(Array.from({ length: 10 }, () => reportRefusal({ vendorId: c.a, customerEmail: c.email, orderId: '1' })))
 
     expect(results.filter((r) => !r.alreadyReported)).toHaveLength(1)

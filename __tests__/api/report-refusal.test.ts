@@ -112,6 +112,23 @@ describe('POST /api/fraud/report-refusal', () => {
     expect(mockFraud.reportRefusal).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['un lien de retour seul (le vendeur le crée lui-même)', null, { id: 's-1', customerEmail: 'client@example.com', customerPhone: '0555112233' }, true],
+    ['une réclamation sans téléphone, avec un téléphone envoyé', { id: 'c-1', customerEmail: 'client@example.com', customerPhone: null }, null, true],
+    ['une réclamation avec le même client', { id: 'c-1', customerEmail: 'client@example.com', customerPhone: '0555112233' }, null, false],
+  ])('quota : %s', async (_label, claim, session, counted) => {
+    mockPrisma.claim.findFirst.mockResolvedValue(claim)
+    mockPrisma.returnSession.findFirst.mockResolvedValue(session)
+    mockRateLimit.checkRateLimit.mockResolvedValue(false)
+
+    const { POST } = await import('@/app/api/fraud/report-refusal/route')
+    const res = await POST(requete(corps))
+
+    expect(res.status).toBe(counted ? 429 : 200)
+    expect(mockRateLimit.checkRateLimit).toHaveBeenCalledTimes(counted ? 1 : 0)
+    expect(mockFraud.reportRefusal).toHaveBeenCalledTimes(counted ? 0 : 1)
+  })
+
   it('ne consomme pas le quota pour un rejeu de la même commande', async () => {
     mockPrisma.refusalReport.findUnique.mockResolvedValue({ id: 'report-1' })
     mockFraud.reportRefusal.mockResolvedValue({
