@@ -80,9 +80,9 @@ describe('validateApiKey', () => {
     expect(await body(r.response)).toEqual({ status: 403, json: { error: 'Plateforme partenaire suspendue' } })
   })
 
-  it('inclut le statut du partenaire dans la requête', async () => {
+  it('inclut le statut et les adresses du partenaire dans la requête', async () => {
     findUnique.mockResolvedValue(record())
     await validateApiKey('flk_x')
-    expect(findUnique.mock.calls[0][0].include.partnerApp).toEqual({ select: { status: true } })
+    expect(findUnique.mock.calls[0][0].include.partnerApp).toEqual({ select: { status: true, redirectUris: true } })
   })
 })

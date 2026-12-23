@@ -8,7 +8,7 @@ async function _findKey(hash: string) {
     where:   { key: hash },
     include: {
       vendor:     { include: { returnPolicy: true } },
-      partnerApp: { select: { status: true } },
+      partnerApp: { select: { status: true, redirectUris: true } },
     },
   })
 }

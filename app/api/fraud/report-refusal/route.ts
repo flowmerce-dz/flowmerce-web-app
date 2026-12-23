@@ -21,6 +21,8 @@
 //      vendeur peut les créer lui-même, pour le client de son choix. Une app de
 //      plateforme (clé partenaire) a son propre quota, plus large : le vendeur ne
 //      voit pas sa clé, et elle lit la commande et son client chez la plateforme.
+//      Sauf une plateforme publique (extension WooCommerce) : la clé est sur le
+//      serveur du vendeur, qui peut s'en servir. Quota d'une clé manuelle.
 //   4. Insertion idempotente (unique vendorId+orderId) — pas de spam sur une
 //      même commande.
 //   5. Le score plafonne un signalant isolé (refus locaux max 40 points) : il
@@ -40,6 +42,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }           from '@/lib/prisma'
 import { validateApiKey }   from '@/lib/api-key-auth'
 import { reportRefusal }    from '@/lib/fraud-score'
+import { isPublicPlatform } from '@/lib/partners/public-platform'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { log }              from '@/lib/logger'
 
@@ -67,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   const auth = await validateApiKey(rawKey)
   if (!auth.ok) return auth.response
-  const { vendorId, partnerAppId } = auth.keyRecord
+  const { vendorId, partnerAppId, partnerApp } = auth.keyRecord
 
   // 2. Body
   let body: Record<string, unknown>
@@ -158,9 +161,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!existing) {
+    const wideQuota = partnerAppId !== null && !isPublicPlatform(partnerApp?.redirectUris)
     const allowed = await checkRateLimit(
       partnerAppId ? `refusal:${vendorId}:${partnerAppId}` : `refusal:${vendorId}`,
-      partnerAppId ? MAX_REPORTS_PARTNER : MAX_REPORTS,
+      wideQuota ? MAX_REPORTS_PARTNER : MAX_REPORTS,
       REPORTS_WINDOW,
     )
     if (!allowed) {
