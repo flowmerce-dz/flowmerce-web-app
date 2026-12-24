@@ -445,6 +445,7 @@ export default async function ClaimDetailPage({
               <Field label="Produit">{claim.productName ?? 'Non précisé'}</Field>
               <Field label="Commande" mono>{claim.orderId}</Field>
               {claim.orderDate && <Field label="Date">{formatDate(claim.orderDate)}</Field>}
+              {claim.deliveryDate && <Field label="Livrée le">{formatDate(claim.deliveryDate)}</Field>}
               {productPrice != null && (
                 <Field label="Prix unitaire">
                   {formatAmount(productPrice)}

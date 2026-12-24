@@ -453,6 +453,39 @@ describe('ingestClaim', () => {
       }
     })
 
+    it('date de livraison : enregistrée, et la décision compte les jours depuis elle', async () => {
+      const ilYA = (jours: number) => new Date(Date.now() - jours * 86_400_000)
+      const deliveryDate = ilYA(2)
+      const create = vi.fn(async ({ data }: any) => ({ ...mockClaim, ...data }))
+      mockPrisma.$transaction.mockImplementation(async (cb: any) =>
+        cb({
+          claim: {
+            updateMany: mockPrisma.claim.updateMany,
+            findFirst:  vi.fn().mockResolvedValue(null),
+            create,
+          },
+          customerFraudRecord: { update: vi.fn() },
+          claimDecisionEvent:  { create: vi.fn() },
+        }),
+      )
+      mockPrisma.returnPolicy.findUnique.mockResolvedValue(mockPolicyData)
+      mockReturnPolicy.checkReturnPolicy.mockReturnValue({ ok: true, forceExchange: false })
+      mockML.callMLPredict.mockResolvedValue({
+        ok: true,
+        prediction: { resolution: { prediction: 'Repair', probabilities: { Repair: 0.9 } } },
+      })
+
+      const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+      await ingestClaim({
+        ...baseInput, type: 'REFUND', orderDate: ilYA(22), deliveryDate, mlPayload: { some: 'data' },
+      })
+
+      expect(create.mock.calls[0][0].data.deliveryDate).toEqual(deliveryDate)
+      expect(mockReturnPolicy.checkReturnPolicy).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ daysToReturn: 2 }),
+      )
+    })
+
     it('marque mlFailed si le ML échoue', async () => {
       mockPrisma.returnPolicy.findUnique.mockResolvedValue(mockPolicyData)
       mockML.callMLPredict.mockResolvedValue({

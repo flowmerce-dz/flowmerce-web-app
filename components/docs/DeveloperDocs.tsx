@@ -1021,6 +1021,7 @@ if (![1].includes(form.version)) {
                         <FieldRow name="shipping_method"  type="string" desc="Mode de livraison (Livraison à domicile, Stopdesk…) — jamais demandé au client : repli 'Standard' si absent" />
                         <FieldRow name="shipping_cost"    type="number" desc="Frais de livraison en DA — jamais demandés au client : repli 0 si absent" />
                         <FieldRow name="order_date"       type="string" desc="Date de commande ISO-8601 (vérifie le délai vs return policy)" />
+                        <FieldRow name="delivery_date"    type="string" desc="Date de livraison ISO-8601, si vous la connaissez — le délai part alors de la livraison au lieu de la commande" />
                         <FieldRow name="shop_name"        type="string" desc="Nom de votre boutique (affiché sur la page de retour). Défaut: nom du compte." />
                         <FieldRow name="product_price"    type="number" desc="Prix unitaire en DA" />
                         <FieldRow name="product_quantity" type="number" desc="Quantité commandée" />
@@ -1137,7 +1138,7 @@ if (![1].includes(form.version)) {
                       </tr>
                     </thead>
                     <tbody>
-                      <ErrorRow status={400} code="—"            when="Champ requis manquant, email invalide, champ trop long, HTML détecté, order_date illisible ou dans le futur, payment_method ou âge invalide" action="Corriger le payload ; le champ error décrit le problème" />
+                      <ErrorRow status={400} code="—"            when="Champ requis manquant, email invalide, champ trop long, HTML détecté, order_date ou delivery_date illisible ou dans le futur, payment_method ou âge invalide" action="Corriger le payload ; le champ error décrit le problème" />
                       <ErrorRow status={401} code="—"            when="Clé API absente, invalide ou révoquée" action="Vérifier la clé dans /dashboard/api-keys" />
                       <ErrorRow status={403} code="—"            when="Compte vendeur non approuvé" action="Contacter Flowmerce" />
                       <ErrorRow status={503} code="—"            when="Vérification de la clé momentanément impossible (en-tête Retry-After: 30)" action="Réessayer après le délai indiqué" />

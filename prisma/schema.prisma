@@ -182,6 +182,8 @@ model ReturnSession {
   shippingMethod  String?
   shippingCost    Float?
   orderDate       String    @default("")
+  // Livraison, si la boutique la donne : le délai de retour en part.
+  deliveryDate    DateTime?
   shopName        String    @default("")
   productPrice    Float?
   productQuantity Int?
@@ -212,6 +214,8 @@ model Claim {
   updatedAt     DateTime    @updatedAt
   productName   String?
   orderDate     DateTime?
+  // Livraison, si la boutique l'a donnée : le délai de retour en part.
+  deliveryDate  DateTime?
   source        ClaimSource @default(API)
   fraudScore    Float?
   ipAddress     String?

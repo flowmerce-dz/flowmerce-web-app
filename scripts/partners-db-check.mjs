@@ -206,7 +206,7 @@ const FIXTURES = {
   },
 }
 
-/** Colonnes ajoutées par la migration partenaire et leur valeur attendue sur les lignes existantes. */
+/** Colonnes ajoutées depuis la migration partenaire et leur valeur attendue sur les lignes existantes. */
 const NEW_COLUMNS = {
   User: {
     createdViaPartnerAppId:     null,
@@ -215,6 +215,7 @@ const NEW_COLUMNS = {
     passwordSetupCodeAttempts:  0,
   },
   ApiKey: { partnerAppId: null },
+  Claim:  { deliveryDate: null },
 }
 
 async function insertFixtures(db) {

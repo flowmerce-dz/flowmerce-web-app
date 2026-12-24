@@ -23,6 +23,7 @@
 //   "shipping_method": "Livraison à domicile", // optionnel  pré-remplit le formulaire
 //   "shipping_cost":   500,                // optionnel  DA, pré-remplit le formulaire
 //   "order_date":     "2026-04-15",       // optionnel  ISO-8601
+//   "delivery_date":  "2026-04-20T09:15:00Z", // optionnel  ISO-8601, départ du délai de retour (sinon : order_date)
 //   "shop_name":      "Ma Boutique",      // optionnel
 //   "expires_in":     72                  // optionnel  heures (défaut : 72)
 // }
@@ -42,7 +43,7 @@ import { prisma }           from '@/lib/prisma'
 import { env }              from '@/lib/env'
 import { validateApiKey }   from '@/lib/api-key-auth'
 import { PAYMENT_METHODS }  from '@/lib/constants'
-import { computeAgeFromBirthDate, MAX_CUSTOMER_AGE, parseOrderDate, daysSinceOrder } from '@/lib/utils'
+import { computeAgeFromBirthDate, MAX_CUSTOMER_AGE, parseOrderDate, daysSinceDelivery } from '@/lib/utils'
 import { log }              from '@/lib/logger'
 import { randomBytes }      from 'node:crypto'
 
@@ -53,6 +54,17 @@ const BASE_URL = env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, '')
 
 function generateToken(): string {
   return 'ret_' + randomBytes(24).toString('base64url')
+}
+
+function dateError(field: string, reason: 'invalid' | 'future') {
+  return NextResponse.json(
+    {
+      error: reason === 'future'
+        ? `${field} ne peut pas être dans le futur`
+        : `${field} invalide (date ISO-8601 attendue)`,
+    },
+    { status: 400 },
+  )
 }
 
 export async function POST(req: NextRequest) {
@@ -143,33 +155,27 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     )
 
-  // Une commande dans le futur est une erreur d'intégration : refusée, sinon
-  // elle produit un Days_to_Return de 0 inventé dans le dataset ML.
+  // Une date dans le futur est une erreur d'intégration : refusée, sinon elle
+  // produit un Days_to_Return de 0 inventé dans le dataset ML.
   const parsedOrderDate = parseOrderDate(orderDate)
-  if (!parsedOrderDate.ok)
-    return NextResponse.json(
-      {
-        error: parsedOrderDate.reason === 'future'
-          ? 'order_date ne peut pas être dans le futur'
-          : 'order_date invalide (date ISO-8601 attendue)',
-      },
-      { status: 400 },
-    )
+  if (!parsedOrderDate.ok) return dateError('order_date', parsedOrderDate.reason)
+  const parsedDeliveryDate = parseOrderDate(str('delivery_date'))
+  if (!parsedDeliveryDate.ok) return dateError('delivery_date', parsedDeliveryDate.reason)
 
   // Le dépassement du délai de retour ne bloque PLUS la création du lien : la
   // page hébergée s'ouvre normalement et le client peut déposer sa demande.
   // C'est /api/return/[token] qui tranche à la soumission — la réclamation est
   // enregistrée refusée, invisible du vendeur, mais exportable vers le dataset.
   // Refuser ici privait le modèle de tous ses exemples hors délai.
-  const maxDays = vendor.returnPolicy?.maxClaimDays ?? 14
-  const outOfWindow =
-    !!parsedOrderDate.date && daysSinceOrder(parsedOrderDate.date) > maxDays
+  const maxDays     = vendor.returnPolicy?.maxClaimDays ?? 14
+  const daysSince   = daysSinceDelivery(parsedOrderDate.date, parsedDeliveryDate.date)
+  const outOfWindow = daysSince > maxDays
   if (outOfWindow) {
     log.info('return_session_out_of_window', {
       vendorId: vendor.id,
       orderId,
       maxDays,
-      daysSince: daysSinceOrder(parsedOrderDate.date),
+      daysSince,
     })
   }
 
@@ -194,6 +200,7 @@ export async function POST(req: NextRequest) {
       shippingCost,
       productName,
       orderDate:       orderDate || '',
+      deliveryDate:    parsedDeliveryDate.date,
       shopName,
       productPrice,
       productQuantity,

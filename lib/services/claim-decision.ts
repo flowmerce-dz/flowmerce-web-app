@@ -36,6 +36,7 @@ import { prisma } from '@/lib/prisma'
 import { notifyCustomer } from '@/lib/services/notification'
 import { checkReturnPolicy } from '@/lib/services/return-policy'
 import { log } from '@/lib/logger'
+import { daysSinceDelivery } from '@/lib/utils'
 import { TYPE_TO_RESOLUTION, VENDOR_DECISIONS, type AIDecision } from '@/lib/constants'
 import type { MLPredictionOutput } from '@/lib/services/ml'
 import { recordDecisionEvent } from '@/lib/services/claim-history'
@@ -71,6 +72,7 @@ export interface DecidableClaim {
   status:        'PENDING' | 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
   type:          'EXCHANGE' | 'REFUND' | 'REPAIR' | null
   orderDate:     Date | null
+  deliveryDate:  Date | null
   prediction:    Prisma.JsonValue | null
   customerName:  string
   customerEmail: string
@@ -257,9 +259,7 @@ export async function applyMLDecision(
 
   // Drapeau « remboursement éligible » — informatif pour le vendeur. Il ne
   // modifie ni le statut, ni aiDecision, ni claim.type.
-  const daysToReturn = claim.orderDate
-    ? Math.max(0, Math.floor((Date.now() - claim.orderDate.getTime()) / 86_400_000))
-    : 0
+  const daysToReturn = daysSinceDelivery(claim.orderDate, claim.deliveryDate)
   const productCategory =
     typeof existingPrediction.productCategory === 'string'
       ? existingPrediction.productCategory

@@ -6,6 +6,7 @@ import {
   apiKeyPrefix,
   formatDate,
   computeAgeFromBirthDate,
+  daysSinceDelivery,
 } from '@/lib/utils'
 
 describe('utils', () => {
@@ -75,6 +76,24 @@ describe('utils', () => {
 
     it('accepte une chaîne ISO', () => {
       expect(formatDate('2025-06-01T00:00:00.000Z')).toBe('01/06/2025')
+    })
+  })
+
+  describe('daysSinceDelivery', () => {
+    const now    = new Date('2026-12-24T12:00:00Z')
+    const recent = new Date('2026-12-22T09:15:00Z')
+    const old    = new Date('2026-12-02T10:00:00Z')
+
+    it.each<[string, Date | null, Date | null, number]>([
+      ['livraison connue : comptés depuis la livraison', old, recent, 2],
+      ['livraison inconnue : depuis la commande, comme avant', old, null, 22],
+      ['commande inconnue : depuis la livraison', null, recent, 2],
+      ['livraison avant la commande (importée) : le client ne perd aucun jour', recent, old, 2],
+      ['aucune date : 0', null, null, 0],
+      ['date un peu en avance (fuseau) : 0', null, new Date('2026-12-24T20:00:00Z'), 0],
+      ['date nulle d’un système (1970) : une vraie date, pas une date absente', new Date(0), null, 20811],
+    ])('%s', (_label, orderDate, deliveryDate, days) => {
+      expect(daysSinceDelivery(orderDate, deliveryDate, now)).toBe(days)
     })
   })
 

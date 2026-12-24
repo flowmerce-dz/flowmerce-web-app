@@ -32,6 +32,14 @@ vi.mock('@/lib/partners/mail', () => ({ sendPartnerEmail: vi.fn() }))
 vi.mock('@/lib/getSession', () => ({ getSessionServer: async () => h.session }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
+// Dépôt d'une réclamation : aucun e-mail ni message ne part, et after() exige un contexte
+// de requête Next, absent en test.
+vi.mock('@/lib/services/notification', () => ({ notifyCustomer: async () => {}, notifyVendorNewClaim: async () => {} }))
+vi.mock('@/lib/telegram/notify', () => ({ telegramNotifyVendorNewClaim: async () => {} }))
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => unknown) => { void task() },
+}))
 
 import { prisma } from '@/lib/prisma'
 import { POST as requestConnection } from '@/app/api/partners/connect-requests/route'
@@ -39,6 +47,8 @@ import { POST as exchangeCode } from '@/app/api/partners/token/route'
 import { GET as readStatus } from '@/app/api/partners/status/route'
 import { GET as readRefusals, POST as reportRefusal } from '@/app/api/fraud/report-refusal/route'
 import { POST as cancelRefusal } from '@/app/api/fraud/report-refusal/cancel/route'
+import { POST as openReturnForm } from '@/app/api/return-sessions/route'
+import { POST as submitClaim } from '@/app/api/v1/returns/route'
 import { cutLinkAction } from '@/app/admin/partenaires/actions'
 import { authorizeConnectRequest } from '@/lib/partners/authorization'
 import { generateToken, hashToken, pkceChallengeS256 } from '@/lib/partners/crypto'
@@ -66,7 +76,12 @@ async function seedVendor(): Promise<string> {
       email:  `${uid('vendeur')}@shop.test`,
       name:   'Vendeur Test',
       role:   'VENDOR',
-      vendor: { create: { companyName: 'Boutique Test', phone: '0555 00 00 00', status: 'APPROVED' } },
+      vendor: {
+        create: {
+          companyName: 'Boutique Test', phone: '0555 00 00 00', status: 'APPROVED',
+          returnPolicy: { create: { maxClaimDays: 14 } },
+        },
+      },
     },
   })
   return id
@@ -170,11 +185,47 @@ describe.skipIf(!DB_URL)('extension WooCommerce sur PostgreSQL', () => {
   it('100 nouveaux refus par jour : le 101e attend, renvoyer un ancien reste possible', async () => {
     const { key } = await connect(await seedPlatform(), await seedVendor(), newStore().id)
 
-    const sent = await Promise.all(Array.from({ length: 100 }, (_, i) => refusal(key, `WC-ABCD-${i}-0`)))
-    expect(sent.map((r) => r.status)).toEqual(Array(100).fill(200))
+    // Dix à la fois : cent transactions d'un coup attendraient trop longtemps une connexion.
+    for (let i = 0; i < 100; i += 10) {
+      const sent = await Promise.all(Array.from({ length: 10 }, (_, j) => refusal(key, `WC-ABCD-${i + j}-0`)))
+      expect(sent.map((r) => r.status)).toEqual(Array(10).fill(200))
+    }
 
     expect((await refusal(key, 'WC-ABCD-100-0')).status).toBe(429)
     expect((await refusal(key, 'WC-ABCD-0-0')).status).toBe(200)
+  })
+
+  it.each([
+    { cas: 'livrée il y a 2 jours : acceptée',  livraison: new Date(Date.now() - 2 * 86_400_000), refusee: false },
+    { cas: 'livraison inconnue : hors délai',   livraison: null,                                  refusee: true },
+  ])('réclamation d’une commande de 22 jours, délai de 14, $cas', async ({ livraison, refusee }) => {
+    const vendorUserId = await seedVendor()
+    const { key } = await connect(await seedPlatform(), vendorUserId, newStore().id)
+    const orderId = uid('WC')
+
+    const opened = await openReturnForm(post('/api/return-sessions', { key }, {
+      order_id:       orderId,
+      customer_email: 'client@shop.test',
+      customer_name:  'Client Test',
+      product_name:   'Robe',
+      order_date:     new Date(Date.now() - 22 * 86_400_000).toISOString(),
+      delivery_date:  livraison?.toISOString(),
+    }))
+    expect(opened.status).toBe(201)
+    const { token, out_of_window } = await opened.json()
+    expect(out_of_window).toBe(refusee)
+
+    const submitted = await submitClaim(new NextRequest(`${BASE}/api/v1/returns`, {
+      method:  'POST',
+      headers: { 'content-type': 'application/json', 'x-return-token': token },
+      body:    JSON.stringify({
+        answers: { reason: 'Produit défectueux', desired_resolution: 'REFUND', data_consent: true },
+      }),
+    }))
+    expect(submitted.status).toBe(201)
+    expect(await prisma.claim.findFirst({ where: { vendor: { userId: vendorUserId } } })).toMatchObject({
+      orderId, policyRejected: refusee, deliveryDate: livraison,
+    })
   })
 
   it('boutique associée à un autre compte : bloquée, puis libérée par « Couper la liaison »', async () => {

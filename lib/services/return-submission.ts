@@ -36,7 +36,7 @@ import {
 import { buildMLPayload }            from '@/lib/services/ml'
 import { checkReturnPolicy, isPermanentPolicyViolation } from '@/lib/services/return-policy'
 import { ingestClaim }               from '@/lib/services/claim-ingestion'
-import { computeAgeFromBirthDate, parseOrderDate, daysSinceOrder } from '@/lib/utils'
+import { computeAgeFromBirthDate, parseOrderDate, daysSinceDelivery } from '@/lib/utils'
 import { log }                       from '@/lib/logger'
 import { createClaimLinkUrl }        from '@/lib/telegram/links'
 import type { ReturnPolicy, Vendor } from '@prisma/client'
@@ -73,6 +73,12 @@ export interface SubmissionPrefill {
   productQuantity?: number | null
   orderTotal?:      number | null
   orderDate?:       string | null
+  /**
+   * Livraison, annoncée par la boutique seulement. Absente de
+   * `PREFILL_BY_FIELD` : jamais lue dans les réponses du client, qui pourrait
+   * sinon rallonger son délai lui-même.
+   */
+  deliveryDate?:    Date | null
   shopName?:        string | null
 }
 
@@ -325,7 +331,8 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     )
   }
   const orderDate    = parsedOrderDate.ok ? parsedOrderDate.date : null
-  const daysToReturn = daysSinceOrder(orderDate)
+  const deliveryDate = ctx.prefill.deliveryDate ?? null
+  const daysToReturn = daysSinceDelivery(orderDate, deliveryDate)
 
   // ── 7. Rate limiting ─────────────────────────────────────────────────────
   const allowed = await checkRateLimit(`${ip}:${orderId}`)
@@ -415,6 +422,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     source:        ctx.source,
     ipAddress:     ip,
     orderDate,
+    deliveryDate,
     dataConsentAt,
     prediction: {
       orderTotal,

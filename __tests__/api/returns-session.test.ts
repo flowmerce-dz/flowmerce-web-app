@@ -262,6 +262,41 @@ describe('POST /api/v1/returns — jeton de session', () => {
     }))
   })
 
+  describe('date de livraison, commande passée il y a 22 jours, délai de 14 jours', () => {
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+
+    /** La réclamation enregistrée, pour cette session et ces réponses du client. */
+    async function submitted(deliveryDate: Date | null, answers: Record<string, unknown> = {}) {
+      vendor.returnPolicy = {
+        maxClaimDays: 14, acceptedTypes: [],
+        nonRefundableCategories: [], exchangeOnlyCategories: [],
+      }
+      mockFindUnique.mockResolvedValue(makeSession({ orderDate: daysAgo(22).toISOString(), deliveryDate }))
+      expect((await callPost({ answers: { ...CLIENT_ANSWERS, ...answers } }, withToken())).status).toBe(201)
+      return mockIngestClaim.mock.calls[0][0]
+    }
+
+    it('livrée il y a 2 jours : acceptée, et le modèle reçoit le même nombre de jours', async () => {
+      const deliveryDate = daysAgo(2)
+
+      expect(await submitted(deliveryDate)).toMatchObject({
+        policyViolation: null, deliveryDate, mlPayload: { daysToReturn: 2, returnWindowDays: 14 },
+      })
+    })
+
+    it('livrée il y a 15 jours : refusée, jours comptés depuis la livraison', async () => {
+      expect((await submitted(daysAgo(15))).policyViolation).toMatchObject({
+        code: 'DELAY_EXCEEDED', message: expect.stringContaining('après 15 jours'),
+      })
+    })
+
+    it('date ajoutée par le client à ses réponses : ignorée, le délai n’est pas rallongé', async () => {
+      expect(await submitted(null, { delivery_date: daysAgo(1).toISOString() })).toMatchObject({
+        policyViolation: { code: 'DELAY_EXCEEDED' }, deliveryDate: null, mlPayload: { daysToReturn: 22 },
+      })
+    })
+  })
+
   it('valide les réponses du client contre le formulaire du vendeur', async () => {
     const res = await callPost(
       { answers: { ...CLIENT_ANSWERS, desired_resolution: 'VOYAGE' } },
