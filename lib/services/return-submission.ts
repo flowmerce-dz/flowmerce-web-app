@@ -330,8 +330,11 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
       { status: 400 },
     )
   }
-  const orderDate    = parsedOrderDate.ok ? parsedOrderDate.date : null
+  let orderDate      = parsedOrderDate.ok ? parsedOrderDate.date : null
   const deliveryDate = ctx.prefill.deliveryDate ?? null
+  // Date de commande saisie par le client : après la livraison annoncée par la
+  // boutique, elle est fausse et rallongerait son délai. Ignorée.
+  if (!orderDateFromServer && orderDate && deliveryDate && orderDate > deliveryDate) orderDate = null
   const daysToReturn = daysSinceDelivery(orderDate, deliveryDate)
 
   // ── 7. Rate limiting ─────────────────────────────────────────────────────

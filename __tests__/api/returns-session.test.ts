@@ -265,13 +265,17 @@ describe('POST /api/v1/returns — jeton de session', () => {
   describe('date de livraison, commande passée il y a 22 jours, délai de 14 jours', () => {
     const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
 
-    /** La réclamation enregistrée, pour cette session et ces réponses du client. */
-    async function submitted(deliveryDate: Date | null, answers: Record<string, unknown> = {}) {
+    /** La réclamation enregistrée, pour ces dates de la boutique et ces réponses du client. */
+    async function submitted(
+      deliveryDate: Date | null,
+      answers: Record<string, unknown> = {},
+      orderDate = daysAgo(22).toISOString(),
+    ) {
       vendor.returnPolicy = {
         maxClaimDays: 14, acceptedTypes: [],
         nonRefundableCategories: [], exchangeOnlyCategories: [],
       }
-      mockFindUnique.mockResolvedValue(makeSession({ orderDate: daysAgo(22).toISOString(), deliveryDate }))
+      mockFindUnique.mockResolvedValue(makeSession({ orderDate, deliveryDate }))
       expect((await callPost({ answers: { ...CLIENT_ANSWERS, ...answers } }, withToken())).status).toBe(201)
       return mockIngestClaim.mock.calls[0][0]
     }
@@ -293,6 +297,22 @@ describe('POST /api/v1/returns — jeton de session', () => {
     it('date ajoutée par le client à ses réponses : ignorée, le délai n’est pas rallongé', async () => {
       expect(await submitted(null, { delivery_date: daysAgo(1).toISOString() })).toMatchObject({
         policyViolation: { code: 'DELAY_EXCEEDED' }, deliveryDate: null, mlPayload: { daysToReturn: 22 },
+      })
+    })
+
+    it('date de commande saisie par le client après la livraison : ignorée, le délai n’est pas rallongé', async () => {
+      const today = new Date().toISOString().slice(0, 10)
+
+      expect(await submitted(daysAgo(20), { order_date: today }, '')).toMatchObject({
+        policyViolation: { code: 'DELAY_EXCEEDED' }, orderDate: null, mlPayload: { daysToReturn: 20 },
+      })
+    })
+
+    it('date de commande saisie par le client avant la livraison : gardée', async () => {
+      const orderedOn = daysAgo(22).toISOString().slice(0, 10)
+
+      expect(await submitted(daysAgo(2), { order_date: orderedOn }, '')).toMatchObject({
+        policyViolation: null, orderDate: new Date(orderedOn), mlPayload: { daysToReturn: 2 },
       })
     })
   })
