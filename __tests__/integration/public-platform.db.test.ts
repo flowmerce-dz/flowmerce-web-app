@@ -167,13 +167,13 @@ describe.skipIf(!DB_URL)('extension WooCommerce sur PostgreSQL', () => {
     expect(await refusals(key, 'WC-ABCD-12-0')).toEqual([])
   })
 
-  it('30 nouveaux refus par jour : le 31e attend, renvoyer un ancien reste possible', async () => {
+  it('100 nouveaux refus par jour : le 101e attend, renvoyer un ancien reste possible', async () => {
     const { key } = await connect(await seedPlatform(), await seedVendor(), newStore().id)
 
-    const sent = await Promise.all(Array.from({ length: 30 }, (_, i) => refusal(key, `WC-ABCD-${i}-0`)))
-    expect(sent.map((r) => r.status)).toEqual(Array(30).fill(200))
+    const sent = await Promise.all(Array.from({ length: 100 }, (_, i) => refusal(key, `WC-ABCD-${i}-0`)))
+    expect(sent.map((r) => r.status)).toEqual(Array(100).fill(200))
 
-    expect((await refusal(key, 'WC-ABCD-30-0')).status).toBe(429)
+    expect((await refusal(key, 'WC-ABCD-100-0')).status).toBe(429)
     expect((await refusal(key, 'WC-ABCD-0-0')).status).toBe(200)
   })
 

@@ -1,7 +1,7 @@
 // Quota des refus à la livraison pour une plateforme publique (WooCommerce).
 //
-// La clé est sur le serveur du marchand, qui peut donc appeler l'API lui-même : même quota
-// qu'une clé manuelle. YouCan et Shopify gardent le leur.
+// La clé est sur le serveur du marchand, qui peut donc appeler l'API lui-même : moins que
+// YouCan et Shopify, assez pour qui traite ses retours une fois par semaine.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -61,7 +61,7 @@ beforeEach(() => {
 
 describe('quota des refus à la livraison, selon la plateforme', () => {
   it.each<[string, string[], number]>([
-    ['publique : comme une clé manuelle', [RELAY], 30],
+    ['publique (WooCommerce)', [RELAY], 100],
     ['avec son serveur (YouCan, Shopify) : inchangé', [CALLBACK], 200],
     ['page relais ajoutée à une autre adresse : pas publique', [CALLBACK, RELAY], 200],
   ])('%s', async (_label, redirectUris, max) => {

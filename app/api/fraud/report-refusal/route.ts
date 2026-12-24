@@ -21,8 +21,9 @@
 //      vendeur peut les créer lui-même, pour le client de son choix. Une app de
 //      plateforme (clé partenaire) a son propre quota, plus large : le vendeur ne
 //      voit pas sa clé, et elle lit la commande et son client chez la plateforme.
-//      Sauf une plateforme publique (extension WooCommerce) : la clé est sur le
-//      serveur du vendeur, qui peut s'en servir. Quota d'une clé manuelle.
+//      Une plateforme publique (extension WooCommerce) est entre les deux : la clé
+//      est sur le serveur du vendeur, qui peut s'en servir, mais il peut traiter en
+//      un jour les retours de toute une semaine.
 //   4. Insertion idempotente (unique vendorId+orderId) — pas de spam sur une
 //      même commande.
 //   5. Le score plafonne un signalant isolé (refus locaux max 40 points) : il
@@ -52,6 +53,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // largement les refus réels d'une boutique sur 24 h tout en rendant coûteuse
 // la fabrication en masse.
 const MAX_REPORTS         = 30
+const MAX_REPORTS_PUBLIC  = 100
 const MAX_REPORTS_PARTNER = 200
 const REPORTS_WINDOW      = 24 * 60 * 60 * 1000
 
@@ -161,10 +163,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!existing) {
-    const wideQuota = partnerAppId !== null && !isPublicPlatform(partnerApp?.redirectUris)
+    const platformQuota = isPublicPlatform(partnerApp?.redirectUris) ? MAX_REPORTS_PUBLIC : MAX_REPORTS_PARTNER
     const allowed = await checkRateLimit(
       partnerAppId ? `refusal:${vendorId}:${partnerAppId}` : `refusal:${vendorId}`,
-      wideQuota ? MAX_REPORTS_PARTNER : MAX_REPORTS,
+      partnerAppId ? platformQuota : MAX_REPORTS,
       REPORTS_WINDOW,
     )
     if (!allowed) {
