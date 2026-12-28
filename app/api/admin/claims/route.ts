@@ -5,6 +5,11 @@
 // /api/admin/claims/export : l'admin voit donc à l'écran la ligne qui sera
 // réellement envoyée à /save_claim, pas le `mlInput` brut (qui ne contient
 // ni Order_ID, ni Product_Name, ni les dates).
+//
+// Chaque ligne porte aussi son canal d'arrivée, réservé à ce panneau :
+// `channel: { key, label }` (cf. lib/services/claim-channel.ts). Filtre
+// facultatif sur la clé stable : `?channel=partner:<partnerAppId>`,
+// `?channel=api` ou `?channel=unknown`. Le libellé ne sert qu'à l'affichage.
 
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
@@ -14,6 +19,7 @@ import {
   isGroundTruth,
   TYPE_TO_RESOLUTION,
 } from "@/lib/services/ml";
+import { CHANNEL_UNKNOWN, loadClaimChannels } from "@/lib/services/claim-channel";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +27,7 @@ function toDateStr(d: Date | null): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await auth();
   if (!session)
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
@@ -33,6 +39,7 @@ export async function GET() {
   const claims = await prisma.claim.findMany({
     select: {
       id:               true,
+      apiKeyId:         true,
       orderId:          true,
       customerId:       true,
       fraudScore:       true,
@@ -52,7 +59,13 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
   });
 
-  const rows = claims.map((c) => {
+  const channels = await loadClaimChannels(claims);
+  const channelFilter = new URL(req.url).searchParams.get("channel")?.trim() || null;
+  const listed = channelFilter
+    ? claims.filter((c) => channels.get(c.id)?.key === channelFilter)
+    : claims;
+
+  const rows = listed.map((c) => {
     const hasMlInput =
       !!c.mlInput && typeof c.mlInput === "object" && !Array.isArray(c.mlInput);
 
@@ -87,6 +100,7 @@ export async function GET() {
 
     return {
       id:           c.id,
+      channel:      channels.get(c.id) ?? CHANNEL_UNKNOWN,
       exportedToML: c.exportedToML,
       exportedAt:   c.exportedAt,
       hasMlInput,

@@ -24,6 +24,8 @@ export const PUBLIC_PATHS = [
   "/liste-attente",
   "/docs",
   "/docs/developpeurs",
+  "/docs/developpeurs/partenaires",
+  "/devenir-partenaire",
 ] as const;
 
 type PublicPath = (typeof PUBLIC_PATHS)[number];

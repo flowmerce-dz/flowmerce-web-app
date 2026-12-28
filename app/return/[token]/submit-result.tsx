@@ -13,6 +13,9 @@ export type Refusal = {
 const FALLBACK_MESSAGE =
   'Votre demande ne peut pas être acceptée : elle est hors de la politique de retour du vendeur.'
 
+/** Écran qui remplace le formulaire : le bouton cliqué a disparu, le focus passe au titre, lu par les lecteurs d'écran. */
+const focusOnMount = (heading: HTMLHeadingElement | null) => heading?.focus()
+
 /** Refus d'office lu dans la réponse de POST /api/v1/returns, sinon `null`. */
 export function readRefusal(ok: boolean, data: unknown): Refusal | null {
   if (!ok || !data || typeof data !== 'object') return null
@@ -38,7 +41,7 @@ export function RefusedResult({ refusal, customerEmail }: { refusal: Refusal; cu
       >
         <XCircle size={22} className="text-error" />
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande refusée</h1>
+      <h1 ref={focusOnMount} tabIndex={-1} className="text-lg font-bold tracking-[-0.015em] text-ink outline-none">Demande refusée</h1>
       <p className="mt-1.5 text-[14px] text-body">{refusal.message}</p>
 
       {refusal.claimId && (
@@ -90,7 +93,7 @@ export function SubmittedResult({ result, customerEmail }: { result: Submitted; 
       >
         <CheckCircle2 size={22} className="text-success" />
       </span>
-      <h1 className="text-lg font-bold tracking-[-0.015em] text-ink">Demande envoyée</h1>
+      <h1 ref={focusOnMount} tabIndex={-1} className="text-lg font-bold tracking-[-0.015em] text-ink outline-none">Demande envoyée</h1>
       <p className="mt-1.5 text-[14px] text-body">{result.message}</p>
 
       {result.claimId && (

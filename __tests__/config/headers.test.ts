@@ -1,5 +1,7 @@
-// En-têtes HTTP de l'historique client (/mes-retours) : jeton de lien WhatsApp
-// dans l'URL, données personnelles dans la page — jamais en cache, jamais en
+// En-têtes HTTP (design §9, « Tickets en URL ») : l'historique client
+// (/mes-retours : jeton de lien WhatsApp dans l'URL, données personnelles dans la
+// page), les pages /connect/*, l'espace partenaire et les API partenaires portent
+// des tickets, des jetons ou des données privées — jamais en cache, jamais en
 // Referer. Next applique la dernière règle correspondante : ces règles
 // viennent donc après la règle générale.
 
@@ -12,9 +14,13 @@ const PRIVATE_HEADERS = [
 ]
 
 describe('next.config headers()', () => {
-  it('ajoute les règles de /mes-retours après la règle générale, inchangée', async () => {
+  it('ajoute les règles de /mes-retours puis des partenaires après la règle générale, inchangée', async () => {
     const rules = await nextConfig.headers!()
-    expect(rules.map((r) => r.source)).toEqual(['/:path*', '/(.*)', '/mes-retours', '/mes-retours/:path*'])
+    expect(rules.map((r) => r.source)).toEqual([
+      '/:path*', '/(.*)',
+      '/mes-retours', '/mes-retours/:path*',
+      '/connect/:path*', '/espace-partenaire', '/espace-partenaire/:path*', '/api/partners/:path*',
+    ])
 
     expect(rules[1].headers).toEqual([
       { key: 'X-Frame-Options', value: 'DENY' },
@@ -23,8 +29,7 @@ describe('next.config headers()', () => {
       { key: 'Permissions-Policy', value: 'camera=(), microphone=()' },
       { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
     ])
-    expect(rules[2].headers).toEqual(PRIVATE_HEADERS)
-    expect(rules[3].headers).toEqual(PRIVATE_HEADERS)
+    for (const rule of rules.slice(2)) expect(rule.headers).toEqual(PRIVATE_HEADERS)
   })
 
   it('ne journalise pas les requêtes du lien WhatsApp (jeton dans le chemin)', () => {

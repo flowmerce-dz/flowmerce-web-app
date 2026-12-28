@@ -23,6 +23,10 @@ type MlRow = Partial<Record<MlField, unknown>>;
 
 interface ClaimRow {
   id: string;
+  // Canal d'arrivée (cf. lib/services/claim-channel.ts), hors ligne ML :
+  // clé stable (`partner:<id>`, `api`, `unknown`) pour le filtre, libellé
+  // (nom du partenaire, « API », « Inconnu ») pour l'affichage.
+  channel: Channel;
   exportedToML: boolean;
   exportedAt: string | null;
   hasMlInput: boolean;
@@ -31,6 +35,7 @@ interface ClaimRow {
 
 interface FlatRow {
   id: string;
+  Canal: string;
   Order_ID: string;
   Customer_ID: string;
   Customer_Age: string;
@@ -58,10 +63,18 @@ interface FlatRow {
   Customer_Satisfaction: string;
 }
 
-// Toutes les colonnes ML, hors clé technique `id`.
-type MlField = Exclude<keyof FlatRow, "id">;
+// Toutes les colonnes ML, hors clé technique `id` et canal d'arrivée.
+type MlField = Exclude<keyof FlatRow, "id" | "Canal">;
+
+// Colonnes affichées : le canal, puis la ligne ML.
+type TableField = Exclude<keyof FlatRow, "id">;
 
 type ExportFilter = "all" | "pending" | "exported";
+
+interface Channel {
+  key: string;
+  label: string;
+}
 
 interface ExportProgress {
   processed: number;
@@ -101,6 +114,12 @@ const COLUMNS: { key: MlField; label: string; minW?: string }[] = [
   { key: "Customer_Satisfaction", label: "Satisfaction", minW: "100px" },
 ];
 
+// Canal d'arrivée en tête : qui a amené la réclamation (partenaire ou API).
+const TABLE_COLUMNS: { key: TableField; label: string; minW?: string }[] = [
+  { key: "Canal", label: "Canal", minW: "110px" },
+  ...COLUMNS,
+];
+
 const PAGE_SIZE = 25;
 
 const FILTERS: { key: ExportFilter; label: string }[] = [
@@ -108,6 +127,35 @@ const FILTERS: { key: ExportFilter; label: string }[] = [
   { key: "pending", label: "Non exportées" },
   { key: "exported", label: "Exportées" },
 ];
+
+// Chaîne vide : aucun canal ne porte ce nom (un partenaire appelé « all »
+// resterait filtrable).
+const ALL_CHANNELS = "";
+// Mêmes clés que le serveur (lib/services/claim-channel.ts) : rangées après
+// les partenaires dans le filtre.
+const LAST_CHANNELS = ["api", "unknown"];
+
+function channelOrder(a: Channel, b: Channel): number {
+  const ra = LAST_CHANNELS.indexOf(a.key);
+  const rb = LAST_CHANNELS.indexOf(b.key);
+  if (ra !== rb) return ra - rb;
+  return a.label.localeCompare(b.label, "fr") || a.key.localeCompare(b.key);
+}
+
+// Un canal par clé. Deux canaux de même libellé (partenaires homonymes, ou
+// partenaire appelé « API ») sont distingués par la fin de leur clé.
+function distinctChannels(claims: ClaimRow[]): Channel[] {
+  const byKey = new Map<string, Channel>();
+  for (const c of claims) byKey.set(c.channel.key, c.channel);
+  const list = [...byKey.values()].sort(channelOrder);
+  const count = new Map<string, number>();
+  for (const c of list) count.set(c.label, (count.get(c.label) ?? 0) + 1);
+  return list.map((c) =>
+    (count.get(c.label) ?? 0) > 1 && c.key.startsWith("partner:")
+      ? { key: c.key, label: `${c.label} · ${c.key.slice(-6)}` }
+      : c
+  );
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -120,7 +168,7 @@ function str(v: unknown): string {
 // La ligne arrive déjà dérivée du serveur : on ne fait que la mettre en
 // chaînes pour l'affichage, colonne par colonne.
 function flattenClaim(claim: ClaimRow): FlatRow {
-  const flat = { id: claim.id } as FlatRow;
+  const flat = { id: claim.id, Canal: str(claim.channel.label) } as FlatRow;
   for (const col of COLUMNS) flat[col.key] = str(claim.row[col.key]);
   return flat;
 }
@@ -146,6 +194,7 @@ export default function AdminClaimsPage() {
   // Table state
   const [search, setSearch] = useState("");
   const [exportFilter, setExportFilter] = useState<ExportFilter>("pending");
+  const [channelFilter, setChannelFilter] = useState<string>(ALL_CHANNELS);
   const [sortKey, setSortKey] = useState<keyof FlatRow | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(0);
@@ -195,6 +244,15 @@ export default function AdminClaimsPage() {
     () => claims.filter((c) => c.exportedToML).length,
     [claims]
   );
+  // Canaux présents dans la liste : partenaires, puis « API » et « Inconnu ».
+  const channels = useMemo(() => distinctChannels(claims), [claims]);
+  // Canal choisi absent après un rechargement : retour à « Tous les canaux »,
+  // plutôt qu'un tableau vide sans bouton actif.
+  const activeChannel = channels.some((c) => c.key === channelFilter)
+    ? channelFilter
+    : ALL_CHANNELS;
+  const activeChannelLabel =
+    channels.find((c) => c.key === activeChannel)?.label ?? "";
   // Ignorées par l'export : aucune donnée ML persistée sur la claim.
   const noMlDataCount = useMemo(
     () => claims.filter((c) => !c.hasMlInput).length,
@@ -271,17 +329,22 @@ export default function AdminClaimsPage() {
 
   // ── Filter, sort, paginate ─────────────────────────────────────────────────
 
+  const channelFiltered = useMemo(() => {
+    if (activeChannel === ALL_CHANNELS) return rows;
+    return rows.filter((r) => byId.get(r.id)?.channel.key === activeChannel);
+  }, [rows, byId, activeChannel]);
+
   const exportFiltered = useMemo(() => {
-    if (exportFilter === "all") return rows;
+    if (exportFilter === "all") return channelFiltered;
     const target = exportFilter === "exported";
-    return rows.filter((r) => byId.get(r.id)?.exportedToML === target);
-  }, [rows, byId, exportFilter]);
+    return channelFiltered.filter((r) => byId.get(r.id)?.exportedToML === target);
+  }, [channelFiltered, byId, exportFilter]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return exportFiltered;
     const q = search.toLowerCase();
     return exportFiltered.filter((r) =>
-      COLUMNS.some((c) => r[c.key].toLowerCase().includes(q))
+      TABLE_COLUMNS.some((c) => r[c.key].toLowerCase().includes(q))
     );
   }, [exportFiltered, search]);
 
@@ -309,7 +372,7 @@ export default function AdminClaimsPage() {
   // Reset to first page when search/filter changes
   useEffect(() => {
     setPage(0);
-  }, [search, exportFilter]);
+  }, [search, exportFilter, activeChannel]);
 
   // ── Sort handler ───────────────────────────────────────────────────────────
 
@@ -510,6 +573,27 @@ export default function AdminClaimsPage() {
                     </button>
                   ))}
                 </div>
+                <div
+                  role="group"
+                  aria-label="Filtrer par canal"
+                  className="inline-flex self-start flex-wrap rounded-lg border border-rule bg-paper p-0.5"
+                >
+                  {[{ key: ALL_CHANNELS, label: "Tous les canaux" }, ...channels].map((channel) => (
+                    <button
+                      key={channel.key}
+                      type="button"
+                      onClick={() => setChannelFilter(channel.key)}
+                      aria-pressed={activeChannel === channel.key}
+                      className={`whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+                        activeChannel === channel.key
+                          ? "bg-accent/8 text-accent"
+                          : "text-muted hover:text-ink-2"
+                      }`}
+                    >
+                      {channel.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="relative w-full sm:w-64">
                   <Search
                     size={14}
@@ -534,10 +618,10 @@ export default function AdminClaimsPage() {
             {/* Data table */}
             <div className="bg-paper border border-rule rounded-lg">
               <div className="overflow-x-auto">
-                <table className="w-full" style={{ minWidth: "2800px" }}>
+                <table className="w-full" style={{ minWidth: "2920px" }}>
                   <thead className="bg-paper-2 border-b border-rule">
                     <tr>
-                      {COLUMNS.map((col) => {
+                      {TABLE_COLUMNS.map((col) => {
                         const isActive = sortKey === col.key;
                         return (
                           <th
@@ -567,10 +651,12 @@ export default function AdminClaimsPage() {
                     {paginated.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={COLUMNS.length}
+                          colSpan={TABLE_COLUMNS.length}
                           className="px-4 py-12 text-center text-sm text-muted"
                         >
-                          {exportFilter === "all"
+                          {activeChannel !== ALL_CHANNELS
+                            ? `Aucune réclamation du canal « ${activeChannelLabel} » pour ces filtres.`
+                            : exportFilter === "all"
                             ? `Aucun résultat pour "${search}"`
                             : exportFilter === "exported"
                               ? "Aucune réclamation exportée pour le moment."
@@ -592,7 +678,7 @@ export default function AdminClaimsPage() {
                                 : undefined
                             }
                           >
-                            {COLUMNS.map((col) => (
+                            {TABLE_COLUMNS.map((col) => (
                               <td
                                 key={col.key}
                                 className={`px-4 py-3 text-sm whitespace-nowrap ${

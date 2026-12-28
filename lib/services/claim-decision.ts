@@ -37,6 +37,7 @@ import { notifyCustomer } from '@/lib/services/notification'
 import { checkReturnPolicy } from '@/lib/services/return-policy'
 import { categoryRestriction } from '@/lib/category-rules'
 import { log } from '@/lib/logger'
+import { returnDelayDays } from '@/lib/utils'
 import { shipmentBlocksAutoApproval, type ShipmentReviewState } from '@/lib/delivery/shipment-review'
 import { TYPE_TO_RESOLUTION, VENDOR_DECISIONS, type AIDecision } from '@/lib/constants'
 import type { MLPredictionOutput } from '@/lib/services/ml'
@@ -73,8 +74,10 @@ export interface DecidableClaim {
   status:        'PENDING' | 'APPROVED' | 'REJECTED' | 'IN_PROGRESS'
   type:          'EXCHANGE' | 'REFUND' | 'REPAIR' | null
   orderDate:     Date | null
-  /** Date de livraison relevée chez le transporteur : prime sur `orderDate` pour le délai. */
+  /** Date de livraison relevée chez le transporteur : prime sur les deux autres dates pour le délai. */
   deliveredAt?:  Date | null
+  /** Date de livraison donnée par la boutique, utilisée sans `deliveredAt`. */
+  deliveryDate:  Date | null
   /** Colis vérifié chez le transporteur : avec réserve, aucune approbation automatique. */
   shipment?:     ShipmentReviewState | null
   /** Portail sans compte : false (« téléphone non vérifié »), aucune approbation automatique. */
@@ -278,19 +281,16 @@ export function recommendationRecord(recommendation: ResolutionRecommendation): 
 /**
  * Drapeau « remboursement éligible » — informatif pour le vendeur. Il ne
  * modifie ni le statut, ni aiDecision, ni claim.type.
- * Délai compté depuis la livraison quand le transporteur l'a donnée, sinon
- * depuis la date de commande.
+ * Délai compté depuis la livraison relevée chez le transporteur, sinon depuis
+ * les dates de la boutique (`returnDelayDays`).
  */
 export function isRefundEligible(
-  claim:           { type?: string | null; orderDate?: Date | null; deliveredAt?: Date | null },
+  claim:           { type?: string | null; orderDate?: Date | null; deliveryDate?: Date | null; deliveredAt?: Date | null },
   decision:        string | null,
   returnPolicy:    Parameters<typeof checkReturnPolicy>[0],
   productCategory: string | null | undefined,
 ): boolean {
-  const delayFrom    = claim.deliveredAt ?? claim.orderDate
-  const daysToReturn = delayFrom
-    ? Math.max(0, Math.floor((Date.now() - delayFrom.getTime()) / 86_400_000))
-    : 0
+  const daysToReturn = returnDelayDays(claim)
   return (
     claim.type === 'REFUND' &&
     decision !== 'Reject' &&

@@ -47,6 +47,7 @@ const claimEnAttente = {
   status:        'PENDING' as const,
   type:          'EXCHANGE' as const,
   orderDate:     new Date('2026-08-01'),
+  deliveryDate:  null as Date | null,
   prediction:    { shopName: 'Ma Boutique' },
   customerName:  'Client Test',
   customerEmail: 'client@example.com',
@@ -242,6 +243,49 @@ describe('applyMLDecision', () => {
   })
 
   // ── Garde-fous du refus automatique ─────────────────────────────────────
+  it.each([
+    { cas: 'livrée il y a 2 jours',      livreeDepuis: 2,    eligible: true },
+    { cas: 'livrée il y a 15 jours',     livreeDepuis: 15,   eligible: false },
+    { cas: 'date de livraison inconnue', livreeDepuis: null, eligible: false },
+  ])('remboursement éligible, commande de 22 jours et délai de 14, $cas : $eligible', async ({ livreeDepuis, eligible }) => {
+    const ilYA = (jours: number) => new Date(Date.now() - jours * 86_400_000)
+    const { applyMLDecision } = await import('@/lib/services/claim-decision')
+    const r = await applyMLDecision(
+      {
+        ...claimEnAttente,
+        type:         'REFUND',
+        orderDate:    ilYA(22),
+        deliveryDate: livreeDepuis === null ? null : ilYA(livreeDepuis),
+      },
+      predictionML('Exchange'),
+      { returnPolicy: policy as never, origin: 'ingestion' },
+    )
+
+    expect(r.refundEligible).toBe(eligible)
+  })
+
+  it.each([
+    { cas: 'transporteur récent, boutique ancienne', releveeDepuis: 2,    annonceeDepuis: 20, eligible: true },
+    { cas: 'transporteur ancien, boutique récente',  releveeDepuis: 20,   annonceeDepuis: 2,  eligible: false },
+    { cas: 'pas de date du transporteur',            releveeDepuis: null, annonceeDepuis: 2,  eligible: true },
+  ])('délai : deliveredAt prime sur deliveryDate — $cas : $eligible', async ({ releveeDepuis, annonceeDepuis, eligible }) => {
+    const ilYA = (jours: number) => new Date(Date.now() - jours * 86_400_000)
+    const { applyMLDecision } = await import('@/lib/services/claim-decision')
+    const r = await applyMLDecision(
+      {
+        ...claimEnAttente,
+        type:         'REFUND',
+        orderDate:    ilYA(30),
+        deliveryDate: ilYA(annonceeDepuis),
+        deliveredAt:  releveeDepuis === null ? null : ilYA(releveeDepuis),
+      },
+      predictionML('Exchange'),
+      { returnPolicy: policy as never, origin: 'ingestion' },
+    )
+
+    expect(r.refundEligible).toBe(eligible)
+  })
+
   it('ne refuse pas automatiquement un Reject de confiance insuffisante, ni ne l\'approuve en AI_AUTO', async () => {
     const { applyMLDecision } = await import('@/lib/services/claim-decision')
     const r = await applyMLDecision(

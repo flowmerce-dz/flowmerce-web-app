@@ -116,6 +116,8 @@ export interface IngestClaimInput {
   source:        'API' | 'HOSTED_PAGE'
   ipAddress?:    string | null
   orderDate?:    Date | null
+  // Livraison, si la boutique l'a donnée : le délai de retour en part.
+  deliveryDate?: Date | null
 
   // Instant où le client final a explicitement accepté le traitement de ses
   // données. Exigé sur les deux canaux : le portail hébergé le recueille avec
@@ -311,6 +313,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           customerPhone: customerPhoneNorm,
           productName:   input.productName.trim(),
           orderDate:     input.orderDate ?? null,
+          deliveryDate:  input.deliveryDate ?? null,
           type:          input.type,
           description:   input.description,
           source:        input.source,
@@ -473,6 +476,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           deliveredAt:   shipment?.deliveredAt ?? null,
           shipment,
           customerPhoneVerified: input.customerPhoneVerified ?? null,
+          deliveryDate:  input.deliveryDate ?? null,
           prediction:    claim.prediction,
           customerName:  claim.customerName,
           customerEmail: claim.customerEmail,

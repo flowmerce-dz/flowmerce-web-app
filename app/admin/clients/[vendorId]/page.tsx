@@ -276,7 +276,7 @@ export default async function AdminVendorDetailPage({
                 <div>
                   <dt className="text-xs text-muted mb-0.5">Adresse</dt>
                   <dd className="text-sm font-medium text-ink">
-                    {vendor.address}
+                    {vendor.address ?? "—"}
                   </dd>
                 </div>
               </div>

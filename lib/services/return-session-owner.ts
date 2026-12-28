@@ -7,14 +7,20 @@
 //   · portail public sans compte (`/r/<publicSlug>`) : `merchantId` désigne
 //     directement le marchand, aucune clé API.
 //
-// Même contrôle d'accès pour les deux : marchand APPROVED, et clé active pour
-// le canal par clé API (comportement d'origine, inchangé).
+// Même contrôle d'accès pour les deux : marchand APPROVED. Pour le canal par clé
+// API, en plus : clé active et, si elle a été émise pour une plateforme
+// partenaire, plateforme APPROVED.
 
 import type { Prisma, ReturnPolicy, Vendor } from '@prisma/client'
 
 /** `include` Prisma qui charge les deux origines possibles. */
 export const RETURN_SESSION_OWNER_INCLUDE = {
-  vendor:   { include: { vendor: { include: { returnPolicy: true } } } },
+  vendor: {
+    include: {
+      vendor:     { include: { returnPolicy: true } },
+      partnerApp: { select: { status: true } },
+    },
+  },
   merchant: { include: { returnPolicy: true } },
 } satisfies Prisma.ReturnSessionInclude
 
@@ -28,12 +34,15 @@ export type ReturnSessionOwner =
       apiKeyId: string | null
       vendor:   Vendor & { returnPolicy: ReturnPolicy | null }
     }
-  | { ok: false; reason: 'api_key_inactive' | 'vendor_not_approved' | 'no_owner' }
+  | { ok: false; reason: 'api_key_inactive' | 'partner_suspended' | 'vendor_not_approved' | 'no_owner' }
 
 export function returnSessionOwner(session: Pick<SessionWithOwner, 'vendor' | 'merchant'>): ReturnSessionOwner {
   const apiKey = session.vendor
   if (apiKey) {
     if (!apiKey.isActive) return { ok: false, reason: 'api_key_inactive' }
+    if (apiKey.partnerAppId !== null && apiKey.partnerApp?.status !== 'APPROVED') {
+      return { ok: false, reason: 'partner_suspended' }
+    }
     if (apiKey.vendor.status !== 'APPROVED') return { ok: false, reason: 'vendor_not_approved' }
     return { ok: true, vendorId: apiKey.vendorId, apiKeyId: apiKey.id, vendor: apiKey.vendor }
   }

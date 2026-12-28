@@ -126,6 +126,7 @@ async function resolveFromSession(token: string): Promise<ResolveResult> {
     productQuantity: session.productQuantity,
     orderTotal:      session.orderTotal,
     orderDate:       session.orderDate,
+    deliveryDate:    session.deliveryDate,
     shopName:        session.shopName,
     // Portail sans compte seulement (null pour une session par clé API).
     trackingNumber:        session.trackingNumber,

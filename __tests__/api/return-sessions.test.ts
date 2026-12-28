@@ -186,6 +186,47 @@ describe('POST /api/return-sessions — fenêtre de retour', () => {
   })
 })
 
+describe('POST /api/return-sessions — date de livraison', () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+
+  beforeEach(() => { vendor.returnPolicy = { maxClaimDays: 14 } })
+
+  it('livrée récemment : la date est gardée, et le délai part de la livraison', async () => {
+    const delivered = daysAgo(2)
+    const res = await callPost({ ...REQUIRED, order_date: daysAgo(22), delivery_date: delivered })
+
+    expect(res.status).toBe(201)
+    expect((await res.json()).out_of_window).toBe(false)
+    expect(createdSession().deliveryDate).toEqual(new Date(delivered))
+  })
+
+  it('livrée il y a trop longtemps : signalé', async () => {
+    const res = await callPost({ ...REQUIRED, delivery_date: daysAgo(15) })
+
+    expect(res.status).toBe(201)
+    expect((await res.json()).out_of_window).toBe(true)
+  })
+
+  it.each([undefined, null, ''])('sans date (%s) : comme avant, depuis la commande', async (delivery_date) => {
+    const res = await callPost({ ...REQUIRED, order_date: daysAgo(22), delivery_date })
+
+    expect(res.status).toBe(201)
+    expect((await res.json()).out_of_window).toBe(true)
+    expect(createdSession().deliveryDate).toBeNull()
+  })
+
+  it.each([
+    ['hier', 'delivery_date invalide (date ISO-8601 attendue)'],
+    ['2999-01-01', 'delivery_date ne peut pas être dans le futur'],
+  ])('« %s » : refusée, et la raison nomme le champ', async (delivery_date, error) => {
+    const res = await callPost({ ...REQUIRED, delivery_date })
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error })
+    expect(mockSessionCreate).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /api/return-sessions — journal', () => {
   // Le jeton du lien vaut autorisation de déposer une réclamation : il ne doit
   // pas finir dans les journaux (console → journaux de l'hébergeur).

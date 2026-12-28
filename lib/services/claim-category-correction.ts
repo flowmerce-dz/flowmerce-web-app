@@ -56,7 +56,8 @@ export async function correctClaimCategory(input: {
     where:  { id: input.claimId },
     select: {
       id: true, vendorId: true, status: true, policyRejected: true,
-      prediction: true, aiDecision: true, aiScore: true, type: true, orderDate: true,
+      prediction: true, aiDecision: true, aiScore: true, type: true,
+      orderDate: true, deliveryDate: true,
       resolutionSource: true,
       shipment: { select: { deliveredAt: true } },
     },

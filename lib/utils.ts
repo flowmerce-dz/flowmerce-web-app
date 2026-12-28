@@ -93,10 +93,33 @@ export function parseOrderDate(value: unknown, now: Date = new Date()): OrderDat
   return { ok: true, date };
 }
 
-/** Jours écoulés depuis la commande, 0 si la date est absente. */
-export function daysSinceOrder(orderDate: Date | null, now: Date = new Date()): number {
-  if (!orderDate) return 0;
-  return Math.max(0, Math.floor((now.getTime() - orderDate.getTime()) / 86_400_000));
+/**
+ * Jours comptés dans le délai de retour : depuis la livraison, ou depuis la commande
+ * si la boutique ne donne pas la livraison ; 0 sans aucune date. La plus récente des
+ * deux compte : une livraison datée d'avant la commande (commande importée) ne
+ * raccourcit pas le délai du client.
+ */
+export function daysSinceDelivery(
+  orderDate: Date | null,
+  deliveryDate: Date | null,
+  now: Date = new Date(),
+): number {
+  const start = Math.max(orderDate?.getTime() ?? -Infinity, deliveryDate?.getTime() ?? -Infinity);
+  if (start === -Infinity) return 0;
+  return Math.max(0, Math.floor((now.getTime() - start) / 86_400_000));
+}
+
+/**
+ * Règle unique du délai de retour : `deliveredAt`, relevée chez le transporteur,
+ * prime ; sinon les dates données par la boutique (`daysSinceDelivery`).
+ */
+export function returnDelayDays(
+  dates: { deliveredAt?: Date | null; orderDate?: Date | null; deliveryDate?: Date | null },
+  now: Date = new Date(),
+): number {
+  return dates.deliveredAt
+    ? daysSinceDelivery(null, dates.deliveredAt, now)
+    : daysSinceDelivery(dates.orderDate ?? null, dates.deliveryDate ?? null, now);
 }
 
 export function formatDate(date: Date | string): string {

@@ -40,6 +40,7 @@ const claimBloquee = {
   status:        'PENDING',
   type:          'EXCHANGE',
   orderDate:     new Date('2026-08-01'),
+  deliveryDate:  null as Date | null,
   prediction:    { shopName: 'Ma Boutique' },
   customerName:  'Client Test',
   customerEmail: 'client@example.com',
@@ -175,6 +176,23 @@ describe('GET /api/cron/retry-ml', () => {
       expect.objectContaining({ data: expect.objectContaining({ status: 'APPROVED' }) }),
     )
     expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it('compte le délai depuis la livraison, comme à la soumission', async () => {
+    const ilYA = (jours: number) => new Date(Date.now() - jours * 86_400_000)
+    mockPrisma.claim.findMany.mockResolvedValue([
+      { ...claimBloquee, type: 'REFUND', orderDate: ilYA(22), deliveryDate: ilYA(2) },
+    ])
+    mockML.callMLPredict.mockResolvedValue({
+      ok: true,
+      prediction: { resolution: { prediction: 'Exchange', probabilities: { Exchange: 0.9 } } },
+    })
+
+    const { GET } = await import('@/app/api/cron/retry-ml/route')
+    await GET(requete())
+
+    expect(mockPrisma.claim.findMany.mock.calls[0][0].select.deliveryDate).toBe(true)
+    expect(mockPrisma.claim.update.mock.calls[0][0].data.prediction.refundEligible).toBe(true)
   })
 
   it('compte les échecs sans toucher au statut', async () => {
