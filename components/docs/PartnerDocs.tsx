@@ -166,7 +166,8 @@ const STATUS_RESPONSE = `{
   "partner": { "status": "APPROVED" },
   "vendor": { "id": "clxxxxxxxx", "status": "APPROVED" },
   "link": { "status": "ACTIVE", "linked_at": "2027-01-15T10:30:00.000Z" },
-  "free_until": "2027-06-30"
+  "free_until": "2027-06-30",
+  "return_page": { "url": "${BASE}/r/caba-store", "ready": true }
 }`
 
 const REVOKE_CURL = `curl -X POST ${BASE}/api/partners/revoke \\
@@ -432,6 +433,14 @@ export function PartnerDocs() {
             en attente obtient quand même une réponse. <Mono>link.status</Mono> : <Mono>ACTIVE</Mono>.{' '}
             <Mono>free_until</Mono> : date (AAAA-MM-JJ) jusqu’à laquelle la connexion est gratuite, ou{' '}
             <Mono>null</Mono> si aucune date n’est définie.
+          </P>
+          <P>
+            <Mono>return_page</Mono> : page de retours publique du vendeur, que ses clients ouvrent sans compte.{' '}
+            <Mono>url</Mono> : son adresse absolue, à afficher au vendeur pour qu’il la place sur sa boutique.{' '}
+            <Mono>ready</Mono> : <Mono>true</Mono> si la page accepte des demandes (compte approuvé et au moins une société
+            de livraison active) ; <Mono>false</Mono> sinon, la page indique alors aux clients que les retours en ligne ne
+            sont pas disponibles. <Mono>return_page</Mono> vaut <Mono>null</Mono> si l’adresse ne peut pas être calculée
+            ; le reste de la réponse est inchangé.
           </P>
         </Section>
 

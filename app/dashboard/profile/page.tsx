@@ -9,8 +9,8 @@ import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
 import { isVendorCategory } from "@/lib/vendor-categories";
-import { env } from "@/lib/env";
 import { ensureVendorPublicSlug } from "@/lib/services/public-slug";
+import { publicReturnUrl } from "@/lib/services/public-return-url";
 import { PublicReturnLink } from "@/components/vendor/PublicReturnLink";
 import { ProfileForm } from "./ProfileForm";
 
@@ -48,7 +48,7 @@ export default async function ProfilePage() {
   // création du compte (ou par la migration pour les comptes existants) ; un
   // compte créé entre les deux le reçoit ici, une fois. Jamais modifié ensuite.
   const slug = await ensureVendorPublicSlug(vendor.id).catch(() => null);
-  const publicUrl = slug ? `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "")}/r/${slug}` : null;
+  const publicUrl = slug ? publicReturnUrl(slug) : null;
 
   return (
     <div className="w-full max-w-3xl p-5 sm:p-10">

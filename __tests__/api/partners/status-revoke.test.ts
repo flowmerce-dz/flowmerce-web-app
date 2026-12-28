@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   rateLimit:      vi.fn(),
   freeUntil:      vi.fn(),
   logError:       vi.fn(),
+  ensureSlug:     vi.fn(),
+  portalVendor:   vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => {
@@ -32,6 +34,9 @@ vi.mock('@/lib/prisma', () => {
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: (...a: unknown[]) => h.rateLimit(...a) }))
 vi.mock('@/lib/partners/free-until', () => ({ getFreeUntil: () => h.freeUntil() }))
 vi.mock('@/lib/logger', () => ({ log: { error: h.logError, warn: vi.fn(), info: vi.fn() } }))
+vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.test/' } }))
+vi.mock('@/lib/services/public-slug', () => ({ ensureVendorPublicSlug: (...a: unknown[]) => h.ensureSlug(...a) }))
+vi.mock('@/lib/services/public-return', () => ({ findPortalVendor: (...a: unknown[]) => h.portalVendor(...a) }))
 
 import { GET } from '@/app/api/partners/status/route'
 import { POST } from '@/app/api/partners/revoke/route'
@@ -75,6 +80,8 @@ beforeEach(() => {
   h.auditCreate.mockResolvedValue({})
   h.rateLimit.mockResolvedValue(true)
   h.freeUntil.mockReturnValue(null)
+  h.ensureSlug.mockResolvedValue('caba-store')
+  h.portalVendor.mockResolvedValue({ status: 'open', vendorId: 'v1', companyName: 'Caba Store', providers: ['ZR_EXPRESS'] })
 })
 
 describe('GET /api/partners/status', () => {
@@ -87,8 +94,33 @@ describe('GET /api/partners/status', () => {
       vendor: { id: 'v1', status: 'PENDING' },
       link: { status: 'ACTIVE', linked_at: '2026-11-01T10:00:00.000Z' },
       free_until: null,
+      return_page: { url: 'https://app.test/r/caba-store', ready: true },
     })
     expect(h.rateLimit).toHaveBeenCalledWith('partners:status:k1', 120, 60_000)
+    expect(h.ensureSlug).toHaveBeenCalledWith('v1')
+    expect(h.portalVendor).toHaveBeenCalledWith('caba-store')
+  })
+
+  it('return_page.ready faux quand le portail est fermé (compte non approuvé ou aucun transporteur)', async () => {
+    h.portalVendor.mockResolvedValue({ status: 'closed', companyName: 'Caba Store' })
+    expect((await (await getStatus()).json()).return_page).toEqual({ url: 'https://app.test/r/caba-store', ready: false })
+  })
+
+  it('return_page null sans slug (vendeur introuvable)', async () => {
+    h.ensureSlug.mockResolvedValue(null)
+    expect((await (await getStatus()).json()).return_page).toBeNull()
+    expect(h.portalVendor).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['attribution du slug', () => h.ensureSlug.mockRejectedValue(new Error('db down'))],
+    ['état du portail',     () => h.portalVendor.mockRejectedValue(new Error('db down'))],
+  ])('erreur sur %s : return_page null, journalisée, statut 200 inchangé', async (_label, fail) => {
+    fail()
+    const res = await getStatus()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ link: { status: 'ACTIVE' }, return_page: null })
+    expect(h.logError).toHaveBeenCalledWith('partners-status.return_page_error', { err: 'db down' })
   })
 
   it('free_until renvoyé quand défini', async () => {
