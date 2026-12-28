@@ -12,7 +12,8 @@ import { NextRequest, NextResponse }    from "next/server";
 import { Prisma }                        from "@prisma/client";
 import { prisma }                        from "@/lib/prisma";
 import { validateApiKey }                from "@/lib/api-key-auth";
-import { findFraudRecord, computeFraudScore } from "@/lib/fraud-score";
+import { findFraudRecord }               from "@/lib/fraud-score";
+import { computeCustomerFraudScore }     from "@/lib/services/customer-fraud-score";
 import { callMLPredict }                 from "@/lib/services/ml";
 import { checkReturnPolicy }             from "@/lib/services/return-policy";
 import {
@@ -196,11 +197,22 @@ export async function POST(req: NextRequest) {
   // Sans identification du client, le score fourni par l'appelant est conservé
   // tel quel — il n'est plus écrasé par 0, ce qui neutralisait `Is_Suspicious`
   // et `fraud_score_bin` à chaque prédiction.
+  //
+  // Le score est corrigé des retours expliqués par un problème produit, par la
+  // même fonction que l'ingestion : un même client obtient le même score par
+  // les deux parcours. Si la lecture de ces retours échoue, score brut. Seule
+  // la valeur du score est renvoyée : rien des retours lus, qui peuvent
+  // appartenir à d'autres boutiques.
   let fraudScoreSource: "flowmerce_network" | "caller" | "default" = "caller";
   if (rawBody.customer_email || rawBody.customer_phone) {
     const fraudRecord = await findFraudRecord(rawBody.customer_email, rawBody.customer_phone);
     if (fraudRecord) {
-      rawBody.Fraud_Score = computeFraudScore(fraudRecord);
+      const { adjusted } = await computeCustomerFraudScore(
+        fraudRecord,
+        { email: rawBody.customer_email, phone: rawBody.customer_phone },
+        { origin: "api_predict", vendorId: keyRecord.vendorId },
+      );
+      rawBody.Fraud_Score = adjusted.adjustedScore;
       fraudScoreSource = "flowmerce_network";
     }
   }
@@ -285,7 +297,8 @@ export async function GET() {
       fraud_score:
         "Fourni `customer_email` ou `customer_phone`, le score de fraude " +
         "cross-boutique de Flowmerce remplace la valeur transmise (`source: " +
-        "flowmerce_network`). Sans identification, la valeur transmise est " +
+        "flowmerce_network`), corrigé des retours précédents expliqués par un " +
+        "problème produit. Sans identification, la valeur transmise est " +
         "conservée telle quelle. Aucun enregistrement client n'est créé par cet endpoint.",
       customer_satisfaction:
         "N'appartient plus au contrat : Flowmerce ne mesure aucune satisfaction. " +

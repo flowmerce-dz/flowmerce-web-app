@@ -143,7 +143,7 @@ export function StatusBadge({ status, label }: { status: string; label: string }
 
 /**
  * Bandes de risque alignées sur les seuils configurables réels
- * (FRAUD_LEVELS : 40 flexible, 70 équilibré, 85 strict) et sur ce qu'affiche
+ * (FRAUD_LEVELS : 40 strict, 70 équilibré, 85 flexible) et sur ce qu'affiche
  * la page publique. Le tableau de bord utilisait auparavant 35 et 60, deux
  * valeurs qui ne correspondaient à aucun réglage du produit.
  */

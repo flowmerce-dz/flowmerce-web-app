@@ -191,48 +191,12 @@ type Policy = {
   fraudReturnThreshold:    number;
 };
 
-type FraudLevel = "STRICT" | "BALANCED" | "FLEXIBLE";
-
-const FRAUD_LEVELS: {
-  id: FraudLevel;
-  label: string;
-  tagline: string;
-  impact: string;
-  warning?: string;
-  threshold: number;
-  badge?: string;
-}[] = [
-  {
-    id: "STRICT",
-    label: "Strict",
-    tagline: "Réduit fortement les abus",
-    impact: "Meilleure protection de vos revenus",
-    warning: "Peut bloquer certains clients légitimes",
-    threshold: 85,
-  },
-  {
-    id: "BALANCED",
-    label: "Équilibré",
-    tagline: "Bon compromis sécurité / ventes",
-    impact: "Idéal pour la grande majorité des boutiques",
-    threshold: 70,
-    badge: "Recommandé",
-  },
-  {
-    id: "FLEXIBLE",
-    label: "Flexible",
-    tagline: "Favorise les ventes",
-    impact: "Moins de friction, meilleure conversion",
-    warning: "Accepte davantage de risques d'abus",
-    threshold: 40,
-  },
-];
-
-function thresholdToLevel(t: number): FraudLevel {
-  if (t >= 80) return "STRICT";
-  if (t >= 55) return "BALANCED";
-  return "FLEXIBLE";
-}
+// Niveaux et conversion seuil → niveau : lib/fraud-levels.ts, partagé avec la
+// fiche admin (app/admin/clients/[vendorId]). Un client est suspect quand
+// Fraud_Score >= seuil : plus le seuil est bas, plus on alerte.
+import { FRAUD_LEVELS, fraudLevelFor, thresholdToLevel } from "@/lib/fraud-levels";
+// FRAUD_LEVELS : Strict = 40, Équilibré = 70 (recommandé), Flexible = 85.
+// thresholdToLevel : moins de 55 = STRICT, de 55 à 79 = BALANCED, 80 et plus = FLEXIBLE.
 
 const defaultPolicy: Policy = {
   allowRefusalOnDelivery: false,
@@ -337,7 +301,7 @@ export default function ReturnPolicyPage() {
     setPolicy((p) => ({ ...p, [key]: value }));
 
   const currentFraudLevel = thresholdToLevel(policy.fraudScoreThreshold);
-  const fraudLevelLabel   = FRAUD_LEVELS.find((f) => f.id === currentFraudLevel)?.label ?? "Équilibré";
+  const fraudLevelLabel   = fraudLevelFor(policy.fraudScoreThreshold).label;
 
   const handleSubmit = async () => {
     setSaving(true);

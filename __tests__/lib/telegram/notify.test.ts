@@ -64,6 +64,48 @@ describe('telegramWelcomeCustomer — le client rejoint le bot client', () => {
     }))
   })
 
+  describe('note jointe à la décision', () => {
+    const INTERNAL = 'Client connu pour abus, ne pas lui dire.'
+    const T0 = '2026-12-03T10:00:00.000Z'
+    const T1 = '2026-12-04T10:00:00.000Z'
+    async function welcomeText(prediction: unknown) {
+      m.prisma.claim.findUnique.mockResolvedValue(claim({ aiDecision: 'Repair', prediction }))
+      await telegramWelcomeCustomer(link)
+      expect(m.send).toHaveBeenCalledTimes(1)
+      return m.send.mock.calls[0][0].text as string
+    }
+
+    it('motif d’une correction (note interne) : jamais envoyé', async () => {
+      const text = await welcomeText({ override: { resolution: 'Repair', mlDecision: 'Exchange', note: INTERNAL, at: T1, by: 'u1' } })
+      expect(text).toContain('Repair approved')
+      expect(text).not.toContain(INTERNAL)
+    })
+
+    it('commentaire de la décision : envoyé, avec changement de la recommandation', async () => {
+      const text = await welcomeText({
+        override:   { resolution: 'Repair', mlDecision: 'Exchange', note: 'Réparation plutôt', at: T0, by: 'u1' },
+        vendorNote: 'Réparation plutôt', vendorNoteAt: T0,
+      })
+      expect(text).toContain('Réparation plutôt')
+    })
+
+    it('commentaire suivi d’une correction : ni le commentaire, ni le motif interne', async () => {
+      const text = await welcomeText({
+        override:   { resolution: 'Repair', mlDecision: 'Exchange', note: INTERNAL, at: T1, by: 'u1' },
+        vendorNote: 'Échange accordé', vendorNoteAt: T0,
+      })
+      expect(text).toContain('Repair approved')
+      expect(text).not.toContain('Échange accordé')
+      expect(text).not.toContain(INTERNAL)
+    })
+
+    it('donnée mal formée : décision envoyée, sans note', async () => {
+      const text = await welcomeText({ vendorNote: ['x'], override: { at: 'hier' } })
+      expect(text).toContain('Repair approved')
+      expect(m.logNotif).toHaveBeenCalledWith(expect.objectContaining({ kind: 'DECISION', ok: true }))
+    })
+  })
+
   it('refus (d’office ou du modèle) : annoncé comme tel', async () => {
     m.prisma.claim.findUnique.mockResolvedValue(claim({ status: 'REJECTED', aiDecision: 'Reject' }))
     await telegramWelcomeCustomer(link)

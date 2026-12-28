@@ -21,6 +21,7 @@ import { env } from '@/lib/env'
 import { isVendorDecision, type ClaimTypeValue, type VendorDecision } from '@/lib/constants'
 import { extractReturnReason } from '@/lib/services/product-returns'
 import { logNotification } from '@/lib/services/notification-log'
+import { customerVisibleNote } from '@/lib/claim-customer-note'
 import { isTelegramConfigured, sendTelegramMessage, type TelegramBot } from './client'
 import { customerRecipients, revokeChat, telegramChatHash, touchLinks, vendorRecipients } from './links'
 import {
@@ -104,15 +105,6 @@ export async function telegramNotifyVendorNewClaim(
   }
 }
 
-/** Note du marchand jointe à la décision, telle que l'enregistre PATCH /api/claims/[claimId]. */
-function decisionNote(prediction: unknown): string | null {
-  if (!prediction || typeof prediction !== 'object') return null
-  const p = prediction as { vendorNote?: unknown; override?: { note?: unknown } }
-  if (typeof p.vendorNote === 'string' && p.vendorNote.trim()) return p.vendorNote
-  if (typeof p.override?.note === 'string' && p.override.note.trim()) return p.override.note
-  return null
-}
-
 /**
  * Le client vient de rejoindre le bot client :
  *   · réclamation déjà tranchée → la décision (partie avant la liaison, sans
@@ -172,7 +164,8 @@ export async function telegramWelcomeCustomer(
         customerName: claim.customerName,
         status:       claim.status,
         decision:     isVendorDecision(claim.aiDecision) ? claim.aiDecision : null,
-        note:         decisionNote(claim.prediction),
+        // Jamais `override.note` : il peut porter le motif interne d'une correction.
+        note:         customerVisibleNote(claim.prediction),
       }),
       { claimId: claim.id, kind: 'DECISION', recipient: 'CUSTOMER' },
     )
