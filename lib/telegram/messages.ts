@@ -229,6 +229,156 @@ export function customerDecisionMessage(c: {
   return { text, buttons: [MENU_BUTTON] }
 }
 
+// ── Opérations logistiques (transporteur) ───────────────────────────────────
+
+/** Type d'opération logistique (miroir de l'enum Prisma DeliveryOperationType). */
+export type LogisticsOperationType = 'EXCHANGE' | 'REFUND' | 'REPAIR_PICKUP' | 'REPAIR_RESEND'
+
+const fmtDa = (amount: number) => `${amount.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} DA`
+
+const LOGISTICS_CREATED_TEXT: Record<LogisticsOperationType, (amount: string | null) => Label> = {
+  EXCHANGE: (amount) => ({
+    ar: `🔄 سيقوم عون التوصيل بتسليمكم المنتج الجديد. يرجى تسليمه المنتج القديم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `🔄 A courier will deliver your new product. Please hand the old product to the courier.${amount ? ` Amount to pay on delivery: <b>${amount}</b>.` : ''}`,
+    fr: `🔄 Un livreur va vous apporter le nouveau produit. Remettez l’ancien produit au livreur.${amount ? ` Montant à régler à la livraison : <b>${amount}</b>.` : ''}`,
+  }),
+  REFUND: (amount) => ({
+    ar: `💸 سيمر عون التوصيل لاسترجاع المنتج. سلّموه المنتج${amount ? ` وسيعيد لكم <b>${amount}</b>` : ''}.`,
+    en: `💸 A courier will come to collect the product. Hand it over${amount ? ` and the courier will give you back <b>${amount}</b>` : ''}.`,
+    fr: `💸 Un livreur va passer récupérer le produit. Remettez-le-lui${amount ? ` : le livreur vous rendra <b>${amount}</b>` : ''}.`,
+  }),
+  REPAIR_PICKUP: () => ({
+    ar: '🛠 سيمر عون التوصيل لاسترجاع المنتج من أجل إصلاحه. يرجى تسليمه المنتج.',
+    en: '🛠 A courier will come to collect the product for repair. Please hand it over.',
+    fr: '🛠 Un livreur va passer récupérer le produit pour réparation. Remettez-le-lui.',
+  }),
+  REPAIR_RESEND: (amount) => ({
+    ar: `📦 منتجكم المُصلَح في الطريق إليكم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `📦 Your repaired product is on its way.${amount ? ` Amount to pay on delivery: <b>${amount}</b>.` : ''}`,
+    fr: `📦 Votre produit réparé est en route.${amount ? ` Montant à régler à la livraison : <b>${amount}</b>.` : ''}`,
+  }),
+}
+
+const LOGISTICS_COMPLETED_TEXT: Record<Exclude<LogisticsOperationType, 'REPAIR_PICKUP'>, Label> = {
+  EXCHANGE:      { ar: '✅ تم إنهاء الاستبدال.', en: '✅ Your exchange is complete.', fr: '✅ Votre échange est terminé.' },
+  REFUND:        { ar: '✅ تم إنهاء الاسترجاع المالي.', en: '✅ Your refund is complete.', fr: '✅ Votre remboursement est terminé.' },
+  REPAIR_RESEND: { ar: '✅ تم تسليم منتجكم المُصلَح. انتهى الإصلاح.', en: '✅ Your repaired product has been delivered. The repair is complete.', fr: '✅ Votre produit réparé vous a été livré. La réparation est terminée.' },
+}
+
+// Colis créé en point relais (stop desk) : le client va le retirer, aucun livreur ne passe.
+const LOGISTICS_CREATED_STOPDESK_TEXT: Record<'EXCHANGE' | 'REPAIR_RESEND', (amount: string | null) => Label> = {
+  EXCHANGE: (amount) => ({
+    ar: `🔄 سيُرسَل منتجكم الجديد إلى نقطة الاستلام التي استلمتم فيها طلبيتكم. أحضروا المنتج القديم عند الاستلام.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `🔄 Your new product will be sent to the pickup point where you collected your order. Bring the old product when you pick it up.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
+    fr: `🔄 Votre nouveau produit va être envoyé au point relais où vous aviez retiré votre commande. Apportez l’ancien produit lors du retrait.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+  }),
+  REPAIR_RESEND: (amount) => ({
+    ar: `📦 سيُرسَل منتجكم المُصلَح إلى نقطة الاستلام التي استلمتم فيها طلبيتكم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
+    en: `📦 Your repaired product will be sent to the pickup point where you collected your order.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
+    fr: `📦 Votre produit réparé va être envoyé au point relais où vous aviez retiré votre commande.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+  }),
+}
+
+// Remboursement avec enlèvement : le livreur récupère le produit, la boutique
+// rembourse elle-même (colis + étape du marchand, ex. Ecotrack).
+const LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT = (amount: string | null): Label => ({
+  ar: `💸 سيمر عون التوصيل لاسترجاع المنتج. سلّموه المنتج. سيعيد لكم المتجر${amount ? ` <b>${amount}</b>` : ' المبلغ'} بنفسه عند استلامه.`,
+  en: `💸 A courier will come to collect the product. Hand it over. The shop will refund you${amount ? ` <b>${amount}</b>` : ''} itself once it receives it.`,
+  fr: `💸 Un livreur va passer récupérer le produit. Remettez-le-lui. La boutique vous remboursera${amount ? ` <b>${amount}</b>` : ''} elle-même à sa réception.`,
+})
+
+// Réparation où le client envoie lui-même le produit (étape manuelle, ex. MDM) :
+// aucun livreur ne passe, frais d'envoi à la charge du client.
+const LOGISTICS_CREATED_REPAIR_BY_CUSTOMER_TEXT: Label = {
+  ar: '🛠 أرسلوا المنتج بأنفسكم إلى المتجر عبر شركة النقل التي تختارونها. مصاريف الإرسال على عاتقكم. تواصلوا مع المتجر إن لم يكن لديكم عنوانه.',
+  en: '🛠 Please send the product to the shop yourself, with the carrier of your choice. Shipping costs are at your expense. Contact the shop if you do not have its address.',
+  fr: '🛠 Envoyez vous-même le produit à la boutique, avec le transporteur de votre choix. Les frais d’envoi sont à votre charge. Contactez la boutique si vous n’avez pas son adresse.',
+}
+
+// Remboursement fait par le marchand lui-même (étape manuelle).
+const LOGISTICS_REFUND_PAID_TEXT: Label = {
+  ar: '✅ قام المتجر بإرجاع المبلغ لكم.',
+  en: '✅ The shop has refunded you.',
+  fr: '✅ La boutique a effectué votre remboursement.',
+}
+
+const TRACKING_WORD: Label = { ar: 'رقم التتبع', en: 'Tracking number', fr: 'N° de suivi' }
+
+/** Client : opération créée chez le transporteur, ou terminée. */
+export function customerLogisticsMessage(c: {
+  shop:           string | null
+  orderId:        string
+  customerName:   string
+  type:           LogisticsOperationType
+  event:          'created' | 'completed'
+  trackingNumber: string | null
+  amount:         number
+  /** Colis créé en point relais (le client va le retirer). */
+  stopdesk?:      boolean
+  /** Étape faite par le marchand lui-même (ex. remboursement en main propre). */
+  manual?:        boolean
+  /** Réparation : le client envoie lui-même le produit (ex. MDM), aucun livreur ne passe. */
+  customerShips?: boolean
+}): BuiltMessage {
+  const order  = `<b>${esc(c.orderId)}</b>`
+  const amount = c.amount > 0 ? fmtDa(c.amount) : null
+  const intro: Label = {
+    ar: `بخصوص طلب الإرجاع للطلبية ${order}:`,
+    en: `About your return request for order ${order}:`,
+    fr: `Au sujet de votre demande de retour pour la commande ${order} :`,
+  }
+  const body = (lang: Lang) => {
+    if (c.event === 'created') {
+      if (c.manual && c.type === 'REFUND') return LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT(amount)[lang]
+      if (c.customerShips && c.type === 'REPAIR_PICKUP') return LOGISTICS_CREATED_REPAIR_BY_CUSTOMER_TEXT[lang]
+      return c.stopdesk && (c.type === 'EXCHANGE' || c.type === 'REPAIR_RESEND')
+        ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount)[lang]
+        : LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
+    }
+    if (c.type === 'REPAIR_PICKUP') return null
+    return c.manual && c.type === 'REFUND' ? LOGISTICS_REFUND_PAID_TEXT[lang] : LOGISTICS_COMPLETED_TEXT[c.type][lang]
+  }
+  const tracking = c.trackingNumber ? `<code>${esc(c.trackingNumber)}</code>` : null
+
+  const text = blocks((lang) => [
+    greeting(lang, c.customerName),
+    intro[lang],
+    body(lang),
+    tracking ? `${TRACKING_WORD[lang]}${sep(lang)}${tracking}` : null,
+  ]) + `\n\n${signature(c.shop)}`
+  return { text, buttons: [MENU_BUTTON] }
+}
+
+/** Marchand : échec de livraison d'une opération (colis passé en retour). */
+export function vendorLogisticsFailedMessage(c: {
+  orderId:        string
+  type:           LogisticsOperationType
+  trackingNumber: string | null
+  url:            string
+  /** Nom du transporteur ; ZR Express par défaut. */
+  carrier?:       string
+}): BuiltMessage {
+  const what: Record<LogisticsOperationType, string> = {
+    EXCHANGE:      'l’échange',
+    REFUND:        'le remboursement',
+    REPAIR_PICKUP: 'la récupération pour réparation',
+    REPAIR_RESEND: 'le renvoi après réparation',
+  }
+  // Remboursement, récupération : aucun colis n'allait vers le client.
+  const pickup = c.type === 'REFUND' || c.type === 'REPAIR_PICKUP'
+  const tracking = c.trackingNumber ? ` (<code>${esc(c.trackingNumber)}</code>)` : ''
+  const text = (pickup
+    ? [
+        `⚠️ <b>Récupération échouée</b>`,
+        `Commande <b>${esc(c.orderId)}</b> : ${c.type === 'REFUND' ? 'la récupération pour remboursement' : what[c.type]}${tracking} n’a pas abouti chez ${esc(c.carrier ?? 'ZR Express')} (échec ou annulation). Le produit n’a pas été récupéré.`,
+      ]
+    : [
+        `⚠️ <b>Échec de livraison</b>`,
+        `Commande <b>${esc(c.orderId)}</b> : le colis de ${what[c.type]}${tracking} est passé en retour chez ${esc(c.carrier ?? 'ZR Express')}.`,
+      ]).join('\n')
+  return { text, buttons: [{ text: 'Ouvrir la réclamation', url: c.url }] }
+}
+
 // ── Client : statut de la demande (sans décision) ────────────────────────────
 
 /**

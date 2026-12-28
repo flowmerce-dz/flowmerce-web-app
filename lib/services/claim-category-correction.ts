@@ -58,6 +58,7 @@ export async function correctClaimCategory(input: {
       id: true, vendorId: true, status: true, policyRejected: true,
       prediction: true, aiDecision: true, aiScore: true, type: true, orderDate: true,
       resolutionSource: true,
+      shipment: { select: { deliveredAt: true } },
     },
   })
   if (!claim) return fail(404, 'CLAIM_NOT_FOUND', 'Réclamation introuvable.')
@@ -118,7 +119,12 @@ export async function correctClaimCategory(input: {
     ...(recommendation
       ? {
           recommendation: recommendationRecord(recommendation),
-          refundEligible: isRefundEligible(claim, aiDecision, returnPolicy, category),
+          refundEligible: isRefundEligible(
+            { ...claim, deliveredAt: claim.shipment?.deliveredAt ?? null },
+            aiDecision,
+            returnPolicy,
+            category,
+          ),
         }
       : {}),
   }

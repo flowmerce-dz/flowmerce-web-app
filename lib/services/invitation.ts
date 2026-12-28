@@ -69,6 +69,7 @@ export async function sendInvitationEmail(to: { email: string; name: string }, t
   const url = invitationUrl(token)
   await sendEmail({
     to:      to.email,
+    audience: 'vendor',
     subject: 'Votre compte Flowmerce est prêt',
     text: [
       `Bonjour ${to.name},`,

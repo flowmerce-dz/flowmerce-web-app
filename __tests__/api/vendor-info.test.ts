@@ -14,7 +14,11 @@ vi.mock('@/lib/prisma', () => ({
 }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn().mockResolvedValue(true) }))
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
-vi.mock('@/lib/services/return-form-builder', () => ({ buildReturnForm: () => ({ sections: [] }) }))
+const { mockBuildForm, mockPhoneRequired } = vi.hoisted(() => ({ mockBuildForm: vi.fn(), mockPhoneRequired: vi.fn() }))
+vi.mock('@/lib/services/return-form-builder', () => ({ buildReturnForm: mockBuildForm }))
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneRequired: mockPhoneRequired }))
+const { mockCarrierChoices } = vi.hoisted(() => ({ mockCarrierChoices: vi.fn() }))
+vi.mock('@/lib/delivery/carrier-choice', () => ({ hostedCarrierChoices: mockCarrierChoices }))
 
 const DAY = 86_400_000
 
@@ -48,6 +52,9 @@ async function callGet() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockBuildForm.mockReturnValue({ sections: [] })
+  mockPhoneRequired.mockResolvedValue(false)
+  mockCarrierChoices.mockResolvedValue([])
 })
 
 describe('GET /api/return/[token]/vendor-info — session déjà utilisée', () => {
@@ -84,5 +91,102 @@ describe('GET /api/return/[token]/vendor-info — session déjà utilisée', () 
     expect(body.valid).toBe(true)
     expect(body.alreadySubmitted).toBeUndefined()
     expect(body.form).toEqual({ sections: [] })
+  })
+})
+
+describe('GET /api/return/[token]/vendor-info — téléphone exigé par le transporteur', () => {
+  it('marchand connecté à Yalidine : formulaire construit avec le téléphone obligatoire', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockPhoneRequired.mockResolvedValue(true)
+    const res = await callGet()
+    expect(res.status).toBe(200)
+    expect(mockPhoneRequired).toHaveBeenCalledWith('v_1')
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: true })
+  })
+
+  it('aucun transporteur ne l’exige : téléphone facultatif', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    await callGet()
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: false })
+  })
+
+  it('règle illisible (base en panne) : formulaire servi quand même, téléphone facultatif', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockPhoneRequired.mockRejectedValue(new Error('db down'))
+    const res = await callGet()
+    expect(res.status).toBe(200)
+    expect(mockBuildForm).toHaveBeenCalledWith(expect.anything(), null, { customerPhoneRequired: false })
+  })
+})
+
+// Session ouverte par le portail de retour sans compte (`/r/<slug>`) : aucune
+// clé API, marchand lié directement. Le client saisit son nom sur le
+// formulaire : il n'est jamais pré-rempli depuis le transporteur.
+describe('GET /api/return/[token]/vendor-info — session du portail sans compte', () => {
+  const merchant = { id: 'v_1', status: 'APPROVED', companyName: 'Caba Store', returnPolicy: null }
+  const portal = (over: Record<string, unknown> = {}) => session({
+    vendor: null, vendorId: null, merchant, merchantId: 'v_1', customerName: '',
+    customerPhone: '0770000000', trackingNumber: 'yal-ORIG01', deliveryProvider: 'YALIDINE',
+    customerPhoneVerified: false, ...over,
+  })
+
+  it('renvoie le formulaire du marchand, nom du client à saisir, produit et email pré-remplis', async () => {
+    mockFindUnique.mockResolvedValue(portal())
+    const res  = await callGet()
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ valid: true, companyName: 'Caba Store' })
+    expect(body.prefill).toMatchObject({ order_id: 'CMD-1', product_name: 'Nike Air Max', customer_email: 'a***@exemple.com' })
+    expect(body.prefill).not.toHaveProperty('customer_name')
+    expect(mockPhoneRequired).toHaveBeenCalledWith('v_1')
+    expect(mockBuildForm).toHaveBeenCalledWith(merchant, null, { customerPhoneRequired: false })
+  })
+
+  it('marchand bloqué → 403', async () => {
+    mockFindUnique.mockResolvedValue(portal({ merchant: { ...merchant, status: 'PENDING' } }))
+    const res = await callGet()
+    expect(res.status).toBe(403)
+    expect((await res.json()).valid).toBe(false)
+  })
+})
+
+// « Société de livraison » : à part, hors de la définition du formulaire.
+describe('GET /api/return/[token]/vendor-info — société de livraison', () => {
+  const TWO = [{ value: 'YALIDINE', label: 'Yalidine' }, { value: 'ECOTRACK', label: 'DHD' }]
+
+  it('au moins deux transporteurs : liste renvoyée à part, formulaire inchangé', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockCarrierChoices.mockResolvedValue(TWO)
+    const body = await (await callGet()).json()
+    expect(mockCarrierChoices).toHaveBeenCalledWith('v_1')
+    expect(body.deliveryCarriers).toEqual(TWO)
+    expect(body.form).toEqual({ sections: [] })
+    expect(JSON.stringify(body.form)).not.toContain('carrier')
+  })
+
+  it.each([
+    ['aucun', []],
+    ['un seul', [{ value: 'MDM', label: 'MDM Express' }]],
+  ])('%s transporteur : pas de liste', async (_l, choices) => {
+    mockFindUnique.mockResolvedValue(session())
+    mockCarrierChoices.mockResolvedValue(choices)
+    const body = await (await callGet()).json()
+    expect(body).not.toHaveProperty('deliveryCarriers')
+  })
+
+  it('session ouverte par le portail : pas de liste (colis déjà identifié), base non lue', async () => {
+    mockFindUnique.mockResolvedValue(session({ deliveryProvider: 'YALIDINE', trackingNumber: 'yal-ORIG01' }))
+    mockCarrierChoices.mockResolvedValue(TWO)
+    const body = await (await callGet()).json()
+    expect(body).not.toHaveProperty('deliveryCarriers')
+    expect(mockCarrierChoices).not.toHaveBeenCalled()
+  })
+
+  it('base en panne : formulaire servi, sans liste', async () => {
+    mockFindUnique.mockResolvedValue(session())
+    mockCarrierChoices.mockRejectedValue(new Error('db down'))
+    const res = await callGet()
+    expect(res.status).toBe(200)
+    expect(await res.json()).not.toHaveProperty('deliveryCarriers')
   })
 })

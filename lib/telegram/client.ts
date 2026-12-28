@@ -24,6 +24,7 @@
 
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
+import { notificationAllowed, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
 
 const API_URL    = 'https://api.telegram.org'
 const TIMEOUT_MS = 10_000
@@ -155,6 +156,13 @@ async function callTelegram(
 }
 
 export async function sendTelegramMessage(msg: TelegramMessage): Promise<TelegramSendResult> {
+  // Le bot client n'écrit qu'au client final : soumis à l'interrupteur
+  // (lib/notifications-switch.ts). `blocked: false` : la liaison Telegram du
+  // destinataire n'est pas désactivée pour autant.
+  if (!notificationAllowed(msg.bot === 'customer' ? 'customer' : 'vendor')) {
+    log.info('notifications.disabled', { channel: 'telegram', bot: msg.bot })
+    return { ok: false, error: NOTIFICATIONS_DISABLED, blocked: false }
+  }
   if (!isTelegramConfigured(msg.bot)) return { ok: false, error: 'not_configured', blocked: false }
 
   try {

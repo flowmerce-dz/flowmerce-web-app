@@ -91,7 +91,8 @@ describe('requestCodeAction', () => {
     await afterResponse()
     expect(h.sendEmail).toHaveBeenCalledTimes(1)
     const mail = h.sendEmail.mock.calls[0][0] as Record<string, unknown>
-    expect(Object.keys(mail).sort()).toEqual(['html', 'subject', 'text', 'to'])
+    expect(Object.keys(mail).sort()).toEqual(['audience', 'html', 'subject', 'text', 'to'])
+    expect(mail.audience).toBe('customer')
     expect(mail.to).toBe('karim.b@exemple.com')
     expect(mail.subject).toBe('Votre code d’accès à vos retours Flowmerce')
     expect(mail.text).toMatch(/\b\d{6}\b/)

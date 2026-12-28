@@ -13,6 +13,7 @@
 //   "customer_email": "client@ex.com",    // obligatoire
 //   "customer_name":  "Ahmed Benali",     // obligatoire
 //   "product_name":   "Nike Air Max",     // obligatoire
+//   "product_sku":    "NK-AM90-42",       // optionnel  retrouve le produit dans le colis du transporteur
 //   "customer_phone": "0555123456",       // optionnel
 //   "customer_id":     "CUST-1024",        // optionnel  id client côté boutique
 //   "customer_wilaya": "Alger",            // optionnel  pré-remplit le formulaire
@@ -82,6 +83,7 @@ export async function POST(req: NextRequest) {
   const customerEmail   = str('customer_email').toLowerCase()
   const customerName    = str('customer_name')
   const productName     = str('product_name')
+  const productSku      = str('product_sku')
   const customerPhone   = str('customer_phone')
   const customerId      = str('customer_id')
   const customerWilaya  = str('customer_wilaya')
@@ -116,11 +118,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Champ trop long' }, { status: 400 })
   if (customerId.length > 100 || customerWilaya.length > 100 || shippingMethod.length > 100)
     return NextResponse.json({ error: 'Champ trop long' }, { status: 400 })
-  if (customerGender.length > 50)
+  if (customerGender.length > 50 || productSku.length > 200)
     return NextResponse.json({ error: 'Champ trop long' }, { status: 400 })
   if (HTML_RE.test(customerName) || HTML_RE.test(productName) || HTML_RE.test(shopName) ||
       HTML_RE.test(customerId)   || HTML_RE.test(customerWilaya) || HTML_RE.test(shippingMethod) ||
-      HTML_RE.test(customerGender))
+      HTML_RE.test(customerGender) || HTML_RE.test(productSku))
     return NextResponse.json({ error: 'Contenu HTML non autorisé' }, { status: 400 })
   // Borne l'âge : au-delà, la valeur est une erreur d'intégration et fausserait
   // la feature Customer_Age plutôt que de l'enrichir. On échoue explicitement
@@ -193,6 +195,7 @@ export async function POST(req: NextRequest) {
       shippingMethod:  shippingMethod || null,
       shippingCost,
       productName,
+      productSku:      productSku || null,
       orderDate:       orderDate || '',
       shopName,
       productPrice,

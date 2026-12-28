@@ -87,8 +87,6 @@ function absoluteUrls(file: string) {
 }
 
 const NOT_PUBLISHED = [
-  /tracking_number/,
-  /product_sku/,
   /mes-retours\/lien/,
   /href="\/r\//,
 ]

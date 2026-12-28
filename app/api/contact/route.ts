@@ -97,6 +97,7 @@ export async function POST(req: NextRequest) {
   try {
     await sendEmail({
       to:      CONTACT_INBOX,
+      audience: 'team',
       replyTo: email,
       subject: `Contact site : ${name}${shop ? ` (${shop})` : ''}`,
       text: [

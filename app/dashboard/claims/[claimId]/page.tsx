@@ -17,6 +17,13 @@ import Link                   from 'next/link'
 import { checkVendorAccess }  from '@/lib/vendorGuard'
 import { ClaimActions }       from '@/components/claims/ClaimActions'
 import { AmendDecision }      from '@/components/claims/AmendDecision'
+import { ShipmentBadges }     from '@/components/claims/ShipmentBadges'
+import { PhoneVerificationBadge } from '@/components/claims/PhoneVerificationBadge'
+import { ClaimLogistics }     from '@/components/claims/ClaimLogistics'
+import { getClaimLogisticsView } from '@/lib/delivery/logistics-view'
+import { carrierLabel }          from '@/lib/delivery/carrier-label'
+import { refreshClaimLogistics } from '@/lib/delivery/claim-refresh'
+import { after }                 from 'next/server'
 import { Card, CardTitle, FOCUS, Notice, StatusBadge, riskBand } from '@/components/dashboard/ui'
 import { formatClaimType, formatDate } from '@/lib/utils'
 import {
@@ -60,6 +67,7 @@ const NOTIFICATION_KIND = {
   // Telegram) ou « en cours d'examen » (passage en cours par le marchand).
   CLAIM_RECEIVED: 'Suivi du statut',
   DECISION:       'Décision',
+  LOGISTICS:      'Logistique',
 } as const
 const NOTIFICATION_RECIPIENT = { VENDOR: 'Vendeur', CUSTOMER: 'Client' } as const
 
@@ -90,6 +98,11 @@ export default async function ClaimDetailPage({
     include: {
       vendor:         { select: { companyName: true } },
       decisionEvents: { orderBy: { createdAt: 'asc' } },
+      shipment:       {
+        select: { verificationStatus: true, flags: true, trackingNumber: true, deliveredAt: true, provider: true },
+      },
+      // Transporteur des opérations logistiques : nommé dans le journal des notifications.
+      deliveryOperations: { select: { provider: true }, orderBy: { createdAt: 'asc' }, take: 1 },
       notifications:  {
         orderBy: { createdAt: 'desc' },
         take:    50,
@@ -128,6 +141,18 @@ export default async function ClaimDetailPage({
 
   // Drapeau informatif calculé côté web app (jamais par le ML)
   const refundEligible = prediction?.refundEligible === true
+
+  // Journal des notifications : « Logistique Yalidine », « Logistique ZR Express ».
+  // Nom affiché : celui de la société Ecotrack choisie par le marchand, le cas échéant.
+  const carrier = claim.deliveryOperations[0]?.provider ?? claim.shipment?.provider ?? null
+  const carrierName = carrier ? await carrierLabel(claim.vendorId, carrier) : null
+  const shipmentCarrierName = claim.shipment
+    ? (claim.shipment.provider === carrier && carrierName ? carrierName : await carrierLabel(claim.vendorId, claim.shipment.provider))
+    : undefined
+  const notificationKindLabel = (kind: keyof typeof NOTIFICATION_KIND): string =>
+    kind === 'LOGISTICS' && carrierName
+      ? `${NOTIFICATION_KIND.LOGISTICS} ${carrierName}`
+      : NOTIFICATION_KIND[kind]
   const confidence     = claim.aiScore != null ? Math.round(claim.aiScore * 100) : null
   const fraudScore     = claim.fraudScore != null ? Math.round(claim.fraudScore) : null
   const risk           = riskBand(fraudScore)
@@ -183,6 +208,16 @@ export default async function ClaimDetailPage({
   ]
   const decision  = displayDecision ? RESOLUTION_CONFIG[displayDecision] : null
   const lastEvent = claim.decisionEvents.at(-1)
+
+  // Marchand seulement : colis des transporteurs sans webhook (Yalidine, Guepex)
+  // relus à l'ouverture, au plus toutes les 5 minutes, et opérations à l'issue
+  // inconnue vérifiées chez le transporteur. Admin : aucun appel au
+  // transporteur. Ne lève jamais : une erreur laisse l'affichage tel quel.
+  await refreshClaimLogistics(claim.id, { isAdmin, vendorId: vendorId ?? null }, after)
+
+  // Logistique : affichée seulement si une action est possible ou qu'une
+  // opération existe (marchands sans transporteur : rien ne change). Admin : lecture seule.
+  const logistics = await getClaimLogisticsView(claim.id, isAdmin ? null : (vendorId ?? null))
 
   return (
     <div className="w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
@@ -304,6 +339,8 @@ export default async function ClaimDetailPage({
         {/* ═════ Colonne principale ═════ */}
         <div className="min-w-0 space-y-6 lg:col-span-2">
 
+          {logistics.visible && <ClaimLogistics claimId={claim.id} view={logistics} />}
+
           {/* ── Description ── */}
           <Card>
             <CardTitle><TitleIcon icon={FileText} />Description du client</CardTitle>
@@ -421,7 +458,7 @@ export default async function ClaimDetailPage({
                   <li key={n.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-[13px]">
                     <span className="min-w-0 text-ink">
                       <span className="font-semibold">{NOTIFICATION_CHANNEL[n.channel]}</span>
-                      <span className="text-body"> · {NOTIFICATION_KIND[n.kind]} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
+                      <span className="text-body"> · {notificationKindLabel(n.kind)} · {NOTIFICATION_RECIPIENT[n.recipient]}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-3">
                       <span
@@ -460,7 +497,14 @@ export default async function ClaimDetailPage({
             <dl className="m-0 divide-y divide-line">
               <Field label="Nom">{claim.customerName}</Field>
               <Field label="E-mail"><span className="break-all">{claim.customerEmail}</span></Field>
-              {claim.customerPhone && <Field label="Téléphone">{claim.customerPhone}</Field>}
+              {(claim.customerPhone || claim.customerPhoneVerified === false) && (
+                <Field label="Téléphone">
+                  <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2 gap-y-1">
+                    {claim.customerPhone}
+                    <PhoneVerificationBadge verified={claim.customerPhoneVerified} />
+                  </span>
+                </Field>
+              )}
               {customerWilaya && <Field label="Wilaya">{customerWilaya}</Field>}
               {customerAge !== null && <Field label="Âge">{customerAge} ans</Field>}
               {customerGender && <Field label="Genre">{customerGender}</Field>}
@@ -494,6 +538,24 @@ export default async function ClaimDetailPage({
               )}
               {amount != null && <Field label="Montant">{formatAmount(amount)}</Field>}
               {paymentMethod && <Field label="Paiement">{paymentMethod}</Field>}
+              {claim.shipment && (
+                <>
+                  <Field label="Colis">
+                    <ShipmentBadges
+                      status={claim.shipment.verificationStatus}
+                      provider={claim.shipment.provider}
+                      flags={claim.shipment.flags}
+                      carrierLabel={shipmentCarrierName}
+                    />
+                  </Field>
+                  {claim.shipment.trackingNumber && (
+                    <Field label="N° de suivi" mono>{claim.shipment.trackingNumber}</Field>
+                  )}
+                  {claim.shipment.deliveredAt && (
+                    <Field label="Livré le">{formatDate(claim.shipment.deliveredAt)}</Field>
+                  )}
+                </>
+              )}
             </dl>
           </Card>
 

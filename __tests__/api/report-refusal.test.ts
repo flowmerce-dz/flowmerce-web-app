@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mockPrisma = {
-  claim:         { findFirst: vi.fn() },
+  claim:         { findMany: vi.fn() },
   returnSession: { findFirst: vi.fn() },
   refusalReport: { findUnique: vi.fn() },
 }
@@ -45,7 +45,7 @@ const corps = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockPrisma.claim.findFirst.mockResolvedValue(null)
+  mockPrisma.claim.findMany.mockResolvedValue([])
   mockPrisma.returnSession.findFirst.mockResolvedValue(null)
   mockPrisma.refusalReport.findUnique.mockResolvedValue(null)
   mockRateLimit.checkRateLimit.mockResolvedValue(true)
@@ -64,14 +64,14 @@ describe('POST /api/fraud/report-refusal', () => {
     expect(body.ok).toBe(true)
     expect(body.verified).toBe(false)
     expect(mockFraud.reportRefusal).toHaveBeenCalledWith(
-      expect.objectContaining({ vendorId: 'vendor-1', orderId: 'CMD-1', claimId: undefined }),
+      expect.objectContaining({ vendorId: 'vendor-1', orderId: 'CMD-1', claimId: undefined, claimIds: [] }),
     )
   })
 
   it('marque le signalement vérifié quand une trace existe', async () => {
-    mockPrisma.claim.findFirst.mockResolvedValue({
+    mockPrisma.claim.findMany.mockResolvedValue([{
       id: 'claim-1', customerEmail: 'client@example.com', customerPhone: '0555112233',
-    })
+    }])
 
     const { POST } = await import('@/app/api/fraud/report-refusal/route')
     const res  = await POST(requete(corps))
@@ -81,14 +81,14 @@ describe('POST /api/fraud/report-refusal', () => {
     expect(body.verified).toBe(true)
     expect(mockRateLimit.checkRateLimit).not.toHaveBeenCalled()
     expect(mockFraud.reportRefusal).toHaveBeenCalledWith(
-      expect.objectContaining({ claimId: 'claim-1' }),
+      expect.objectContaining({ claimId: 'claim-1', claimIds: ['claim-1'] }),
     )
   })
 
   it('refuse un identifiant qui ne correspond pas à la commande tracée', async () => {
-    mockPrisma.claim.findFirst.mockResolvedValue({
+    mockPrisma.claim.findMany.mockResolvedValue([{
       id: 'claim-1', customerEmail: 'autre@example.com', customerPhone: null,
-    })
+    }])
 
     const { POST } = await import('@/app/api/fraud/report-refusal/route')
     const res = await POST(requete(corps))
@@ -133,5 +133,59 @@ describe('POST /api/fraud/report-refusal', () => {
 
     const sansClient = await POST(requete({ order_id: 'CMD-2' }))
     expect(sansClient.status).toBe(422)
+  })
+
+  describe('plusieurs réclamations pour la commande', () => {
+    const claimsOfOrder = [
+      { id: 'claim-old', customerEmail: 'client@example.com', customerPhone: '0555112233' },
+      { id: 'claim-new', customerEmail: 'client@example.com', customerPhone: '0555112233' },
+    ]
+
+    it('lit toutes les réclamations, dans un ordre stable', async () => {
+      mockPrisma.claim.findMany.mockResolvedValue(claimsOfOrder)
+      const { POST } = await import('@/app/api/fraud/report-refusal/route')
+      await POST(requete(corps))
+
+      expect(mockPrisma.claim.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where:   { vendorId: 'vendor-1', orderId: 'CMD-1' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }))
+    })
+
+    it('applique le refus à toutes : un seul signalement, rattaché à chacune', async () => {
+      mockPrisma.claim.findMany.mockResolvedValue(claimsOfOrder)
+      const { POST } = await import('@/app/api/fraud/report-refusal/route')
+      const res = await POST(requete(corps))
+
+      expect(res.status).toBe(200)
+      expect((await res.json()).verified).toBe(true)
+      expect(mockFraud.reportRefusal).toHaveBeenCalledTimes(1)
+      expect(mockFraud.reportRefusal).toHaveBeenCalledWith(expect.objectContaining({
+        orderId:  'CMD-1',
+        claimId:  'claim-old',
+        claimIds: ['claim-old', 'claim-new'],
+      }))
+    })
+
+    it('identifiant contrôlé contre chacune : une seule divergence suffit à refuser', async () => {
+      mockPrisma.claim.findMany.mockResolvedValue([
+        claimsOfOrder[0],
+        { id: 'claim-new', customerEmail: 'autre@example.com', customerPhone: null },
+      ])
+      const { POST } = await import('@/app/api/fraud/report-refusal/route')
+      const res = await POST(requete(corps))
+
+      expect(res.status).toBe(422)
+      expect(mockFraud.reportRefusal).not.toHaveBeenCalled()
+    })
+
+    it('téléphone divergent sur la seconde réclamation : refusé', async () => {
+      mockPrisma.claim.findMany.mockResolvedValue([
+        claimsOfOrder[0],
+        { id: 'claim-new', customerEmail: null, customerPhone: '0666000000' },
+      ])
+      const { POST } = await import('@/app/api/fraud/report-refusal/route')
+      expect((await POST(requete(corps))).status).toBe(422)
+    })
   })
 })

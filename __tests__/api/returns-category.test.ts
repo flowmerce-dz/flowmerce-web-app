@@ -33,6 +33,12 @@ vi.mock('@/lib/services/ml', () => ({
   buildMLPayload: (input: Record<string, unknown>) => input,
 }))
 vi.mock('@/lib/telegram/links', () => ({ createClaimLinkUrl: vi.fn().mockResolvedValue(null) }))
+// Marchand sans intégration livraison : vérification du colis sautée, aucun
+// téléphone exigé. Règles couvertes par __tests__/lib/delivery/*.
+vi.mock('@/lib/delivery/claim-verification', () => ({
+  verifyClaimShipment: vi.fn().mockResolvedValue({ outcome: 'skipped' }),
+}))
+vi.mock('@/lib/delivery/customer-phone', () => ({ customerPhoneBlock: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/logger', () => ({
   log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }))

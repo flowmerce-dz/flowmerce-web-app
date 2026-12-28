@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
 import { z } from "zod";
 import { vendorCategoriesSchema } from "@/lib/vendor-categories";
+import { nextFreePublicSlug } from "@/lib/services/public-slug";
 
 const profileSchema = z.object({
   companyName: z.string().min(2),
@@ -46,6 +47,8 @@ export async function POST(req: NextRequest) {
         website:          data.website || null,
         status:           "APPROVED",
         vendorCategories: data.categories,
+        // Lien public du portail de retour (`/r/<slug>`), attribué une fois pour toutes.
+        publicSlug:       await nextFreePublicSlug(prisma, data.companyName),
       },
     });
 

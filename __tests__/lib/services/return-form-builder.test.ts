@@ -250,6 +250,7 @@ describe('buildReturnForm', () => {
       'payment_method',
       'shipping_method',
       'shipping_cost',
+      'tracking_number',
     ])
     expect(rendus.some(f => f.source === 'merchant')).toBe(false)
 
@@ -331,5 +332,18 @@ describe('buildReturnForm', () => {
     const form = buildReturnForm({ companyName: 'Caba Store', website: null }, policy())
     expect(form.meta.shop.slug).toBe('caba-store')
     expect(form.meta.shop.website).toBeNull()
+  })
+})
+
+describe('buildReturnForm — téléphone exigé par le transporteur', () => {
+  const phone = (form: ReturnType<typeof buildReturnForm>) =>
+    allFields(form).find((f) => f.id === 'customer_phone')
+
+  it('facultatif par défaut', () => {
+    expect(phone(buildReturnForm(vendor, null))?.required).toBe(false)
+  })
+
+  it('obligatoire avec customerPhoneRequired', () => {
+    expect(phone(buildReturnForm(vendor, null, { customerPhoneRequired: true }))?.required).toBe(true)
   })
 })

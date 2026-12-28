@@ -7,6 +7,8 @@ import { NextRequest } from 'next/server'
 const mockPrisma = {
   $transaction:      vi.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
   user:              { findUnique: vi.fn(), create: vi.fn() },
+  // Slugs publics déjà pris (lib/services/public-slug) : aucun.
+  vendor:            { findMany: vi.fn().mockResolvedValue([]) },
   waitlistEntry:     { updateMany: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
   verificationToken: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn() },
 }
@@ -111,6 +113,8 @@ describe('POST /api/admin/accounts', () => {
       // Les catégories sont choisies par le marchand à l'activation.
       vendor: { create: { companyName: 'Boutique Lumière', status: 'PENDING', vendorCategories: [] } },
     })
+    // Lien public du portail de retour, attribué à la création.
+    expect(created.vendor.create.publicSlug).toBe('boutique-lumiere')
     // Hash bcrypt d'un secret aléatoire : aucun mot de passe connu de l'admin.
     expect(created.password).toMatch(/^\$2[aby]\$12\$/)
 

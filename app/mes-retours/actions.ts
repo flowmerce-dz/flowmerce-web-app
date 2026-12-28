@@ -69,12 +69,10 @@ function codeMail(code: string): Omit<CodeMail, 'to'> {
 
 /**
  * Seul point d'envoi du code : destinataire, le client final.
- * TODO(livraison) : quand lib/notifications-switch.ts arrivera sur main,
- * passer `audience: 'customer'` ici (interrupteur des envois au client, et
- * adresse absente du journal d'erreur de lib/email.ts).
+ * Soumis à l'interrupteur des envois au client (lib/notifications-switch.ts).
  */
 async function sendCodeMail(m: CodeMail): Promise<void> {
-  await sendEmail({ to: m.to, subject: m.subject, text: m.text, html: m.html })
+  await sendEmail({ to: m.to, subject: m.subject, text: m.text, html: m.html, audience: 'customer' })
 }
 
 export async function requestCodeAction(email: string): Promise<AccessResult> {
