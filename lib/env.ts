@@ -91,6 +91,10 @@ const ServerSchema = z.object({
   // chiffrement ou déchiffrement lève une erreur explicite : aucune valeur par
   // défaut.
   INTEGRATION_ENCRYPTION_KEY: aes256KeyBase64('INTEGRATION_ENCRYPTION_KEY'),
+
+  // Plateformes partenaires : date ISO (YYYY-MM-DD) jusqu'à laquelle la
+  // connexion est gratuite. Le format est vérifié dans getFreeUntil(), pas ici.
+  FREE_UNTIL:                   optionalNonEmpty,
 });
 
 const ClientSchema = z.object({

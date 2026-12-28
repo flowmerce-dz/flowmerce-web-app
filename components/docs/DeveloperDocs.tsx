@@ -1034,6 +1034,7 @@ if (![1].includes(form.version)) {
                         <FieldRow name="shipping_method"  type="string" desc="Mode de livraison (Livraison à domicile, Stopdesk…) — jamais demandé au client : repli 'Standard' si absent" />
                         <FieldRow name="shipping_cost"    type="number" desc="Frais de livraison en DA — jamais demandés au client : repli 0 si absent" />
                         <FieldRow name="order_date"       type="string" desc="Date de commande ISO-8601 (vérifie le délai vs return policy)" />
+                        <FieldRow name="delivery_date"    type="string" desc="Date de livraison ISO-8601, si vous la connaissez — le délai part alors de la livraison au lieu de la commande" />
                         <FieldRow name="shop_name"        type="string" desc="Nom de votre boutique (affiché sur la page de retour). Défaut: nom du compte." />
                         <FieldRow name="product_price"    type="number" desc="Prix unitaire en DA" />
                         <FieldRow name="product_quantity" type="number" desc="Quantité commandée" />
@@ -1150,7 +1151,7 @@ if (![1].includes(form.version)) {
                       </tr>
                     </thead>
                     <tbody>
-                      <ErrorRow status={400} code="—"            when="Champ requis manquant, email invalide, champ trop long, HTML détecté, order_date illisible ou dans le futur, payment_method ou âge invalide" action="Corriger le payload ; le champ error décrit le problème" />
+                      <ErrorRow status={400} code="—"            when="Champ requis manquant, email invalide, champ trop long, HTML détecté, order_date ou delivery_date illisible ou dans le futur, payment_method ou âge invalide" action="Corriger le payload ; le champ error décrit le problème" />
                       <ErrorRow status={401} code="—"            when="Clé API absente, invalide ou révoquée" action="Vérifier la clé dans /dashboard/api-keys" />
                       <ErrorRow status={403} code="—"            when="Compte vendeur non approuvé" action="Contacter Flowmerce" />
                       <ErrorRow status={503} code="—"            when="Vérification de la clé momentanément impossible (en-tête Retry-After: 30)" action="Réessayer après le délai indiqué" />
@@ -1228,9 +1229,8 @@ if (![1].includes(form.version)) {
           <h2 id="refus-livraison" className="text-xl font-bold text-ink mb-2">Signaler un refus à la livraison</h2>
           <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
             Quand un client refuse un colis à la livraison, signalez-le : ces refus alimentent le score de fraude partagé entre
-            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande ;
-            il est alors marqué « non vérifié » et limité à 30 commandes par boutique et par 24 h. Un seul signalement par commande
-            est compté (appel idempotent).
+            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande, dans
+            la limite de 30 commandes par boutique et par 24 h. Un seul signalement par commande est compté (appel idempotent).
           </p>
           <div className="space-y-4">
             <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://www.flowmerce-dz.com/api/fraud/report-refusal</code> — clé API dans <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">x-api-key</code> ou <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">Authorization: Bearer</code>.</p>
@@ -1249,6 +1249,7 @@ if (![1].includes(form.version)) {
   "ok":              true,
   "verified":        true,    // une réclamation ou un lien de retour existe pour cette commande
   "alreadyReported": false,   // true : commande déjà signalée, rien n'est compté deux fois
+  "reportedAt":      "2026-12-23T10:00:00.000Z",
   "newFraudScore":   35,
   "distinctVendors": 1,
   "totalRefusals":   1
@@ -1257,8 +1258,31 @@ if (![1].includes(form.version)) {
             <p className="text-sm text-body leading-relaxed">
               Erreurs : <strong>400</strong> si le body n&apos;est pas du JSON ; <strong>401 / 403</strong> comme pour les retours ; <strong>422</strong> si order_id manque, si ni e-mail ni
               téléphone n&apos;est fourni, si l&apos;e-mail est invalide, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
-              référencée ; <strong>429</strong> au-delà du quota de signalements non vérifiés.
+              référencée ; <strong>429</strong> au-delà du quota de 24 h.
             </p>
+            <p className="text-sm text-body leading-relaxed">
+              Envoyez le téléphone sous la même forme que dans vos demandes de retour (par exemple 0555123456) : c&apos;est
+              ainsi que le refus rejoint le bon client. Une app de plateforme connectée par Flowmerce (YouCan, Shopify…) a son
+              propre quota : 200 commandes par boutique et par 24 h. Elle ajoute aussi un préfixe à elle dans order_id (par exemple
+              YC-…), car les numéros sont communs à toutes les clés d&apos;une même boutique.
+            </p>
+            <p className="text-sm text-ink"><code className="font-mono text-sm">GET https://www.flowmerce-dz.com/api/fraud/report-refusal?order_id=CMD-123&amp;order_id=CMD-124</code> — parmi ces commandes (50 au plus), celles que vous avez déjà signalées.</p>
+            <CodeBlock
+              lang="JSON — réponse 200"
+              code={`{
+  "ok": true,
+  "reports": [
+    { "orderId": "CMD-123", "reportedAt": "2026-12-23T10:00:00.000Z", "refusalReason": "Client absent" }
+  ]
+}`}
+            />
+            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://www.flowmerce-dz.com/api/fraud/report-refusal/cancel</code> — annule un signalement fait par erreur : le client est décompté.</p>
+            <CodeBlock
+              lang="JSON — requête, puis réponse 200"
+              code={`{ "order_id": "CMD-123" }
+
+{ "ok": true, "cancelled": true }   // false : cette commande n'était pas signalée`}
+            />
           </div>
         </section>
 
@@ -1291,6 +1315,15 @@ if (![1].includes(form.version)) {
               Disponible prochainement
             </button>
           </div>
+        </section>
+
+        <section>
+          <p className="text-sm text-body leading-relaxed">
+            Vous éditez une plateforme e-commerce et souhaitez connecter vos vendeurs à Flowmerce ?{' '}
+            <Link href="/docs/developpeurs/partenaires" className="text-brand-ink font-semibold underline">
+              Consultez le guide de connexion des plateformes
+            </Link>.
+          </p>
         </section>
 
         {/* CTA final */}

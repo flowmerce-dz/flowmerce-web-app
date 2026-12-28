@@ -37,6 +37,8 @@ function session(overrides: Record<string, unknown> = {}) {
     usedAt:        null,
     vendor: {
       isActive: true,
+      partnerAppId: null as string | null,
+      partnerApp: null as { status: string } | null,
       vendorId: 'v_1',
       vendor:   { status: 'APPROVED', companyName: 'Caba Store', returnPolicy: null },
     },
@@ -67,7 +69,8 @@ describe('GET /api/return/[token]/vendor-info — session déjà utilisée', () 
     expect(res.status).toBe(409)
     expect(body.valid).toBe(false)
     expect(body.alreadySubmitted).toBe(true)
-    expect(body.error).toMatch(/déjà été envoyée/)
+    // Texte neutre : la demande a pu être refusée d'office, elle n'est alors pas « en cours de traitement ».
+    expect(body.error).toBe('Votre demande de retour a déjà été envoyée. La réponse vous est envoyée par e-mail.')
     expect(body.form).toBeUndefined()
     expect(body.prefill).toBeUndefined()
     expect(JSON.stringify(body)).not.toContain('Ahmed')
@@ -188,5 +191,31 @@ describe('GET /api/return/[token]/vendor-info — société de livraison', () =>
     const res = await callGet()
     expect(res.status).toBe(200)
     expect(await res.json()).not.toHaveProperty('deliveryCarriers')
+  })
+})
+
+describe('GET /api/return/[token]/vendor-info — plateforme partenaire', () => {
+  const approved = { status: 'APPROVED', companyName: 'Caba Store', returnPolicy: null }
+  const partnerSession = (status: string) =>
+    session({ vendor: { isActive: true, partnerAppId: 'app-1', partnerApp: { status }, vendorId: 'v_1', vendor: approved } })
+
+  it('suspendue : 403, ni formulaire ni données de commande', async () => {
+    mockFindUnique.mockResolvedValue(partnerSession('SUSPENDED'))
+    const res  = await callGet()
+    const body = await res.json()
+    expect(res.status).toBe(403)
+    expect(body.valid).toBe(false)
+    expect(body.form).toBeUndefined()
+    expect(JSON.stringify(body)).not.toContain('Ahmed')
+  })
+
+  it('approuvée : formulaire servi', async () => {
+    mockFindUnique.mockResolvedValue(partnerSession('APPROVED'))
+    expect((await callGet()).status).toBe(200)
+  })
+
+  it('session du portail, sans clé API : non concernée', async () => {
+    mockFindUnique.mockResolvedValue(session({ vendor: null, merchant: { id: 'v_1', ...approved } }))
+    expect((await callGet()).status).toBe(200)
   })
 })

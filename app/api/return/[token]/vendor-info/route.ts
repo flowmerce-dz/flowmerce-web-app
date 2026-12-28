@@ -71,7 +71,7 @@ export async function GET(
         valid:            false,
         alreadySubmitted: true,
         companyName:      '',
-        error:            'Votre demande de retour a déjà été envoyée. Elle est en cours de traitement par la boutique.',
+        error:            'Votre demande de retour a déjà été envoyée. La réponse vous est envoyée par e-mail.',
       },
       { status: 409 }
     )
@@ -93,6 +93,8 @@ export async function GET(
         companyName: '',
         error:       owner.reason === 'api_key_inactive'
           ? 'Cette clé API est désactivée.'
+          : owner.reason === 'partner_suspended'
+          ? 'Les demandes de retour en ligne ne sont pas disponibles pour cette boutique.'
           : "Ce compte vendeur n'est pas encore approuvé.",
       },
       { status: 403 }

@@ -43,7 +43,7 @@ import {
 import { buildMLPayload }            from '@/lib/services/ml'
 import { checkReturnPolicy, isPermanentPolicyViolation } from '@/lib/services/return-policy'
 import { ingestClaim }               from '@/lib/services/claim-ingestion'
-import { computeAgeFromBirthDate, parseOrderDate, daysSinceOrder } from '@/lib/utils'
+import { computeAgeFromBirthDate, parseOrderDate, daysSinceDelivery, returnDelayDays } from '@/lib/utils'
 import { log }                       from '@/lib/logger'
 import { createClaimLinkUrl }        from '@/lib/telegram/links'
 import { verifyClaimShipment, type ClaimShipmentRecord } from '@/lib/delivery/claim-verification'
@@ -84,6 +84,12 @@ export interface SubmissionPrefill {
   productQuantity?: number | null
   orderTotal?:      number | null
   orderDate?:       string | null
+  /**
+   * Livraison, annoncée par la boutique seulement. Absente de
+   * `PREFILL_BY_FIELD` : jamais lue dans les réponses du client, qui pourrait
+   * sinon rallonger son délai lui-même.
+   */
+  deliveryDate?:    Date | null
   shopName?:        string | null
   /**
    * Portail de retour sans compte : colis retrouvé par le client (n° de suivi
@@ -367,8 +373,12 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
       { status: 400 },
     )
   }
-  const orderDate    = parsedOrderDate.ok ? parsedOrderDate.date : null
-  const daysToReturn = daysSinceOrder(orderDate)
+  let orderDate      = parsedOrderDate.ok ? parsedOrderDate.date : null
+  const deliveryDate = ctx.prefill.deliveryDate ?? null
+  // Date de commande saisie par le client : après la livraison annoncée par la
+  // boutique, elle est fausse et rallongerait son délai. Ignorée.
+  if (!orderDateFromServer && orderDate && deliveryDate && orderDate > deliveryDate) orderDate = null
+  const daysToReturn = daysSinceDelivery(orderDate, deliveryDate)
 
   // ── 6 bis. Téléphone exigé par le transporteur ───────────────────────────
   // Marchand dont le transporteur masque le téléphone du colis (Yalidine) :
@@ -440,10 +450,9 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     verification.outcome === 'recorded' ? verification.shipment : null
 
   // ── 8. Politique de retour ───────────────────────────────────────────────
-  // Délai compté depuis la livraison quand le transporteur l'a donnée, sinon
-  // depuis la date de commande déclarée. Le payload ML garde la date de
-  // commande : c'est la feature sur laquelle le modèle a été entraîné.
-  const policyDays = shipment?.deliveredAt ? daysSinceOrder(shipment.deliveredAt) : daysToReturn
+  // Délai compté depuis la livraison relevée chez le transporteur, sinon depuis
+  // les dates de la boutique. Le payload ML garde ces dernières (`daysToReturn`).
+  const policyDays = returnDelayDays({ deliveredAt: shipment?.deliveredAt, orderDate, deliveryDate })
   const policyCheck = checkReturnPolicy(
     ctx.returnPolicy,
     {
@@ -519,6 +528,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     source:        ctx.source,
     ipAddress:     ip,
     orderDate,
+    deliveryDate,
     dataConsentAt,
     customerPhoneVerified: ctx.prefill.customerPhoneVerified ?? null,
     prediction: {
@@ -619,6 +629,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
         code:     policyViolation?.code,
         message:  policyViolation?.message
           ?? "Votre demande a été enregistrée mais ne peut pas être acceptée : elle est hors de la politique de retour du vendeur.",
+        ...(telegramUrl ? { telegramUrl } : {}),
       },
       { status: 201 },
     )

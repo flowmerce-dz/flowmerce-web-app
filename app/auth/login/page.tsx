@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { loginAction } from "./actions";
 import { toLoginCallback } from "@/lib/login-callback-url";
+import { safeConnectCallback } from "@/lib/partners/callback";
 import {
   AuthShell,
   AUTH_ASIDE_TEXT,
@@ -68,8 +69,9 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
-  // Page du tableau de bord demandée avant la connexion (posée par le proxy) ;
-  // calculée à l'envoi, revalidée par loginAction.
+  // Retour demandé avant la connexion : une demande d'autorisation partenaire
+  // (lien relatif posé par /connect/authorize) ou une page du tableau de bord
+  // (URL absolue posée par le proxy). Calculé à l'envoi, revalidé par loginAction.
   const rawCallback = searchParams.get("callbackUrl");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -84,7 +86,8 @@ function LoginForm() {
     const fd = new FormData();
     fd.set("email", form.email);
     fd.set("password", form.password);
-    const callbackUrl = toLoginCallback(rawCallback, window.location.origin);
+    const callbackUrl =
+      safeConnectCallback(rawCallback) ?? toLoginCallback(rawCallback, window.location.origin);
     if (callbackUrl) fd.set("callbackUrl", callbackUrl);
     const result = await loginAction(fd);
 
@@ -178,6 +181,12 @@ function LoginForm() {
           {loading ? "Connexion en cours" : "Se connecter"}
         </button>
       </form>
+
+      {/* Compte créé depuis une boutique : souvent sans mot de passe, et sa session se ferme après 12 heures. */}
+      <p className="mt-6 text-[13px] leading-relaxed text-body">
+        Votre boutique est sur YouCan, Shopify ou WooCommerce ? Ouvrez Flowmerce depuis l’application
+        Flowmerce de votre boutique, sans mot de passe.
+      </p>
     </AuthShell>
   );
 }

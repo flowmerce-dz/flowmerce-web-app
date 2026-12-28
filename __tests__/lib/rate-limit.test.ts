@@ -1,113 +1,59 @@
+// Ici, la base est simulée : ces tests ne comptent rien. Après tout changement de
+// la requête, lancer aussi __tests__/integration/rate-limit.db.test.ts, qui
+// compte sur une vraie base (ignoré sans PARTNERS_TEST_DATABASE_URL).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const mockTransaction = vi.fn()
+const h = vi.hoisted(() => ({ queryRaw: vi.fn(), transaction: vi.fn() }))
 
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
-    returnRateLimit: {
-      findUnique: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-    },
-    $transaction: mockTransaction,
-  },
-}))
+vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: h.queryRaw, $transaction: h.transaction } }))
+
+import { checkRateLimit } from '@/lib/rate-limit'
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
 describe('checkRateLimit', () => {
-  it('autorise la première requête', async () => {
-    mockTransaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        returnRateLimit: {
-          findUnique: vi.fn().mockResolvedValue(null),
-          create: vi.fn(),
-          update: vi.fn(),
-        },
-      }
-      return cb(tx)
-    })
+  it('autorise quand la requête compte la tentative', async () => {
+    h.queryRaw.mockResolvedValue([{ count: 1 }])
 
-    const { checkRateLimit } = await import('@/lib/rate-limit')
-    const result = await checkRateLimit('test-key')
-    expect(result).toBe(true)
+    expect(await checkRateLimit('test-key')).toBe(true)
   })
 
-  it('autorise si le compteur est dans la limite', async () => {
-    const now = new Date()
-    const future = new Date(now.getTime() + 3600000)
-    mockTransaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        returnRateLimit: {
-          findUnique: vi.fn().mockResolvedValue({
-            key: 'test-key',
-            count: 1,
-            resetAt: future,
-          }),
-          create: vi.fn(),
-          update: vi.fn(),
-        },
-      }
-      return cb(tx)
-    })
+  it('refuse quand la requête ne touche aucune ligne (limite atteinte)', async () => {
+    h.queryRaw.mockResolvedValue([])
 
-    const { checkRateLimit } = await import('@/lib/rate-limit')
-    const result = await checkRateLimit('test-key')
-    expect(result).toBe(true)
+    expect(await checkRateLimit('test-key', 3)).toBe(false)
   })
 
-  it('refuse si la limite est dépassée', async () => {
-    const now = new Date()
-    const future = new Date(now.getTime() + 3600000)
-    mockTransaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        returnRateLimit: {
-          findUnique: vi.fn().mockResolvedValue({
-            key: 'test-key',
-            count: 3,
-            resetAt: future,
-          }),
-          create: vi.fn(),
-          update: vi.fn(),
-        },
-      }
-      return cb(tx)
-    })
+  it('retourne false en cas d’erreur', async () => {
+    h.queryRaw.mockRejectedValue(new Error('DB error'))
 
-    const { checkRateLimit } = await import('@/lib/rate-limit')
-    const result = await checkRateLimit('test-key', 3)
-    expect(result).toBe(false)
+    expect(await checkRateLimit('test-key')).toBe(false)
   })
 
-  it('réinitialise le compteur après la fenêtre de temps', async () => {
-    const past = new Date(Date.now() - 3600000)
-    mockTransaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        returnRateLimit: {
-          findUnique: vi.fn().mockResolvedValue({
-            key: 'test-key',
-            count: 3,
-            resetAt: past,
-          }),
-          create: vi.fn(),
-          update: vi.fn().mockResolvedValue({}),
-        },
-      }
-      return cb(tx)
-    })
+  it('une seule requête, sans transaction ; clé et limite en paramètres, jamais dans le texte SQL', async () => {
+    h.queryRaw.mockResolvedValue([{ count: 1 }])
+    await checkRateLimit(`contact:'; DROP TABLE "User"; --`, 7, 60_000)
 
-    const { checkRateLimit } = await import('@/lib/rate-limit')
-    const result = await checkRateLimit('test-key')
-    expect(result).toBe(true)
+    const [sql, ...params] = h.queryRaw.mock.calls[0]
+
+    expect(h.queryRaw).toHaveBeenCalledTimes(1)
+    expect(h.transaction).not.toHaveBeenCalled()
+    expect(sql.join('?')).not.toContain('DROP TABLE')
+    expect(params).toEqual(expect.arrayContaining([`contact:'; DROP TABLE "User"; --`, 7]))
   })
 
-  it('retourne false en cas d\'erreur', async () => {
-    mockTransaction.mockRejectedValue(new Error('DB error'))
+  it('la requête ne compte que si la fenêtre est finie ou si la limite n’est pas atteinte', async () => {
+    h.queryRaw.mockResolvedValue([{ count: 1 }])
+    await checkRateLimit('test-key', 7, 60_000)
 
-    const { checkRateLimit } = await import('@/lib/rate-limit')
-    const result = await checkRateLimit('test-key')
-    expect(result).toBe(false)
+    const [sql, ...params] = h.queryRaw.mock.calls[0]
+
+    // Sans cette condition, la requête accepterait tout.
+    expect(sql.join('?').replace(/\s+/g, ' ')).toMatch(
+      /WHERE current\."resetAt" < \?::timestamptz AT TIME ZONE 'UTC' OR current\."count" < \? RETURNING "count"$/,
+    )
+    expect(params.at(-1)).toBe(7)
   })
 })

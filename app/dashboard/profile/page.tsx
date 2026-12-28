@@ -59,7 +59,7 @@ export default async function ProfilePage() {
         initial={{
           companyName: vendor.companyName,
           phone: vendor.phone,
-          address: vendor.address,
+          address: vendor.address ?? "",
           website: vendor.website ?? "",
           categories: vendor.vendorCategories.filter(isVendorCategory),
         }}

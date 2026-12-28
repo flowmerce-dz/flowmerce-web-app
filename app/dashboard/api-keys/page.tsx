@@ -21,6 +21,7 @@ import {
   Copy,
   Key,
   Loader2,
+  Lock,
   Plus,
   Trash2,
   X,
@@ -50,6 +51,11 @@ export default function ApiKeysPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  // Faux pour un compte sans mot de passe (ouvert depuis une plateforme) ou
+  // une session ouverte par une plateforme : l'API refuse alors création et
+  // révocation.
+  const [canManageKeys, setCanManageKeys] = useState(true);
+  const [hasPassword, setHasPassword] = useState(true);
 
   const fetchKeys = useCallback(async () => {
     setLoadError("");
@@ -58,6 +64,8 @@ export default function ApiKeysPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Chargement impossible");
       setKeys(data.keys || []);
+      setCanManageKeys(data.canManageKeys !== false);
+      setHasPassword(data.hasPassword !== false);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Chargement impossible");
     } finally {
@@ -131,7 +139,7 @@ export default function ApiKeysPage() {
           keys.length !== 1 ? "s" : ""
         } sur ${MAX_KEYS}.`}
         action={
-          !showForm && (
+          !loading && canManageKeys && !showForm && (
             <button
               type="button"
               onClick={() => {
@@ -150,13 +158,34 @@ export default function ApiKeysPage() {
       />
 
       <div className="space-y-5">
-        {atLimit && !showForm && (
+        {!canManageKeys && hasPassword && (
+          <Notice icon={Lock} title="Connexion par mot de passe requise">
+            Connectez-vous directement à Flowmerce avec votre mot de passe pour gérer vos clés API.
+          </Notice>
+        )}
+
+        {!canManageKeys && !hasPassword && (
+          <Notice
+            icon={Lock}
+            title="Définissez un mot de passe pour créer des clés API"
+            action={
+              <Link href="/dashboard/mot-de-passe" className={BTN_PRIMARY}>
+                Définir un mot de passe
+              </Link>
+            }
+          >
+            Votre compte a été ouvert depuis une plateforme partenaire. Un mot de passe est
+            nécessaire pour créer ou révoquer vos clés API.
+          </Notice>
+        )}
+
+        {canManageKeys && atLimit && !showForm && (
           <Notice tone="warning" icon={AlertTriangle} title={`Limite de ${MAX_KEYS} clés atteinte`}>
             Révoquez une clé existante pour pouvoir en créer une nouvelle.
           </Notice>
         )}
 
-        {showForm && (
+        {canManageKeys && showForm && (
           <Card>
             <CardTitle
               aside={
@@ -232,10 +261,12 @@ export default function ApiKeysPage() {
               title="Aucune clé API"
               hint="La clé relie vos commandes à Flowmerce. Créez-en une, puis transmettez-la à votre développeur."
               action={
-                <button type="button" onClick={() => setShowForm(true)} className={BTN_PRIMARY}>
-                  <Plus size={15} strokeWidth={2} aria-hidden />
-                  Créer ma première clé
-                </button>
+                canManageKeys && (
+                  <button type="button" onClick={() => setShowForm(true)} className={BTN_PRIMARY}>
+                    <Plus size={15} strokeWidth={2} aria-hidden />
+                    Créer ma première clé
+                  </button>
+                )
               }
             />
           </Card>
@@ -254,14 +285,16 @@ export default function ApiKeysPage() {
                           : ", jamais utilisée"}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => revokeKey(key.id, key.name)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1 text-[12px] font-semibold text-error transition-colors hover:bg-error-soft ${FOCUS}`}
-                    >
-                      <Trash2 size={14} strokeWidth={1.75} aria-hidden />
-                      Révoquer
-                    </button>
+                    {canManageKeys && (
+                      <button
+                        type="button"
+                        onClick={() => revokeKey(key.id, key.name)}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1 text-[12px] font-semibold text-error transition-colors hover:bg-error-soft ${FOCUS}`}
+                      >
+                        <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+                        Révoquer
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

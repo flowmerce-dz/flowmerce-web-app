@@ -4,7 +4,7 @@
 // des comptes, la documentation interne, puis le passage vers l'espace vendeur.
 
 import { usePathname } from "next/navigation";
-import { ClipboardList, FileCode2, FileWarning, LayoutDashboard, ListTodo, Store } from "lucide-react";
+import { ClipboardList, FileCode2, FileWarning, LayoutDashboard, ListTodo, Plug, Store } from "lucide-react";
 import { SidebarNavGroup, SidebarSiteLinks, type SidebarLink } from "@/components/layout/SidebarNav";
 
 const NAV_GROUPS: { id: string; title: string; links: SidebarLink[] }[] = [
@@ -15,6 +15,7 @@ const NAV_GROUPS: { id: string; title: string; links: SidebarLink[] }[] = [
       { href: "/admin/waitlist", label: "Liste d’attente", Icon: ListTodo },
       { href: "/admin/vendors", label: "Inscriptions", Icon: ClipboardList },
       { href: "/admin/clients", label: "Boutiques", Icon: Store },
+      { href: "/admin/partenaires", label: "Partenaires", Icon: Plug },
       { href: "/admin/claims", label: "Réclamations", Icon: FileWarning },
     ],
   },

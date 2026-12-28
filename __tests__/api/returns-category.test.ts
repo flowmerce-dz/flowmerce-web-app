@@ -73,7 +73,7 @@ function makeSession() {
     productName: 'Nike Air Max', orderDate: RECENT, shopName: 'Caba Store',
     productPrice: 5000, productQuantity: 1, orderTotal: 5500,
     expiresAt: new Date(Date.now() + 86_400_000), usedAt: null,
-    vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, vendor },
+    vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, partnerAppId: null, partnerApp: null, vendor },
   }
 }
 

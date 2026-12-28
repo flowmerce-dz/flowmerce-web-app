@@ -65,7 +65,7 @@ function portalSession(over: Record<string, unknown> = {}) {
 /** Session historique, créée par POST /api/return-sessions avec une clé API. */
 function apiKeySession() {
   return portalSession({
-    token: 'ret_api', vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, vendor },
+    token: 'ret_api', vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, partnerAppId: null, partnerApp: null, vendor },
     merchantId: null, merchant: null, customerName: 'Ahmed Benali', customerPhone: '0555123456',
     trackingNumber: null, deliveryProvider: null, customerPhoneVerified: null,
   })
@@ -157,6 +157,32 @@ describe('session du portail sans compte', () => {
     const res = await submit('ret_portal')
     expect(res.status).toBe(409)
     expect(h.updateSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('plateforme partenaire suspendue', () => {
+  const partnerSession = (status: string) => ({
+    ...apiKeySession(),
+    vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, partnerAppId: 'app-1', partnerApp: { status }, vendor },
+  })
+
+  it('lien créé par la plateforme → 403, rien n’est créé, lien non consommé', async () => {
+    h.findSession.mockResolvedValue(partnerSession('SUSPENDED'))
+    expect((await submit('ret_api')).status).toBe(403)
+    expect(h.ingest).not.toHaveBeenCalled()
+    expect(h.updateSession).not.toHaveBeenCalled()
+  })
+
+  it('plateforme APPROVED → 201', async () => {
+    h.findSession.mockResolvedValue(partnerSession('APPROVED'))
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-ORIG01', order_id: 'CMD-42' }))
+    expect((await submit('ret_api')).status).toBe(201)
+  })
+
+  it('session du portail (sans clé API) du même marchand : non affectée', async () => {
+    h.findSession.mockResolvedValue(portalSession())
+    yal.state.parcels.push(yalParcel({ tracking: 'yal-ORIG01', order_id: 'CMD-42' }))
+    expect((await submit('ret_portal')).status).toBe(201)
   })
 })
 

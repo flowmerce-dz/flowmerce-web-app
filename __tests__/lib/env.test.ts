@@ -74,6 +74,22 @@ describe('env', () => {
     })
   })
 
+  describe('FREE_UNTIL (facultative)', () => {
+    afterEach(() => { delete process.env.FREE_UNTIL })
+
+    it('une valeur vide vaut absence', async () => {
+      setEnv({ ...validEnv(), FREE_UNTIL: '' })
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.FREE_UNTIL).toBeUndefined()
+    })
+
+    it('conserve une valeur renseignée', async () => {
+      setEnv({ ...validEnv(), FREE_UNTIL: '2027-06-30' })
+      const mod: EnvModule = await import('@/lib/env')
+      expect(mod.env.FREE_UNTIL).toBe('2027-06-30')
+    })
+  })
+
   describe('validation DATABASE_URL', () => {
     it('rejette une DATABASE_URL manquante', async () => {
       const vars = validEnv()

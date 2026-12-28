@@ -33,10 +33,13 @@ export function SidebarAccount({
   name,
   email,
   fallbackInitial,
+  afterSignOutUrl,
 }: {
   name?: string | null;
   email?: string | null;
   fallbackInitial: string;
+  /** Voir SignOutButton. */
+  afterSignOutUrl?: string;
 }) {
   const initial = name?.[0]?.toUpperCase() ?? fallbackInitial;
   return (
@@ -51,7 +54,7 @@ export function SidebarAccount({
         <span className="block truncate text-[13px] font-semibold text-ink">{name}</span>
         <span className="block truncate text-[12px] text-body">{email}</span>
       </span>
-      <SignOutButton compact />
+      <SignOutButton compact afterSignOutUrl={afterSignOutUrl} />
     </div>
   );
 }

@@ -272,7 +272,7 @@ describe('POST /api/v1/returns — marchand connecté à ZR Express', () => {
       shippingMethod: null, shippingCost: null, productName: 'Produit renommé par la boutique',
       productSku: 'SKU-B', orderDate: '2026-11-20', shopName: 'Caba Store', productPrice: null,
       productQuantity: null, orderTotal: null, expiresAt: new Date(Date.now() + DAY), usedAt: null,
-      vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, vendor },
+      vendorId: 'k_1', vendor: { id: 'k_1', vendorId: 'v_1', isActive: true, partnerAppId: null, partnerApp: null, vendor },
       ...overrides,
     })
     const answers = { reason: 'Produit défectueux', desired_resolution: 'EXCHANGE' }
@@ -312,6 +312,41 @@ describe('POST /api/v1/returns — marchand connecté à ZR Express', () => {
       expect(res.status).toBe(422)
       expect((await res.json()).error).toBe("Votre colis n'a pas encore été livré.")
       expect(mockSessionUpdate).not.toHaveBeenCalled()
+    })
+
+    describe('délai : date du transporteur et date de la boutique', () => {
+      const ilYA = (jours: number) => new Date(Date.now() - jours * DAY)
+      const violation = async (deliveredDaysAgo: number | null, announcedDaysAgo: number) => {
+        vendor.returnPolicy = {
+          maxClaimDays:            14,
+          acceptedTypes:           ['EXCHANGE', 'REFUND', 'REPAIR'],
+          nonRefundableCategories: [],
+          exchangeOnlyCategories:  [],
+        }
+        zr.parcels.length = 0
+        if (deliveredDaysAgo !== null) {
+          zr.parcels.push(parcel({ externalId: ORDER, deliveredAt: ilYA(deliveredDaysAgo).toISOString() }))
+        }
+        mockSessionFind.mockResolvedValue(session({
+          orderDate: ilYA(30).toISOString().slice(0, 10), deliveryDate: ilYA(announcedDaysAgo),
+        }))
+        await post({ answers, data_consent: true }, { 'x-return-token': 'ret_abc' })
+        // Les deux dates restent distinctes : celle de la boutique part telle quelle.
+        expect(ingested().deliveryDate).toEqual(expect.any(Date))
+        return ingested().policyViolation
+      }
+
+      it('deliveredAt récente, deliveryDate ancienne : acceptée', async () => {
+        expect(await violation(3, 20)).toBeNull()
+      })
+
+      it('deliveredAt ancienne, deliveryDate récente : hors délai', async () => {
+        expect(await violation(18, 3)).toMatchObject({ code: 'DELAY_EXCEEDED' })
+      })
+
+      it('sans deliveredAt : deliveryDate est utilisée', async () => {
+        expect(await violation(null, 3)).toBeNull()
+      })
     })
   })
 })

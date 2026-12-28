@@ -344,12 +344,13 @@ Le matching client se fait **par email en priorité**, puis par téléphone. Les
 
 ### Réseau de refus (`reportRefusal`)
 
-Un vendeur peut signaler qu'un client a **refusé** de récupérer ou d'accepter un retour traité. Ce signal :
+Un vendeur, ou l'app de sa plateforme (YouCan, Shopify…) avec la clé de ce vendeur, peut signaler qu'un client a **refusé** son colis à la livraison. Trois appels, communs à toutes les plateformes : `POST /api/fraud/report-refusal` (signaler), `GET /api/fraud/report-refusal?order_id=…` (commandes déjà signalées par ce vendeur) et `POST /api/fraud/report-refusal/cancel` (annuler une erreur). Ce signal :
 
 - Incrémente `totalRefusals` sur le `CustomerFraudRecord` du client (+10 pts au score)
 - Met à jour `distinctVendors` en recomptant toutes les interactions cross-réseau
 - Est **idempotent** : un double signalement sur la même commande est ignoré
-- Nécessite que la transaction (orderId) appartienne bien au vendeur signalant — vérification faite côté route avant l'appel au service
+- Est rattaché au vendeur signalant et limité à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait côté route avant l'appel au service
+- S'annule (`cancelRefusal`) : le dossier où il a été compté (`RefusalReport.fraudRecordId`) est décompté
 
 ---
 

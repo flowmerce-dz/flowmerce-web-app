@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Journal des requêtes de `next dev` (développement seulement) : il écrit l'URL
+  // complète. Les URL qui portent un ticket, une demande de connexion, un jeton
+  // de retour ou celui du lien WhatsApp « Détails » en sont écartées ; les autres
+  // requêtes restent journalisées.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/connect\/(authorize|entree)\?/, /^\/(api\/)?return\/ret_/, /^\/mes-retours\/lien\//],
+    },
+  },
+
   // Build Docker uniquement : produit .next/standalone (serveur Node autonome).
   // Le build Vercel conserve le comportement par défaut.
   output: process.env.DOCKER_BUILD === "true" ? "standalone" : undefined,
@@ -17,13 +27,6 @@ const nextConfig: NextConfig = {
     "/admin/livraison/*": ["./docs/livraison/*.md"],
   },
 
-  // Le lien WhatsApp « Détails » porte un jeton dans son chemin : ces requêtes
-  // ne sont pas journalisées par le serveur de développement.
-  logging: {
-    incomingRequests: {
-      ignore: [/^\/mes-retours\/lien\//],
-    },
-  },
   images: {
     remotePatterns: [
       {
@@ -69,6 +72,39 @@ const nextConfig: NextConfig = {
   },
   {
     source: '/mes-retours/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  // Pages /connect/* et API partenaires : tickets et jetons en URL ou en
+  // réponse — jamais en cache, jamais transmis en Referer. Next applique la
+  // dernière règle correspondante : ces règles restent après la règle générale.
+  {
+    source: '/connect/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  // Espace partenaire : jeton d'invitation (fragment), session, secret affiché
+  // une fois — jamais en cache, jamais transmis en Referer.
+  {
+    source: '/espace-partenaire',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  {
+    source: '/espace-partenaire/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  {
+    source: '/api/partners/:path*',
     headers: [
       { key: 'Cache-Control', value: 'no-store' },
       { key: 'Referrer-Policy', value: 'no-referrer' },

@@ -34,6 +34,7 @@ function claim(productCategory?: string) {
     status:        'PENDING' as const,
     type:          'REFUND' as const,
     orderDate:     new Date(Date.now() - 2 * 86_400_000),
+    deliveryDate:  null,
     prediction:    productCategory ? { productCategory } : {},
     customerName:  'Client Test',
     customerEmail: 'client@example.com',
