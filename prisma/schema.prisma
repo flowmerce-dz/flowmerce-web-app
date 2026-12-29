@@ -950,6 +950,7 @@ enum PartnerAuditAction {
   LOGIN_TICKET_USED
   LOGIN_TICKET_REJECTED
   LINK_REVOKED
+  // Espace partenaire supprimé : valeurs gardées pour les anciennes lignes d'audit.
   PORTAL_INVITED
   PORTAL_ACTIVATED
   PORTAL_LOGIN
@@ -969,8 +970,6 @@ model PartnerApp {
   name         String
   logoUrl      String?
   website      String?
-  /// Plus lu ni écrit (espace partenaire supprimé) ; colonne supprimée à la livraison suivante.
-  contactEmail String?          @ignore
   clientId     String           @unique
   secretHash   String
   /// Dernière génération du secret par un admin (null : jamais).
@@ -985,47 +984,8 @@ model PartnerApp {
   apiKeys         ApiKey[]
   createdUsers    User[]                  @relation("PartnerCreatedUsers")
   auditEvents     PartnerAuditEvent[]
-  application     PartnerApplication?
-  account         PartnerAccount?
 
   @@index([status])
-}
-
-// ─── Candidatures partenaires ─────────────────────────────────────────────────
-// Code supprimé (programme pour entreprises externes retiré). Modèle et table
-// gardés pour cette livraison : supprimés à la livraison suivante.
-
-enum PartnerApplicationStatus {
-  NEW
-  CONTACTED
-  ACCEPTED
-  DECLINED
-}
-
-model PartnerApplication {
-  id            String                   @id @default(cuid())
-  companyName   String
-  platformName  String
-  website       String
-  contactName   String
-  email         String
-  phone         String?
-  /// Tranche déclarée : 1-10, 11-50, 51-200, 200+.
-  shopCount     String
-  /// shopify, woocommerce, prestashop, magento, custom, other.
-  technology    String
-  message       String
-  /// Langue du formulaire : celle de l'accusé de réception.
-  locale        String
-  status        PartnerApplicationStatus @default(NEW)
-  adminNote     String?
-  partnerAppId  String?                  @unique
-  createdAt     DateTime                 @default(now())
-  updatedAt     DateTime                 @updatedAt
-
-  partnerApp PartnerApp? @relation(fields: [partnerAppId], references: [id], onDelete: SetNull)
-
-  @@index([status, createdAt])
 }
 
 model PartnerConnectRequest {
@@ -1131,67 +1091,4 @@ model PartnerAuditEvent {
 
   @@index([partnerAppId, createdAt])
   @@index([vendorId, createdAt])
-}
-
-// ─── Espace partenaire ───────────────────────────────────────────────────────
-// Code supprimé : le secret se génère désormais dans l'admin. PartnerAccount,
-// PartnerAccountInvite, PartnerPortalSession et PartnerSecretCode sont gardés
-// pour cette livraison : supprimés à la livraison suivante.
-
-model PartnerAccount {
-  id           String    @id @default(cuid())
-  partnerAppId String    @unique
-  /// Identifiant de connexion : une adresse = un espace partenaire.
-  email        String    @unique
-  passwordHash String?
-  activatedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  partnerApp  PartnerApp             @relation(fields: [partnerAppId], references: [id], onDelete: Cascade)
-  invites     PartnerAccountInvite[]
-  sessions    PartnerPortalSession[]
-  secretCodes PartnerSecretCode[]
-}
-
-/// Lien d'activation (ou de nouveau mot de passe) : usage unique, 72 h.
-model PartnerAccountInvite {
-  id        String    @id @default(cuid())
-  accountId String
-  tokenHash String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
-
-  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-
-  @@index([accountId])
-}
-
-model PartnerPortalSession {
-  id        String   @id @default(cuid())
-  accountId String
-  tokenHash String   @unique
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-
-  @@index([accountId])
-  @@index([expiresAt])
-}
-
-/// Code e-mail qui confirme la génération du secret : 10 minutes, 5 essais.
-model PartnerSecretCode {
-  id        String    @id @default(cuid())
-  accountId String
-  codeHash  String
-  expiresAt DateTime
-  attempts  Int       @default(0)
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
-
-  account PartnerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-
-  @@index([accountId, createdAt])
 }
