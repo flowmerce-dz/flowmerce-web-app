@@ -2,18 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { revokeLink } from "@/lib/partners/links";
-import { invitePartner } from "@/lib/partners/portal";
 import { isPublicPlatform } from "@/lib/partners/public-platform";
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
-import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 import {
   createPartnerApp,
   updatePartnerApp,
   setPartnerStatus,
+  rotatePartnerSecret,
   PartnerValidationError,
   type PartnerFieldErrors,
   type PartnerInput,
@@ -27,7 +25,7 @@ export type PartnerFormState = {
   partnerId?: string;
 } | null;
 
-export type SimpleResult = { error?: string; success?: boolean; message?: string };
+export type SimpleResult = { error?: string; success?: boolean };
 
 const DENIED = { error: "Accès refusé." } as const;
 
@@ -44,7 +42,6 @@ function readInput(fd: FormData): PartnerInput {
   const str = (k: string) => String(fd.get(k) ?? "");
   return {
     name: str("name"),
-    contactEmail: str("contactEmail"),
     website: str("website"),
     logoUrl: str("logoUrl"),
     // Une adresse par ligne ; les blancs de saisie autour de chaque ligne sont retirés ici,
@@ -111,22 +108,29 @@ export async function setPartnerStatusAction(
   }
 }
 
-const INVITE_ERRORS = {
-  not_found: "Application introuvable.",
-  email_taken: "Cette adresse a déjà un espace partenaire (autre application). Changez l'e-mail de contact.",
-  send_failed: "L'e-mail d'invitation n'a pas pu être envoyé. Réessayez.",
+export type RotateSecretState = { error?: string; clientId?: string; clientSecret?: string };
+
+const ROTATE_ERRORS = {
+  not_found: "Connexion introuvable.",
+  suspended: "Connexion suspendue : réactivez-la avant de générer un secret.",
+  public_platform: "Cette connexion n'a pas besoin de secret.",
+  changed: "La connexion vient d'être modifiée. Rechargez la page et réessayez.",
 } as const;
 
-/** Lien d'activation de l'espace partenaire, envoyé à l'e-mail de contact. Jamais de secret ici. */
-export async function invitePartnerAction(id: string): Promise<SimpleResult> {
+/**
+ * Génère ou remplace le client_secret. Le secret n'existe que dans la valeur de
+ * retour : jamais dans un journal, une URL ou l'audit. Aucun e-mail envoyé.
+ */
+export async function rotateSecretAction(id: string): Promise<RotateSecretState> {
   const admin = await requireAdmin();
   if (!admin) return DENIED;
   try {
-    const r = await invitePartner(id, admin.id);
+    const r = await rotatePartnerSecret(id, admin.id);
+    if (!r.ok) return { error: ROTATE_ERRORS[r.code] };
     revalidatePath(`/admin/partenaires/${id}`);
-    return r.ok ? { success: true, message: `Invitation envoyée à ${r.email}.` } : { error: INVITE_ERRORS[r.code] };
+    return { clientId: r.clientId, clientSecret: r.clientSecret };
   } catch (err) {
-    return failure(err, "invite");
+    return failure(err, "rotate-secret");
   }
 }
 
@@ -153,42 +157,4 @@ export async function cutLinkAction(partnerId: string, linkId: string): Promise<
   } catch (err) {
     return failure(err, "cut-link");
   }
-}
-
-/**
- * Accepte une candidature : crée la plateforme (sans secret), relie la
- * candidature, envoie l'invitation, puis ouvre la fiche de la plateforme.
- */
-export async function acceptApplicationAction(
-  applicationId: string,
-  _prev: PartnerFormState,
-  fd: FormData,
-): Promise<PartnerFormState> {
-  const admin = await requireAdmin();
-  if (!admin) return DENIED;
-  // Candidatures : programme partenaires masqué (lib/partner-program.ts).
-  if (!PARTNER_PROGRAM_ENABLED) return { error: "Les candidatures sont fermées." };
-  let partnerId: string;
-  try {
-    const application = await prisma.partnerApplication.findUnique({
-      where: { id: applicationId },
-      select: { status: true, partnerAppId: true },
-    });
-    if (!application) return { error: "Candidature introuvable." };
-    if (application.partnerAppId) return { error: "Cette candidature a déjà été acceptée." };
-
-    const { partner } = await createPartnerApp(readInput(fd), admin.id);
-    partnerId = partner.id;
-    await prisma.partnerApplication.update({
-      where: { id: applicationId },
-      data: { status: "ACCEPTED", partnerAppId: partner.id },
-    });
-    const invite = await invitePartner(partner.id, admin.id);
-    if (!invite.ok) log.warn("admin.partners.accept_invite_failed", { code: invite.code });
-    revalidatePath("/admin/partenaires");
-    revalidatePath("/admin/partenaires/demandes");
-  } catch (err) {
-    return failure(err, "accept");
-  }
-  redirect(`/admin/partenaires/${partnerId}`);
 }

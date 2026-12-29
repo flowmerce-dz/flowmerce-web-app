@@ -31,16 +31,23 @@ describe('PartnerForm', () => {
   it('relie chaque erreur de champ par aria-describedby (id stable) et garde aria-invalid', () => {
     h.formState = {
       fieldErrors: {
-        name: 'Nom requis', contactEmail: 'Email invalide', website: 'URL invalide',
+        name: 'Nom requis', website: 'URL invalide',
         logoUrl: 'https requis', redirectUris: 'Adresse invalide',
       },
     }
     const html = renderToStaticMarkup(<PartnerForm />)
-    for (const f of ['name', 'contactEmail', 'website', 'logoUrl', 'redirectUris']) {
+    for (const f of ['name', 'website', 'logoUrl', 'redirectUris']) {
       expect(html).toMatch(new RegExp(`id="pf-${f}"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*id="pf-${f}"`))
       expect(html).toContain(`aria-describedby="pf-${f}-error"`)
       expect(html).toContain(`id="pf-${f}-error"`)
     }
+  })
+
+  it('plus de champ « E-mail de contact »', () => {
+    h.formState = null
+    const html = renderToStaticMarkup(<PartnerForm />)
+    expect(html).not.toContain('contactEmail')
+    expect(html).not.toContain('E-mail de contact')
   })
 
   it('sans erreur : ni aria-invalid ni aria-describedby', () => {

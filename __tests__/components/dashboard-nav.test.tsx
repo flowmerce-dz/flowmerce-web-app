@@ -30,10 +30,11 @@ describe('DashboardNav', () => {
 })
 
 describe('AdminNav', () => {
-  it('groupe « Gestion » : Applications, à l’adresse /admin/partenaires', () => {
+  it('groupe « Gestion » : Connexions, à l’adresse /admin/partenaires', () => {
     const html = renderToStaticMarkup(<AdminNav />)
     expect(links(html)).toContain('/admin/partenaires')
-    expect(html).toContain('Applications')
+    expect(html).toContain('Connexions')
+    expect(html).not.toContain('Applications')
     expect(html).not.toContain('Partenaires')
   })
 })

@@ -4,11 +4,10 @@
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto'
 import { hashApiKey } from '@/lib/utils'
 
-// fpi : invitation de l'espace partenaire ; fpp : session de l'espace partenaire.
-export type TokenPrefix = 'fmc' | 'fms' | 'fmr' | 'fma' | 'fmt' | 'fpi' | 'fpp'
+export type TokenPrefix = 'fmc' | 'fms' | 'fmr' | 'fma' | 'fmt'
 
 // client_id : 16 octets ; secrets, jetons, codes, tickets : 32 octets.
-const BYTES: Record<TokenPrefix, number> = { fmc: 16, fms: 32, fmr: 32, fma: 32, fmt: 32, fpi: 32, fpp: 32 }
+const BYTES: Record<TokenPrefix, number> = { fmc: 16, fms: 32, fmr: 32, fma: 32, fmt: 32 }
 
 export function generateToken(prefix: TokenPrefix): string {
   return `${prefix}_${randomBytes(BYTES[prefix]).toString('base64url')}`

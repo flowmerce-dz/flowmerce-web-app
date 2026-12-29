@@ -61,7 +61,6 @@ function seedPlatform(): Promise<PartnerApp> {
   return prisma.partnerApp.create({
     data: {
       name:         `WooCommerce ${uid('p')}`,
-      contactEmail: `${uid('contact')}@flowmerce.test`,
       clientId:     generateToken('fmc'),
       secretHash:   hashToken(generateToken('fms')),
       redirectUris: [RELAY],

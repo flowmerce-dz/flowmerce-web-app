@@ -54,7 +54,7 @@ const FUTURE = () => new Date(Date.now() + 300_000)
 
 const partnerApp = (over: Record<string, unknown> = {}) => ({
   id: 'p1', name: 'Boutique Partenaire', logoUrl: 'https://cdn.example/logo.png', website: null,
-  contactEmail: 'contact@partner.example', clientId: 'fmc_x', secretHash: 'h', redirectUris: [],
+  clientId: 'fmc_x', secretHash: 'h', redirectUris: [],
   status: 'APPROVED', createdAt: new Date(), updatedAt: new Date(), ...over,
 })
 
