@@ -19,7 +19,7 @@ export function PartnerControls({ partnerId, status, account }: Props) {
   function setStatus(next: "APPROVED" | "SUSPENDED") {
     if (
       next === "SUSPENDED" &&
-      !window.confirm("Suspendre cette plateforme ? Ses clés, tickets et sessions seront refusés immédiatement.")
+      !window.confirm("Suspendre cette application ? Ses clés, tickets et sessions seront refusés immédiatement.")
     ) {
       return;
     }
@@ -35,7 +35,7 @@ export function PartnerControls({ partnerId, status, account }: Props) {
     if (
       account?.activatedAt &&
       !window.confirm(
-        "Ce partenaire a déjà activé son espace. Une nouvelle invitation lui permettra de choisir un nouveau mot de passe et fermera ses sessions. Continuer ?",
+        "L'espace partenaire de cette application est déjà activé. Une nouvelle invitation permettra de choisir un nouveau mot de passe et fermera les sessions ouvertes. Continuer ?",
       )
     ) {
       return;
@@ -85,7 +85,7 @@ export function PartnerControls({ partnerId, status, account }: Props) {
         </button>
       </div>
       <p className="text-xs text-faint">
-        Le partenaire génère lui-même son client_secret dans son espace : il n&apos;est jamais affiché dans l&apos;admin.
+        Le client_secret se génère dans l&apos;espace partenaire : il n&apos;est jamais affiché dans l&apos;admin.
       </p>
       {error && (
         <p role="alert" className="text-xs text-error bg-error-soft border border-error-line rounded-lg px-3 py-2">

@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Unplug } from "lucide-react";
 import { cutLinkAction } from "../actions";
 
-/** Libère une boutique associée frauduleusement (plateforme publique seulement). */
+/** Libère une boutique associée frauduleusement (application publique seulement). */
 export function CutLinkButton({ partnerId, linkId, store }: { partnerId: string; linkId: string; store: string }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);

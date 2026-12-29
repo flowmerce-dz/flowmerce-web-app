@@ -8,6 +8,7 @@ import type { PartnerApplicationStatus } from "@prisma/client";
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 async function requireAdmin(): Promise<{ id: string } | null> {
   const session = await getSessionServer();
@@ -21,6 +22,8 @@ async function requireAdmin(): Promise<{ id: string } | null> {
 const SETTABLE: PartnerApplicationStatus[] = ["NEW", "CONTACTED", "DECLINED"];
 
 export async function updateApplicationAction(formData: FormData): Promise<void> {
+  // Programme partenaires masqué (lib/partner-program.ts) : aucune écriture.
+  if (!PARTNER_PROGRAM_ENABLED) return;
   const admin = await requireAdmin();
   if (!admin) return;
   const id = String(formData.get("id") ?? "");

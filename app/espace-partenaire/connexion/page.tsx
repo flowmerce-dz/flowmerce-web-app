@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { PORTAL_COOKIE, readPortalSession } from "@/lib/partners/portal";
 import { PortalFrame } from "@/components/partners/portal/PortalFrame";
 import { LoginForm } from "@/components/partners/portal/LoginForm";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 export const metadata: Metadata = {
   title: "Connexion — Espace partenaire | Flowmerce",
@@ -22,8 +23,13 @@ export default async function PartnerLoginPage() {
       <LoginForm />
       <p className="mt-5 text-[13px] text-body leading-relaxed">
         Mot de passe oublié ? Demandez à Flowmerce une nouvelle invitation : elle vous permettra d’en choisir un autre.
-        Pas encore partenaire ?{" "}
-        <Link href="/devenir-partenaire" className="font-semibold text-brand-ink hover:underline">Envoyer une candidature</Link>.
+        {/* Candidature : page du programme partenaires, masquée avec lui (lib/partner-program.ts). */}
+        {PARTNER_PROGRAM_ENABLED && (
+          <>
+            {" "}Pas encore partenaire ?{" "}
+            <Link href="/devenir-partenaire" className="font-semibold text-brand-ink hover:underline">Envoyer une candidature</Link>.
+          </>
+        )}
       </p>
     </PortalFrame>
   );

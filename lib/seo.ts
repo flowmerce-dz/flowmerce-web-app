@@ -10,25 +10,31 @@
 
 import type { Metadata } from "next";
 import { CONTACT, SOCIALS } from "@/lib/contact";
+import { PARTNER_PROGRAM_ENABLED, PARTNER_PROGRAM_PATHS } from "@/lib/partner-program";
 
 export const SITE_URL = "https://www.flowmerce-dz.com";
 export const SITE_HOST = new URL(SITE_URL).host;
 export const SITE_NAME = "Flowmerce";
 export const SITE_TAGLINE = "Gestion intelligente des retours";
 
-/** Pages publiques à indexer, dans l'ordre du sitemap. */
-export const PUBLIC_PATHS = [
+const SITE_PATHS = [
   "/",
   "/a-propos",
   "/contact",
   "/liste-attente",
   "/docs",
   "/docs/developpeurs",
-  "/docs/developpeurs/partenaires",
-  "/devenir-partenaire",
 ] as const;
 
-type PublicPath = (typeof PUBLIC_PATHS)[number];
+type PublicPath = (typeof SITE_PATHS)[number] | (typeof PARTNER_PROGRAM_PATHS)[number];
+
+/**
+ * Pages publiques à indexer, dans l'ordre du sitemap. Les pages du programme
+ * partenaires n'y figurent que s'il est ouvert (lib/partner-program.ts).
+ */
+export const PUBLIC_PATHS: readonly PublicPath[] = PARTNER_PROGRAM_ENABLED
+  ? [...SITE_PATHS, ...PARTNER_PROGRAM_PATHS]
+  : SITE_PATHS;
 
 /**
  * Métadonnées d'une page publique : titre (complété par le modèle

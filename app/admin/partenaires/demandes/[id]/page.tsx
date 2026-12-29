@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Mail, Phone } from "lucide-react";
 import { getSessionServer } from "@/lib/getSession";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/utils";
 import { APPLICATION_STATUS_LABELS, TECHNOLOGY_LABELS } from "@/lib/partners/applications";
@@ -15,6 +16,8 @@ const BTN =
   "inline-flex items-center rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 transition-colors hover:border-edge hover:text-ink";
 
 export default async function AdminPartnerApplicationPage({ params }: { params: Promise<{ id: string }> }) {
+  // Candidatures : programme partenaires masqué (lib/partner-program.ts).
+  if (!PARTNER_PROGRAM_ENABLED) notFound();
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
   if (session.user?.role !== "ADMIN") redirect("/dashboard");
@@ -94,7 +97,7 @@ export default async function AdminPartnerApplicationPage({ params }: { params: 
             <section className="bg-surface rounded-lg border border-line px-4 sm:px-5 py-4">
               <h2 className="text-sm font-semibold text-ink mb-1">Accepter la candidature</h2>
               <p className="text-xs text-muted mb-3">
-                Crée la plateforme (en attente de validation, sans secret) et envoie au partenaire le lien
+                Crée l&apos;application (en attente de validation, sans secret) et envoie au partenaire le lien
                 d&apos;activation de son espace, où il générera lui-même son client_secret. Les adresses de retour
                 sont celles que le partenaire vous a communiquées.
               </p>
@@ -137,7 +140,7 @@ export default async function AdminPartnerApplicationPage({ params }: { params: 
                 href={`/admin/partenaires/${a.partnerAppId}`}
                 className="mt-3 inline-flex text-xs font-medium text-brand-ink hover:text-ink"
               >
-                Ouvrir la plateforme créée →
+                Ouvrir l&apos;application créée →
               </Link>
             )}
           </section>

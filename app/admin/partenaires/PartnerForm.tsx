@@ -53,7 +53,7 @@ export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
   return (
     <form action={formAction} className="space-y-3">
       <div className="grid sm:grid-cols-2 gap-3">
-        {field("name", "Nom de la plateforme", { required: true, maxLength: 120 })}
+        {field("name", "Nom de l'application", { required: true, maxLength: 120 })}
         {field("contactEmail", "E-mail de contact", { type: "email", required: true })}
         {field("website", "Site web (facultatif)", { type: "url", placeholder: "https://" })}
         {field("logoUrl", "URL du logo (facultatif, https)", { type: "url", placeholder: "https://" })}
@@ -71,7 +71,7 @@ export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
           aria-invalid={fe.redirectUris ? true : undefined}
           aria-describedby={fe.redirectUris ? errorId("redirectUris") : undefined}
           className={INPUT}
-          placeholder="https://plateforme.example/callback"
+          placeholder="https://application.example/callback"
         />
         {fe.redirectUris && (
           <p id={errorId("redirectUris")} className="text-xs text-error mt-1">{fe.redirectUris}</p>
@@ -94,16 +94,16 @@ export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
         disabled={pending}
         className="inline-flex items-center gap-1.5 bg-brand text-on-brand px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-brand-dark disabled:opacity-50 transition-colors"
       >
-        {pending ? "…" : isEdit ? "Enregistrer" : applicationId ? "Accepter et inviter le partenaire" : "Créer la plateforme"}
+        {pending ? "…" : isEdit ? "Enregistrer" : applicationId ? "Accepter et inviter le partenaire" : "Créer l'application"}
       </button>
 
       {!isEdit && state?.success && state.partnerId && (
         <p role="status" className="text-xs text-success bg-success-soft border border-success-line rounded-lg px-3 py-2">
-          Plateforme créée, sans secret.{" "}
+          Application créée, sans secret.{" "}
           <Link href={`/admin/partenaires/${state.partnerId}`} className="font-semibold underline">
-            Ouvrez sa fiche pour inviter le partenaire
+            Ouvrez sa fiche pour envoyer l&apos;invitation
           </Link>
-          {" "}: il générera lui-même son secret dans son espace.
+          {" "}: le secret se génère ensuite dans l&apos;espace partenaire.
         </p>
       )}
     </form>

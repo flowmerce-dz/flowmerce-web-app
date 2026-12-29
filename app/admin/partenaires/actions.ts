@@ -9,6 +9,7 @@ import { isPublicPlatform } from "@/lib/partners/public-platform";
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { log } from "@/lib/logger";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 import {
   createPartnerApp,
   updatePartnerApp,
@@ -111,8 +112,8 @@ export async function setPartnerStatusAction(
 }
 
 const INVITE_ERRORS = {
-  not_found: "Plateforme introuvable.",
-  email_taken: "Cette adresse a déjà un espace partenaire (autre plateforme). Changez l'e-mail de contact.",
+  not_found: "Application introuvable.",
+  email_taken: "Cette adresse a déjà un espace partenaire (autre application). Changez l'e-mail de contact.",
   send_failed: "L'e-mail d'invitation n'a pas pu être envoyé. Réessayez.",
 } as const;
 
@@ -165,6 +166,8 @@ export async function acceptApplicationAction(
 ): Promise<PartnerFormState> {
   const admin = await requireAdmin();
   if (!admin) return DENIED;
+  // Candidatures : programme partenaires masqué (lib/partner-program.ts).
+  if (!PARTNER_PROGRAM_ENABLED) return { error: "Les candidatures sont fermées." };
   let partnerId: string;
   try {
     const application = await prisma.partnerApplication.findUnique({

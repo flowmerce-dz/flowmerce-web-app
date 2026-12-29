@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { DocsTabs } from '@/components/docs/DocsTabs'
+import { PARTNER_PROGRAM_ENABLED } from '@/lib/partner-program'
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 
@@ -1317,14 +1318,16 @@ if (![1].includes(form.version)) {
           </div>
         </section>
 
-        <section>
-          <p className="text-sm text-body leading-relaxed">
-            Vous éditez une plateforme e-commerce et souhaitez connecter vos vendeurs à Flowmerce ?{' '}
-            <Link href="/docs/developpeurs/partenaires" className="text-brand-ink font-semibold underline">
-              Consultez le guide de connexion des plateformes
-            </Link>.
-          </p>
-        </section>
+        {PARTNER_PROGRAM_ENABLED && (
+          <section>
+            <p className="text-sm text-body leading-relaxed">
+              Vous éditez une plateforme e-commerce et souhaitez connecter vos vendeurs à Flowmerce ?{' '}
+              <Link href="/docs/developpeurs/partenaires" className="text-brand-ink font-semibold underline">
+                Consultez le guide de connexion des plateformes
+              </Link>.
+            </p>
+          </section>
+        )}
 
         {/* CTA final */}
         <section className="bg-linear-to-br from-indigo-50 to-white border border-line rounded-card p-10 text-center">

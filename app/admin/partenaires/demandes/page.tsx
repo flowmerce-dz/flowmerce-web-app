@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Inbox } from "lucide-react";
 import type { PartnerApplicationStatus } from "@prisma/client";
 import { getSessionServer } from "@/lib/getSession";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/utils";
 import { APPLICATION_STATUS_LABELS, TECHNOLOGY_LABELS } from "@/lib/partners/applications";
@@ -24,6 +26,8 @@ export default async function AdminPartnerApplicationsPage({
 }: {
   searchParams: Promise<{ statut?: string }>;
 }) {
+  // Candidatures : programme partenaires masqué (lib/partner-program.ts).
+  if (!PARTNER_PROGRAM_ENABLED) notFound();
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
   if (session.user?.role !== "ADMIN") redirect("/dashboard");

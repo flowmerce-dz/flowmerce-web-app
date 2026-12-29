@@ -7,6 +7,7 @@ import { PORTAL_COOKIE, readPortalSession } from "@/lib/partners/portal";
 import { PortalFrame } from "@/components/partners/portal/PortalFrame";
 import { SecretPanel } from "@/components/partners/portal/SecretPanel";
 import { BTN_SECONDARY, CARD } from "@/components/partners/portal/ui";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 import { logoutAction } from "./actions";
 
 export const metadata: Metadata = {
@@ -88,15 +89,18 @@ export default async function PartnerPortalPage() {
         <SecretPanel hasSecret={Boolean(partner.secretSetAt)} suspended={partner.status === "SUSPENDED"} email={session.email} />
       </section>
 
-      <section className={`mt-6 ${CARD}`}>
-        <h2 className="text-lg font-bold text-ink">Intégration</h2>
-        <p className="mt-2 mb-4 text-[14px] text-body leading-relaxed">
-          Le guide décrit la connexion des vendeurs, l’échange du code contre leur clé API et l’ouverture de leur tableau de bord.
-        </p>
-        <Link href="/docs/developpeurs/partenaires" className={BTN_SECONDARY}>
-          <BookOpen size={15} aria-hidden /> Lire le guide de connexion des plateformes
-        </Link>
-      </section>
+      {/* Le guide est une page du programme partenaires : masqué avec lui (lib/partner-program.ts). */}
+      {PARTNER_PROGRAM_ENABLED && (
+        <section className={`mt-6 ${CARD}`}>
+          <h2 className="text-lg font-bold text-ink">Intégration</h2>
+          <p className="mt-2 mb-4 text-[14px] text-body leading-relaxed">
+            Le guide décrit la connexion des vendeurs, l’échange du code contre leur clé API et l’ouverture de leur tableau de bord.
+          </p>
+          <Link href="/docs/developpeurs/partenaires" className={BTN_SECONDARY}>
+            <BookOpen size={15} aria-hidden /> Lire le guide de connexion des plateformes
+          </Link>
+        </section>
+      )}
     </PortalFrame>
   );
 }

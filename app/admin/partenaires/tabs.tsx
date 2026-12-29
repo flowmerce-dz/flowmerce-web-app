@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
-// Onglets de /admin/partenaires : plateformes créées / candidatures reçues.
+// Onglets de /admin/partenaires : applications créées / candidatures reçues.
+// Affichés seulement si le programme partenaires est ouvert (lib/partner-program.ts) :
+// sans candidatures, il ne resterait qu'un onglet.
 export function PartnerTabs({ active, newCount }: { active: "apps" | "applications"; newCount: number }) {
+  if (!PARTNER_PROGRAM_ENABLED) return null;
   const tab = (key: "apps" | "applications", href: string, label: React.ReactNode) => (
     <Link
       href={href}
@@ -14,8 +18,8 @@ export function PartnerTabs({ active, newCount }: { active: "apps" | "applicatio
     </Link>
   );
   return (
-    <nav aria-label="Partenaires" className="inline-flex gap-1 rounded-lg bg-paper-2 p-1">
-      {tab("apps", "/admin/partenaires", "Plateformes")}
+    <nav aria-label="Applications" className="inline-flex gap-1 rounded-lg bg-paper-2 p-1">
+      {tab("apps", "/admin/partenaires", "Applications")}
       {tab(
         "applications",
         "/admin/partenaires/demandes",

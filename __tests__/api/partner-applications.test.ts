@@ -11,6 +11,12 @@ vi.mock('@/lib/partners/applications', async (importOriginal) => ({
 }))
 vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.flowmerce.dz' } }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+// Tests du programme partenaires : exécutés programme ouvert. Le cas masqué
+// (404) est couvert par __tests__/app/partner-program-hidden.test.tsx.
+vi.mock('@/lib/partner-program', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/partner-program')>()),
+  PARTNER_PROGRAM_ENABLED: true,
+}))
 
 import { POST } from '@/app/api/partner-applications/route'
 

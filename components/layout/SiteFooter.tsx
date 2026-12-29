@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Facebook, Instagram } from "lucide-react";
 import { CONTACT, SOCIALS } from "@/lib/contact";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -19,9 +20,11 @@ const NAV_LINKS = [
 // `href: null` = page pas encore écrite. On affiche l'entrée avec la mention
 // « bientôt » plutôt qu'un lien mort : un 404 depuis son propre pied de page
 // coûte plus cher en confiance qu'une promesse assumée.
+// « Devenir partenaire » n'apparaît que si le programme est ouvert
+// (lib/partner-program.ts).
 const COMPANY_LINKS: { label: string; href: string | null }[] = [
   { label: "Ce que nous proposons", href: "/#plateforme" },
-  { label: "Devenir partenaire", href: "/devenir-partenaire" },
+  ...(PARTNER_PROGRAM_ENABLED ? [{ label: "Devenir partenaire", href: "/devenir-partenaire" }] : []),
   { label: "À propos de nous", href: "/a-propos" },
 ];
 
