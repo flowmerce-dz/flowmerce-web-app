@@ -23,7 +23,7 @@ import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
 import { carrierLabel } from '@/lib/delivery/carrier-label'
 import { log } from '@/lib/logger'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, NO_REPLY_FOOTER_HTML, sendEmail } from '@/lib/email'
 import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
 import { logNotification } from '@/lib/services/notification-log'
 import { customerLogisticsMessage, vendorLogisticsFailedMessage } from '@/lib/telegram/messages'
@@ -219,6 +219,7 @@ function emailHtml(p: {
   ${p.lines.map((l) => `<p style="margin:0 0 10px;font-size:14px;color:#475569;line-height:1.7;">${l}</p>`).join('\n  ')}
   ${tracking}
   <p style="margin:28px 0 0;font-size:12px;color:#94a3b8;">${escapeHtml(p.shop)} · Propulsé par Flowmerce</p>
+  <p style="margin:8px 0 0;font-size:12px;color:#94a3b8;">${NO_REPLY_FOOTER_HTML}</p>
 </td></tr></table>
 </td></tr></table>
 </body></html>`

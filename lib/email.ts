@@ -16,9 +16,32 @@ import {
   NotificationsDisabledError,
   type NotificationAudience,
 } from '@/lib/notifications-switch'
-import { readSmtpConfig, smtpTransportOptions } from '@/lib/smtp-config'
+import { readSmtpConfig, REPLY_TO_ADDRESS, smtpTransportOptions } from '@/lib/smtp-config'
 
-const DEFAULT_REPLY_TO = 'contact@flowmerce-dz.com'
+const DEFAULT_REPLY_TO = REPLY_TO_ADDRESS
+
+/** Pied de page « envoi seul », repris par chaque gabarit (HTML et texte). */
+export const NO_REPLY_NOTICE = 'Cet email est automatique, merci de ne pas y répondre.'
+export const CONTACT_NOTICE  = `Une question ? ${REPLY_TO_ADDRESS}`
+
+/** Les deux lignes, en HTML (le gabarit fournit la balise et son style). */
+export const NO_REPLY_FOOTER_HTML =
+  `${NO_REPLY_NOTICE}<br>${CONTACT_NOTICE.replace(' ?', '&nbsp;?')}`
+
+/**
+ * La même mention dans les trois langues des mails partenaires, à placer à la
+ * suite du bloc de chaque langue.
+ */
+export const NO_REPLY_FOOTER_BY_LANG = {
+  ar: ['هذا البريد الإلكتروني آلي، يُرجى عدم الرد عليه.', `هل لديكم سؤال؟ ${REPLY_TO_ADDRESS}`],
+  en: ['This is an automated email, please do not reply.', `Any questions? ${REPLY_TO_ADDRESS}`],
+  fr: [NO_REPLY_NOTICE, CONTACT_NOTICE],
+} as const
+
+/** Ajoute le pied de page à la fin d'une version texte. */
+export function withNoReplyFooter(text: string): string {
+  return `${text}\n\n${NO_REPLY_NOTICE}\n${CONTACT_NOTICE}`
+}
 
 let transport: { transporter: Transporter; from: string } | null = null
 

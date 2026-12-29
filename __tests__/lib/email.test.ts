@@ -34,6 +34,15 @@ describe('sendEmail', () => {
     expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ from: 'Flowmerce <contact@exemple.com>' }))
   })
 
+  it('pose le Reply-To vers contact@ par défaut, sans écraser celui de l’appelant', async () => {
+    sendMail.mockResolvedValue({})
+    const { sendEmail } = await import('@/lib/email')
+    await sendEmail(message)
+    expect(sendMail).toHaveBeenLastCalledWith(expect.objectContaining({ replyTo: 'contact@flowmerce-dz.com' }))
+    await sendEmail({ ...message, replyTo: 'visiteur@exemple.com' })
+    expect(sendMail).toHaveBeenLastCalledWith(expect.objectContaining({ replyTo: 'visiteur@exemple.com' }))
+  })
+
   it('sans SMTP_HOST, ne tente aucune connexion et nomme la variable', async () => {
     vi.stubEnv('SMTP_HOST', '')
     const { sendEmail } = await import('@/lib/email')
@@ -42,6 +51,15 @@ describe('sendEmail', () => {
     expect(mockLog.error).toHaveBeenCalledWith(
       'email.send_error',
       expect.objectContaining({ err: expect.stringContaining('SMTP_HOST non définie') }),
+    )
+  })
+})
+
+describe('withNoReplyFooter', () => {
+  it('ajoute la mention « envoi seul » et l’adresse de contact à la version texte', async () => {
+    const { withNoReplyFooter } = await import('@/lib/email')
+    expect(withNoReplyFooter('Bonjour')).toBe(
+      'Bonjour\n\nCet email est automatique, merci de ne pas y répondre.\nUne question ? contact@flowmerce-dz.com',
     )
   })
 })

@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, sendEmail, withNoReplyFooter } from '@/lib/email'
 import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { log } from '@/lib/logger'
 import { WaitlistSchema } from '@/lib/waitlist'
@@ -63,12 +63,12 @@ export async function POST(req: NextRequest) {
       to:      TEAM_INBOX,
       audience: 'team',
       subject: "Nouvelle inscription — liste d'attente",
-      text: [
+      text: withNoReplyFooter([
         `Nom      : ${name}`,
         `Boutique : ${shopName}`,
         `Téléphone: ${phone}`,
         `Email    : ${email}`,
-      ].join('\n'),
+      ].join('\n')),
       html: renderEmailLayout({
         title:     "Nouvelle inscription — liste d'attente",
         preheader: `${name} (${shopName}) souhaite rejoindre Flowmerce.`,

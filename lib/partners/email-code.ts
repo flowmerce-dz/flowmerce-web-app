@@ -21,6 +21,7 @@ import { findUsableConnectRequest } from './connect-requests'
 import { findDeclaredAccount, isEmailCodeAccount } from './authorization'
 import { generateEmailCode, hashToken, safeEqual } from './crypto'
 import { recordAudit } from './audit'
+import { NO_REPLY_FOOTER_HTML, withNoReplyFooter } from '@/lib/email'
 import { sendPartnerEmail } from './mail'
 
 export const EMAIL_CODE_TTL_MS = 600_000
@@ -91,7 +92,7 @@ function intro(purpose: Purpose, partnerName: string): string {
 }
 
 function buildText(partnerName: string, code: string, purpose: Purpose): string {
-  return [
+  return withNoReplyFooter([
     'Bonjour,',
     '',
     intro(purpose, partnerName),
@@ -103,7 +104,7 @@ function buildText(partnerName: string, code: string, purpose: Purpose): string 
     "Vous recevez ce message car une demande de connexion a été faite avec votre adresse ; si vous n'êtes pas à l'origine de cette demande, ignorez ce message.",
     '',
     "L'équipe Flowmerce",
-  ].join('\n')
+  ].join('\n'))
 }
 
 function buildHtml(partnerName: string, code: string, purpose: Purpose): string {
@@ -126,6 +127,7 @@ function buildHtml(partnerName: string, code: string, purpose: Purpose): string 
         Vous recevez ce message car une demande de connexion a été faite avec votre adresse ;
         si vous n'êtes pas à l'origine de cette demande, ignorez ce message.
       </p>
+      <p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#71717a;">${NO_REPLY_FOOTER_HTML}</p>
     </td></tr>
   </table>
 </body>
