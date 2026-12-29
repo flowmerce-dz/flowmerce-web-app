@@ -1,0 +1,1 @@
+ALTER TABLE "PartnerApp" ALTER COLUMN "contactEmail" DROP NOT NULL;

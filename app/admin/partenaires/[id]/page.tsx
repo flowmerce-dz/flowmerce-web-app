@@ -10,6 +10,7 @@ import { PartnerForm } from "../PartnerForm";
 import { PartnerControls } from "../PartnerControls";
 import { PARTNER_STATUS_CLASSES, PARTNER_STATUS_LABELS } from "../status";
 import { CutLinkButton } from "./CutLinkButton";
+import { SecretPanel } from "./SecretPanel";
 
 export default async function AdminPartnerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSessionServer();
@@ -25,13 +26,11 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
       name: true,
       logoUrl: true,
       website: true,
-      contactEmail: true,
       clientId: true,
       redirectUris: true,
       status: true,
       createdAt: true,
       secretSetAt: true,
-      account: { select: { activatedAt: true, createdAt: true } },
       links: {
         where: ACTIVATED_LINK,
         orderBy: { linkedAt: "desc" },
@@ -47,34 +46,27 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
     },
   });
   if (!partner) notFound();
-  const canCutLinks = isPublicPlatform(partner.redirectUris);
+  // Plateforme publique : pas de secret, mais des liaisons que l'admin peut couper.
+  const isPublic = isPublicPlatform(partner.redirectUris);
+  const canCutLinks = isPublic;
 
   const infoRows = [
     { label: "client_id", value: partner.clientId },
-    { label: "E-mail de contact", value: partner.contactEmail },
     { label: "Site web", value: partner.website ?? "—" },
     { label: "Créée le", value: formatDate(partner.createdAt) },
-    {
-      label: "Espace partenaire",
-      value: !partner.account
-        ? "Non invité"
-        : partner.account.activatedAt
-          ? `Activé le ${formatDate(partner.account.activatedAt)}`
-          : `Invité le ${formatDate(partner.account.createdAt)}, pas encore activé`,
-    },
-    {
-      label: "Secret",
-      value: partner.secretSetAt
-        ? `Généré dans l'espace partenaire le ${formatDate(partner.secretSetAt)}`
-        : "Pas encore généré dans l'espace partenaire",
-    },
   ];
+
+  const secretStatus = isPublic
+    ? "Cette connexion n'a pas besoin de secret."
+    : partner.secretSetAt
+      ? `Généré le ${formatDate(partner.secretSetAt)}.`
+      : "Pas encore généré.";
 
   return (
     <>
       <div className="bg-surface border-b border-line px-4 sm:px-6 py-3 sticky top-0 z-10">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
-          <Link href="/admin/partenaires" aria-label="Retour aux applications" className="text-faint hover:text-ink-2">
+          <Link href="/admin/partenaires" aria-label="Retour aux connexions" className="text-faint hover:text-ink-2">
             <ArrowLeft size={14} />
           </Link>
           <h1 className="text-sm font-semibold text-ink">{partner.name}</h1>
@@ -96,7 +88,20 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
               </div>
             ))}
           </dl>
-          <PartnerControls partnerId={partner.id} status={partner.status} account={partner.account} />
+          <PartnerControls partnerId={partner.id} status={partner.status} />
+        </section>
+
+        <section aria-labelledby="secret-title" className="bg-surface rounded-lg border border-line px-4 sm:px-5 py-4 space-y-3">
+          <div>
+            <h2 id="secret-title" className="text-sm font-semibold text-ink">Secret</h2>
+            <p className="text-xs text-muted mt-0.5">{secretStatus}</p>
+          </div>
+          {!isPublic && partner.status === "SUSPENDED" && (
+            <p className="text-xs text-faint">Connexion suspendue : réactivez-la pour générer un secret.</p>
+          )}
+          {!isPublic && partner.status !== "SUSPENDED" && (
+            <SecretPanel partnerId={partner.id} hasSecret={partner.secretSetAt !== null} />
+          )}
         </section>
 
         <section className="bg-surface rounded-lg border border-line px-4 sm:px-5 py-4">
@@ -105,7 +110,6 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
             partnerId={partner.id}
             defaults={{
               name: partner.name,
-              contactEmail: partner.contactEmail,
               website: partner.website ?? "",
               logoUrl: partner.logoUrl ?? "",
               redirectUris: partner.redirectUris,

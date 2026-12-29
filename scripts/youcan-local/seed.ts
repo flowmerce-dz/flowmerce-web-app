@@ -83,7 +83,6 @@ const ENV_APP_FLAG      = '--env-app'
 // relancer le seed met à jour la même PartnerApp.
 export const LOCAL_PARTNER_ID       = 'youcan-local-partner'
 export const LOCAL_PARTNER_NAME     = 'YouCan (local)'
-export const LOCAL_PARTNER_EMAIL    = 'partenaire.youcan@flowmerce.test'
 export const LOCAL_PARTNER_REDIRECT = 'http://localhost:3000/flowmerce/callback'
 /** Adresse de Flowmerce local par défaut, quand NEXT_PUBLIC_BASE_URL ne convient pas. */
 export const LOCAL_FLOWMERCE_URL    = 'http://localhost:3001'
@@ -382,8 +381,8 @@ async function seedVendor(
 
 /**
  * Plateforme partenaire « YouCan (local) ». Le client_id est gardé s'il
- * existe ; le secret est remplacé (comme une génération depuis l'espace
- * partenaire, lib/partners/portal.ts).
+ * existe ; le secret est remplacé (comme une génération depuis l'admin,
+ * lib/partners/admin.ts).
  */
 async function seedPartnerApp(
   tx: Prisma.TransactionClient,
@@ -393,7 +392,6 @@ async function seedPartnerApp(
   const secretHash = hashPartnerToken(clientSecret)
   const fields = {
     name:         LOCAL_PARTNER_NAME,
-    contactEmail: LOCAL_PARTNER_EMAIL,
     redirectUris: [LOCAL_PARTNER_REDIRECT],
     status:       PartnerAppStatus.APPROVED,
     secretHash,

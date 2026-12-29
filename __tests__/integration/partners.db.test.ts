@@ -53,7 +53,6 @@ async function seedPartner(): Promise<PartnerApp> {
   return prisma.partnerApp.create({
     data: {
       name:         `Partenaire ${uid('p')}`,
-      contactEmail: `${uid('contact')}@partenaire.test`,
       clientId:     generateToken('fmc'),
       secretHash:   hashToken(generateToken('fms')),
       redirectUris: [REDIRECT_URI],

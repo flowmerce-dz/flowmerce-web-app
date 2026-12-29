@@ -25,7 +25,6 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/getSession', () => ({ getSessionServer: m.getSessionServer }))
 vi.mock('@/lib/prisma', () => ({ prisma: m.prisma }))
 vi.mock('@/lib/partners/links', () => ({ ACTIVATED_LINK: {}, revokeLink: m.revokeLink }))
-vi.mock('@/lib/partners/portal', () => ({ invitePartner: vi.fn() }))
 vi.mock('@/lib/logger', () => ({ log: { error: m.logError, warn: vi.fn(), info: vi.fn() } }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 vi.mock('next/headers', () => ({ headers: m.headers }))
@@ -82,9 +81,8 @@ describe('page d’une plateforme : « Couper la liaison »', () => {
 
   async function render(redirectUris: string[]) {
     m.prisma.partnerApp.findUnique.mockResolvedValue({
-      id: 'app-1', name: 'Plateforme', logoUrl: null, website: null, contactEmail: 'contact@plateforme.dz',
+      id: 'app-1', name: 'Plateforme', logoUrl: null, website: null,
       clientId: 'fmc_x', redirectUris, status: 'APPROVED', createdAt: new Date('2026-12-23'), secretSetAt: null,
-      account: null,
       links: [
         link('l1', 'ACTIVE', 'Boutique active', 'active.dz/~ali~AAAAAAAAAAAAAAAAAAAAAA'),
         link('l2', 'REVOKED', 'Boutique coupée', 'coupee.dz~BBBBBBBBBBBBBBBBBBBBBB'),

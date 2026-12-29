@@ -15,7 +15,7 @@ const NAV_GROUPS: { id: string; title: string; links: SidebarLink[] }[] = [
       { href: "/admin/waitlist", label: "Liste d’attente", Icon: ListTodo },
       { href: "/admin/vendors", label: "Inscriptions", Icon: ClipboardList },
       { href: "/admin/clients", label: "Boutiques", Icon: Store },
-      { href: "/admin/partenaires", label: "Applications", Icon: Plug },
+      { href: "/admin/partenaires", label: "Connexions", Icon: Plug },
       { href: "/admin/claims", label: "Réclamations", Icon: FileWarning },
     ],
   },

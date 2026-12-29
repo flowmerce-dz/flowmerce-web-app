@@ -2,31 +2,26 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { acceptApplicationAction, createPartnerAction, updatePartnerAction, type PartnerFormState } from "./actions";
+import { createPartnerAction, updatePartnerAction, type PartnerFormState } from "./actions";
 
 type Defaults = {
   name: string;
-  contactEmail: string;
   website: string;
   logoUrl: string;
   redirectUris: string[];
 };
 
-/** partnerId : modification ; applicationId : acceptation d'une candidature ; sinon création. */
-type Props = { partnerId?: string; applicationId?: string; defaults?: Defaults };
+/** partnerId : modification ; sinon création. */
+type Props = { partnerId?: string; defaults?: Defaults };
 
-type TextField = "name" | "contactEmail" | "website" | "logoUrl";
+type TextField = "name" | "website" | "logoUrl";
 
 const INPUT =
   "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/25 focus:border-accent/60";
 const LABEL = "block text-xs font-medium text-ink-2 mb-1";
 
-export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
-  const action = partnerId
-    ? updatePartnerAction.bind(null, partnerId)
-    : applicationId
-      ? acceptApplicationAction.bind(null, applicationId)
-      : createPartnerAction;
+export function PartnerForm({ partnerId, defaults }: Props) {
+  const action = partnerId ? updatePartnerAction.bind(null, partnerId) : createPartnerAction;
   const [state, formAction, pending] = useActionState<PartnerFormState, FormData>(action, null);
   const fe = state?.fieldErrors ?? {};
   const isEdit = Boolean(partnerId);
@@ -53,8 +48,7 @@ export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
   return (
     <form action={formAction} className="space-y-3">
       <div className="grid sm:grid-cols-2 gap-3">
-        {field("name", "Nom de l'application", { required: true, maxLength: 120 })}
-        {field("contactEmail", "E-mail de contact", { type: "email", required: true })}
+        {field("name", "Nom de la connexion", { required: true, maxLength: 120 })}
         {field("website", "Site web (facultatif)", { type: "url", placeholder: "https://" })}
         {field("logoUrl", "URL du logo (facultatif, https)", { type: "url", placeholder: "https://" })}
       </div>
@@ -94,16 +88,16 @@ export function PartnerForm({ partnerId, applicationId, defaults }: Props) {
         disabled={pending}
         className="inline-flex items-center gap-1.5 bg-brand text-on-brand px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-brand-dark disabled:opacity-50 transition-colors"
       >
-        {pending ? "…" : isEdit ? "Enregistrer" : applicationId ? "Accepter et inviter le partenaire" : "Créer l'application"}
+        {pending ? "…" : isEdit ? "Enregistrer" : "Créer la connexion"}
       </button>
 
       {!isEdit && state?.success && state.partnerId && (
         <p role="status" className="text-xs text-success bg-success-soft border border-success-line rounded-lg px-3 py-2">
-          Application créée, sans secret.{" "}
+          Connexion créée, sans secret.{" "}
           <Link href={`/admin/partenaires/${state.partnerId}`} className="font-semibold underline">
-            Ouvrez sa fiche pour envoyer l&apos;invitation
+            Ouvrez sa fiche pour générer le secret
           </Link>
-          {" "}: le secret se génère ensuite dans l&apos;espace partenaire.
+          .
         </p>
       )}
     </form>

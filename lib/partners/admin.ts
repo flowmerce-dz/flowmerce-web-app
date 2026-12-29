@@ -8,17 +8,17 @@ import { prisma } from '@/lib/prisma'
 import { generateToken, hashToken } from './crypto'
 import { normalizeRedirectUriForRegistration, type RedirectEnv } from './redirect'
 import { recordAudit } from './audit'
+import { isPublicPlatform } from './public-platform'
 
 export interface PartnerInput {
   name:         string
   logoUrl?:     string
   website?:     string
-  contactEmail: string
   redirectUris: string[]
 }
 
 export type PartnerFieldErrors = Partial<
-  Record<'name' | 'logoUrl' | 'website' | 'contactEmail' | 'redirectUris', string>
+  Record<'name' | 'logoUrl' | 'website' | 'redirectUris', string>
 >
 
 export class PartnerValidationError extends Error {
@@ -66,7 +66,6 @@ const optionalUrl = (kind: 'website' | 'logo') =>
 
 const partnerSchema = z.object({
   name: z.string().trim().min(1, 'Le nom est requis.').max(120, 'Nom trop long (120 caractères maximum).'),
-  contactEmail: z.string().trim().toLowerCase().email('Adresse e-mail invalide.'),
   website: optionalUrl('website'),
   logoUrl: optionalUrl('logo'),
   redirectUris: z.array(z.string()),
@@ -109,7 +108,6 @@ export function validatePartnerInput(
     ok: true,
     data: {
       name: parsed.data.name,
-      contactEmail: parsed.data.contactEmail,
       website: parsed.data.website,
       logoUrl: parsed.data.logoUrl,
       redirectUris: [...seen],
@@ -129,16 +127,15 @@ export async function createPartnerApp(
 ): Promise<{ partner: PartnerApp; clientId: string }> {
   const data = assertValid(input)
   const clientId = generateToken('fmc')
-  // Aucun secret utilisable à la création : le partenaire génère le sien dans
-  // son espace (lib/partners/portal.ts). Cette empreinte d'une valeur
-  // aléatoire jetée ne correspond à aucun secret.
+  // Aucun secret utilisable à la création : l'admin le génère ensuite depuis la
+  // fiche (rotatePartnerSecret). Cette empreinte d'une valeur aléatoire jetée
+  // ne correspond à aucun secret.
   const unusable = generateToken('fms')
   const partner = await prisma.partnerApp.create({
     data: {
       name: data.name,
       logoUrl: data.logoUrl ?? null,
       website: data.website ?? null,
-      contactEmail: data.contactEmail,
       redirectUris: data.redirectUris,
       clientId,
       secretHash: hashToken(unusable),
@@ -157,7 +154,6 @@ export async function updatePartnerApp(id: string, input: PartnerInput, adminId:
       name: data.name,
       logoUrl: data.logoUrl ?? null,
       website: data.website ?? null,
-      contactEmail: data.contactEmail,
       redirectUris: data.redirectUris,
     },
   })
@@ -179,4 +175,39 @@ export async function setPartnerStatus(
     partnerAppId: id,
   })
   return partner
+}
+
+export type RotateSecretResult =
+  | { ok: true; clientId: string; clientSecret: string }
+  | { ok: false; code: 'not_found' | 'suspended' | 'public_platform' | 'changed' }
+
+/**
+ * Génère (ou remplace) le client_secret d'une connexion. Seule l'empreinte est
+ * enregistrée ; le secret brut est renvoyé une seule fois à l'appelant, jamais
+ * journalisé ni audité. L'ancien secret cesse de marcher aussitôt ; les liaisons
+ * et clés des boutiques déjà connectées ne sont pas touchées.
+ *
+ * Refusé pour une connexion suspendue et pour une plateforme publique, qui
+ * s'identifie sans secret (lib/partners/public-platform.ts).
+ */
+export async function rotatePartnerSecret(id: string, adminId: string): Promise<RotateSecretResult> {
+  const partner = await prisma.partnerApp.findUnique({
+    where:  { id },
+    select: { clientId: true, status: true, redirectUris: true },
+  })
+  if (!partner) return { ok: false, code: 'not_found' }
+  if (partner.status === 'SUSPENDED') return { ok: false, code: 'suspended' }
+  if (isPublicPlatform(partner.redirectUris)) return { ok: false, code: 'public_platform' }
+
+  const clientSecret = generateToken('fms')
+  // Conditions relues à l'écriture : une suspension ou un changement d'adresses
+  // survenu entre-temps annule la génération.
+  const updated = await prisma.partnerApp.updateMany({
+    where: { id, status: { not: 'SUSPENDED' }, redirectUris: { equals: partner.redirectUris } },
+    data:  { secretHash: hashToken(clientSecret), secretSetAt: new Date() },
+  })
+  if (updated.count !== 1) return { ok: false, code: 'changed' }
+
+  await recordAudit({ action: 'PARTNER_SECRET_ROTATED', actorType: 'ADMIN', actorId: adminId, partnerAppId: id })
+  return { ok: true, clientId: partner.clientId, clientSecret }
 }

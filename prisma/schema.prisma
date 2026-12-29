@@ -969,10 +969,11 @@ model PartnerApp {
   name         String
   logoUrl      String?
   website      String?
-  contactEmail String
+  /// Plus lu ni écrit (espace partenaire supprimé) ; colonne supprimée à la livraison suivante.
+  contactEmail String?          @ignore
   clientId     String           @unique
   secretHash   String
-  /// Dernière génération du secret depuis l'espace partenaire (null : jamais).
+  /// Dernière génération du secret par un admin (null : jamais).
   secretSetAt  DateTime?
   redirectUris String[]
   status       PartnerAppStatus @default(PENDING)
@@ -991,9 +992,8 @@ model PartnerApp {
 }
 
 // ─── Candidatures partenaires ─────────────────────────────────────────────────
-// Formulaire public « Devenir partenaire » (/devenir-partenaire). Une
-// candidature n'ouvre aucun accès : l'admin la traite, puis l'acceptation crée
-// la PartnerApp (partnerAppId). Aucune adresse IP n'est conservée.
+// Code supprimé (programme pour entreprises externes retiré). Modèle et table
+// gardés pour cette livraison : supprimés à la livraison suivante.
 
 enum PartnerApplicationStatus {
   NEW
@@ -1133,10 +1133,10 @@ model PartnerAuditEvent {
   @@index([vendorId, createdAt])
 }
 
-// ─── Espace partenaire (/espace-partenaire) ──────────────────────────────────
-// Comptes distincts des utilisateurs vendeur et admin (NextAuth) : une session
-// partenaire n'ouvre aucune page du tableau de bord ni de l'admin. Un compte
-// par plateforme ; jetons et codes stockés hachés uniquement.
+// ─── Espace partenaire ───────────────────────────────────────────────────────
+// Code supprimé : le secret se génère désormais dans l'admin. PartnerAccount,
+// PartnerAccountInvite, PartnerPortalSession et PartnerSecretCode sont gardés
+// pour cette livraison : supprimés à la livraison suivante.
 
 model PartnerAccount {
   id           String    @id @default(cuid())

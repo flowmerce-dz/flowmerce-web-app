@@ -87,22 +87,6 @@ const nextConfig: NextConfig = {
       { key: 'Referrer-Policy', value: 'no-referrer' },
     ],
   },
-  // Espace partenaire : jeton d'invitation (fragment), session, secret affiché
-  // une fois — jamais en cache, jamais transmis en Referer.
-  {
-    source: '/espace-partenaire',
-    headers: [
-      { key: 'Cache-Control', value: 'no-store' },
-      { key: 'Referrer-Policy', value: 'no-referrer' },
-    ],
-  },
-  {
-    source: '/espace-partenaire/:path*',
-    headers: [
-      { key: 'Cache-Control', value: 'no-store' },
-      { key: 'Referrer-Policy', value: 'no-referrer' },
-    ],
-  },
   {
     source: '/api/partners/:path*',
     headers: [

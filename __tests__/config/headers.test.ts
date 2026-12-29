@@ -19,7 +19,7 @@ describe('next.config headers()', () => {
     expect(rules.map((r) => r.source)).toEqual([
       '/:path*', '/(.*)',
       '/mes-retours', '/mes-retours/:path*',
-      '/connect/:path*', '/espace-partenaire', '/espace-partenaire/:path*', '/api/partners/:path*',
+      '/connect/:path*', '/api/partners/:path*',
     ])
 
     expect(rules[1].headers).toEqual([

@@ -24,8 +24,6 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
  *   · /connect/*             la query porte un jeton de demande (`request`) ou
  *                            un ticket de connexion (`ticket`) : supprimée.
  *   · /auth/login            `callbackUrl` peut contenir ce même jeton : retiré.
- *   · /espace-partenaire/*   le lien d'activation porte un jeton après « # » :
- *                            query et fragment supprimés.
  *
  * On garde la forme de la route, qui est tout ce dont sert une statistique de
  * fréquentation, et on jette la partie variable.
@@ -62,12 +60,6 @@ export function redact(event: BeforeSendEvent): BeforeSendEvent {
   // Les pages /connect/* portent un jeton de demande ou un ticket à usage
   // unique dans la query : on la jette entièrement, hash compris.
   if (url.pathname.startsWith('/connect/')) {
-    url.search = ''
-    url.hash = ''
-  }
-
-  // Espace partenaire : le lien d'activation porte son jeton après « # ».
-  if (url.pathname.startsWith('/espace-partenaire')) {
     url.search = ''
     url.hash = ''
   }

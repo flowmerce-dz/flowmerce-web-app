@@ -20,13 +20,6 @@ describe('redact (Vercel Web Analytics)', () => {
     )
   })
 
-  it('retire le jeton d’invitation (fragment) de /espace-partenaire/activation', () => {
-    const out = redact(ev(`https://app.example.com/espace-partenaire/activation#fpi_${'A'.repeat(43)}`)).url
-    expect(out).not.toContain('fpi_')
-    expect(out).not.toContain('#')
-    expect(out).toContain('/espace-partenaire/activation')
-  })
-
   it('retire la query de /connect/authorize', () => {
     const out = redact(ev('https://app.example.com/connect/authorize?request=fmr_abc')).url
     expect(out).not.toContain('fmr_')
