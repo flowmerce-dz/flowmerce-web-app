@@ -26,7 +26,7 @@ import { prisma } from '@/lib/prisma'
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
-import { sendEmail } from '@/lib/email'
+import { NO_REPLY_FOOTER_BY_LANG, sendEmail } from '@/lib/email'
 import { TEAM_INBOX } from './mail'
 import { recordAudit } from './audit'
 import { generateEmailCode, generateToken, hashToken, safeEqual } from './crypto'
@@ -69,12 +69,12 @@ async function sendTrilingualMail(opts: {
   emphasis?: string
 }): Promise<void> {
   const paragraphs = [
-    { dir: 'rtl', lang: 'ar', lines: opts.blocks.ar },
-    { dir: 'ltr', lang: 'en', lines: opts.blocks.en },
-    { dir: 'ltr', lang: 'fr', lines: opts.blocks.fr },
+    { dir: 'rtl', lang: 'ar', lines: opts.blocks.ar, footer: NO_REPLY_FOOTER_BY_LANG.ar },
+    { dir: 'ltr', lang: 'en', lines: opts.blocks.en, footer: NO_REPLY_FOOTER_BY_LANG.en },
+    { dir: 'ltr', lang: 'fr', lines: opts.blocks.fr, footer: NO_REPLY_FOOTER_BY_LANG.fr },
   ]
   const extra = [opts.emphasis, opts.link].filter(Boolean) as string[]
-  const text = paragraphs.map((p) => [...p.lines, ...extra].join('\n')).join('\n\n')
+  const text = paragraphs.map((p) => [...p.lines, ...extra, '', ...p.footer].join('\n')).join('\n\n')
   const html = `<!DOCTYPE html>
 <html lang="fr"><body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;">
@@ -83,6 +83,7 @@ ${paragraphs.map((p) => `<div dir="${p.dir}" lang="${p.lang}" style="margin:0 0 
 ${p.lines.map((l) => `<p style="margin:0 0 6px;">${escapeHtml(l)}</p>`).join('')}
 ${opts.emphasis ? `<p style="margin:8px 0;font-size:24px;font-weight:bold;letter-spacing:4px;">${escapeHtml(opts.emphasis)}</p>` : ''}
 ${opts.link ? `<p style="margin:0;"><a href="${escapeHtml(opts.link)}" style="color:#2563eb;">${escapeHtml(opts.link)}</a></p>` : ''}
+<p style="margin:12px 0 0;font-size:12px;line-height:1.6;color:#71717a;">${p.footer.map((l) => escapeHtml(l)).join('<br>')}</p>
 </div>`).join('\n')}
 <p style="margin:0;font-size:12px;color:#71717a;">— Flowmerce</p>
 </td></tr></table></body></html>`

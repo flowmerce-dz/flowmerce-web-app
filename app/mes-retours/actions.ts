@@ -9,7 +9,7 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { log } from '@/lib/logger'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, NO_REPLY_FOOTER_HTML, sendEmail, withNoReplyFooter } from '@/lib/email'
 import {
   endCustomerSession,
   requestCustomerCode,
@@ -47,9 +47,9 @@ const MAIL = {
 function codeMail(code: string): Omit<CodeMail, 'to'> {
   return {
     subject: MAIL.subject,
-    text: [
+    text: withNoReplyFooter([
       MAIL.greeting, '', MAIL.intro, '', code, '', MAIL.validity, '', MAIL.ignore, '', MAIL.signature,
-    ].join('\n'),
+    ].join('\n')),
     html: `<!DOCTYPE html>
 <html lang="fr">
 <body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
@@ -60,6 +60,7 @@ function codeMail(code: string): Omit<CodeMail, 'to'> {
       <p style="margin:0 0 16px;font-size:32px;font-weight:bold;letter-spacing:8px;text-align:center;">${code}</p>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.5;">${escapeHtml(MAIL.validity)}</p>
       <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">${escapeHtml(MAIL.ignore)}</p>
+      <p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#71717a;">${NO_REPLY_FOOTER_HTML}</p>
     </td></tr>
   </table>
 </body>

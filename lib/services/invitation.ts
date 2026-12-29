@@ -17,7 +17,7 @@ import { createHash, randomBytes } from 'crypto'
 import bcrypt from 'bcryptjs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, sendEmail, withNoReplyFooter } from '@/lib/email'
 import { EMAIL_BASE_URL, EMAIL_COLORS, renderEmailLayout } from '@/lib/email-layout'
 import { BCRYPT_ROUNDS } from '@/lib/services/vendor-account'
 import { setVendorCategories } from '@/lib/services/vendor-profile'
@@ -71,7 +71,7 @@ export async function sendInvitationEmail(to: { email: string; name: string }, t
     to:      to.email,
     audience: 'vendor',
     subject: 'Votre compte Flowmerce est prêt',
-    text: [
+    text: withNoReplyFooter([
       `Bonjour ${to.name},`,
       '',
       'Votre compte Flowmerce est prêt. Définissez votre mot de passe pour y accéder :',
@@ -79,7 +79,7 @@ export async function sendInvitationEmail(to: { email: string; name: string }, t
       '',
       `Identifiant de connexion : ${to.email}`,
       'Ce lien est valable 48 heures et ne sert qu’une seule fois.',
-    ].join('\n'),
+    ].join('\n')),
     html: renderEmailLayout({
       title:     'Votre compte Flowmerce est prêt',
       preheader: 'Définissez votre mot de passe pour accéder à votre espace marchand.',

@@ -15,7 +15,7 @@
 
 import { log }    from '@/lib/logger'
 import { env }    from '@/lib/env'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, NO_REPLY_FOOTER_HTML, sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/prisma'
 import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
 import { isWhatsAppConfigured, sendWhatsAppTemplate } from '@/lib/whatsapp/client'
@@ -273,6 +273,9 @@ function buildEmailHtml(p: NotificationPayload): string {
         <p style="margin:0;font-size:11px;color:#94a3b8;">
           Propulsé par <strong style="color:#64748b;">Flowmerce</strong>
           &nbsp;·&nbsp; Gestion intelligente des retours
+        </p>
+        <p style="margin:8px 0 0;font-size:11px;color:#94a3b8;">
+          ${NO_REPLY_FOOTER_HTML}
         </p>
       </td></tr>
 

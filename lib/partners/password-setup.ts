@@ -11,6 +11,7 @@ import { log } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { generateEmailCode, hashToken, safeEqual } from './crypto'
 import { recordAudit } from './audit'
+import { NO_REPLY_FOOTER_HTML, withNoReplyFooter } from '@/lib/email'
 import { sendPartnerEmail } from './mail'
 
 export const PASSWORD_SETUP_CODE_TTL_MS = 600_000
@@ -34,7 +35,7 @@ function setupCodeHash(userId: string, code: string): string {
 }
 
 function buildText(code: string): string {
-  return [
+  return withNoReplyFooter([
     'Bonjour,',
     '',
     'Pour définir le mot de passe de votre compte Flowmerce, saisissez ce code :',
@@ -46,7 +47,7 @@ function buildText(code: string): string {
     "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre compte reste inchangé.",
     '',
     "L'équipe Flowmerce",
-  ].join('\n')
+  ].join('\n'))
 }
 
 function buildHtml(code: string): string {
@@ -64,6 +65,7 @@ function buildHtml(code: string): string {
       <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
         Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre compte reste inchangé.
       </p>
+      <p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#71717a;">${NO_REPLY_FOOTER_HTML}</p>
     </td></tr>
   </table>
 </body>

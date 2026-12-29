@@ -12,6 +12,12 @@
 
 import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 
+/**
+ * Adresse de réponse de tous les envois : l'expéditeur (MAIL_FROM) est en
+ * envoi seul, les réponses partent vers cette boîte.
+ */
+export const REPLY_TO_ADDRESS = 'contact@flowmerce-dz.com'
+
 export const SMTP_ENV_VARS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM'] as const
 type SmtpEnvVar = (typeof SMTP_ENV_VARS)[number]
 

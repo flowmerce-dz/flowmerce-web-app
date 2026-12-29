@@ -127,6 +127,8 @@ export async function POST(req: NextRequest) {
         ],
         cta:      { label: `Répondre à ${name}`, url: replyUrl },
         footnote: `Vous pouvez aussi répondre directement à cet email&nbsp;: la réponse part vers ${escapeHtml(email)}.`,
+        // Réponse attendue : le Reply-To est l'adresse du visiteur.
+        noReplyNotice: false,
       }),
     })
 

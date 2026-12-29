@@ -12,7 +12,7 @@ import type { PartnerApplication, PartnerApplicationStatus } from '@prisma/clien
 import { prisma } from '@/lib/prisma'
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
-import { escapeHtml, sendEmail } from '@/lib/email'
+import { escapeHtml, NO_REPLY_FOOTER_BY_LANG, sendEmail } from '@/lib/email'
 import { TEAM_INBOX } from './mail'
 
 export const SHOP_COUNTS  = ['1-10', '11-50', '51-200', '200+'] as const
@@ -123,7 +123,7 @@ async function sendApplicantAck(a: PartnerApplication): Promise<void> {
     const first = a.contactName.split(/\s+/)[0]
     const paragraphs = [
       {
-        dir: 'rtl', lang: 'ar',
+        dir: 'rtl', lang: 'ar', footer: NO_REPLY_FOOTER_BY_LANG.ar,
         lines: [
           `مرحباً ${first}،`,
           `شكراً لاهتمامكم بالشراكة مع Flowmerce. لقد استلمنا طلب ${a.platformName}.`,
@@ -131,7 +131,7 @@ async function sendApplicantAck(a: PartnerApplication): Promise<void> {
         ],
       },
       {
-        dir: 'ltr', lang: 'en',
+        dir: 'ltr', lang: 'en', footer: NO_REPLY_FOOTER_BY_LANG.en,
         lines: [
           `Hello ${first},`,
           `Thank you for your interest in partnering with Flowmerce. We have received the application for ${a.platformName}.`,
@@ -139,7 +139,7 @@ async function sendApplicantAck(a: PartnerApplication): Promise<void> {
         ],
       },
       {
-        dir: 'ltr', lang: 'fr',
+        dir: 'ltr', lang: 'fr', footer: NO_REPLY_FOOTER_BY_LANG.fr,
         lines: [
           `Bonjour ${first},`,
           `Merci de votre intérêt pour un partenariat avec Flowmerce. Nous avons bien reçu la candidature de ${a.platformName}.`,
@@ -148,7 +148,7 @@ async function sendApplicantAck(a: PartnerApplication): Promise<void> {
       },
     ]
 
-    const text = paragraphs.map((p) => [...p.lines, docs].join('\n')).join('\n\n')
+    const text = paragraphs.map((p) => [...p.lines, docs, '', ...p.footer].join('\n')).join('\n\n')
     const html = `<!DOCTYPE html>
 <html lang="fr"><body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;">
@@ -156,6 +156,7 @@ async function sendApplicantAck(a: PartnerApplication): Promise<void> {
 ${paragraphs.map((p) => `<div dir="${p.dir}" lang="${p.lang}" style="margin:0 0 22px;font-size:14px;line-height:1.6;">
 ${p.lines.map((l) => `<p style="margin:0 0 6px;">${escapeHtml(l)}</p>`).join('')}
 <p style="margin:0;"><a href="${escapeHtml(docs)}" style="color:#2563eb;">${escapeHtml(docs)}</a></p>
+<p style="margin:12px 0 0;font-size:12px;line-height:1.6;color:#71717a;">${p.footer.map((l) => escapeHtml(l)).join('<br>')}</p>
 </div>`).join('\n')}
 <p style="margin:0;font-size:12px;color:#71717a;">— Flowmerce</p>
 </td></tr></table></body></html>`

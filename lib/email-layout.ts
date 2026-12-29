@@ -14,7 +14,7 @@
 //   - schéma clair imposé : le mode sombre automatique de certains clients
 //     inverse les couleurs et rend le bouton illisible.
 
-import { escapeHtml } from '@/lib/email'
+import { escapeHtml, NO_REPLY_NOTICE } from '@/lib/email'
 
 /**
  * Jetons de app/tokens.css, convertis d'OKLCH en hex : un email ne lit pas de
@@ -71,6 +71,12 @@ export interface EmailLayoutInput {
   notice?:   string
   /** Ligne discrète en bas de carte : HTML déjà échappé. */
   footnote?: string
+  /**
+   * Mention « email automatique, ne pas répondre » dans le pied. Par défaut :
+   * oui. À couper pour un email dont la réponse est attendue (Reply-To vers
+   * l'expéditeur du message, ex. formulaire de contact).
+   */
+  noReplyNotice?: boolean
 }
 
 function button(label: string, url: string): string {
@@ -214,6 +220,7 @@ export function renderEmailLayout(p: EmailLayoutInput): string {
   <!-- Pied -->
   <tr><td style="padding:24px 4px 0;font-family:${FONT};font-size:13px;line-height:1.7;color:${C.muted};">
     <strong style="color:${C.body};">Flowmerce</strong>, conçu pour le commerce algérien.<br>
+    ${p.noReplyNotice === false ? '' : `${NO_REPLY_NOTICE}<br>`}
     Une question&nbsp;? Écrivez-nous à
     <a href="mailto:contact@flowmerce-dz.com" style="color:${C.accent};text-decoration:none;">contact@flowmerce-dz.com</a><br>
     &copy; ${year} Flowmerce

@@ -41,7 +41,7 @@ vi.mock('@/lib/prisma', () => ({
     },
   },
 }))
-vi.mock('@/lib/email', () => ({ sendEmail: h.email, escapeHtml: (s: string) => s }))
+vi.mock('@/lib/email', () => ({ sendEmail: h.email, escapeHtml: (s: string) => s, NO_REPLY_FOOTER_HTML: '' }))
 vi.mock('@/lib/services/notification-log', () => ({ logNotification: h.log }))
 vi.mock('@/lib/delivery/carrier-label', () => ({ carrierLabel: async () => 'ZR Express' }))
 vi.mock('@/lib/telegram/notify', () => ({

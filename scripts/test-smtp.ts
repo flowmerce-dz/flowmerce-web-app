@@ -10,7 +10,7 @@
 // N'affiche jamais la valeur de SMTP_USER, SMTP_PASS ni MAIL_FROM.
 
 import nodemailer from 'nodemailer'
-import { describeSmtpEnv, readSmtpConfig, smtpTransportOptions } from '../lib/smtp-config.ts'
+import { describeSmtpEnv, readSmtpConfig, REPLY_TO_ADDRESS, smtpTransportOptions } from '../lib/smtp-config.ts'
 
 const DEFAULT_TO = 'contact@flowmerce-dz.com'
 
@@ -43,6 +43,7 @@ async function main(): Promise<number> {
     const info = await transporter.sendMail({
       from:    result.config.from,
       to,
+      replyTo: REPLY_TO_ADDRESS,
       subject: 'Test SMTP — Flowmerce',
       text:    `Email de test envoyé par scripts/test-smtp.ts le ${new Date().toISOString()}.`,
     })
