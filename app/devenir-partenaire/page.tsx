@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { BookOpen, KeyRound, Plug } from "lucide-react";
 import { pageMetadata } from "@/lib/seo";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { PartnerApplyForm, type PartnerApplyTexts } from "@/components/partners/PartnerApplyForm";
 import { SHOP_COUNTS, TECHNOLOGY_LABELS, TECHNOLOGIES } from "@/lib/partners/applications";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 // /devenir-partenaire — candidature des plateformes e-commerce. Même mise en
 // page que /contact : argumentaire à gauche, formulaire à droite.
+// 404 tant que le programme partenaires est masqué (lib/partner-program.ts).
 
-export const metadata: Metadata = pageMetadata({
+export const metadata: Metadata = PARTNER_PROGRAM_ENABLED ? pageMetadata({
   title: "Devenir partenaire",
   description:
     "Vous éditez une plateforme e-commerce ? Proposez Flowmerce à vos vendeurs : gestion des retours, anti-fraude et connexion en un clic.",
   path: "/devenir-partenaire",
-});
+}) : {};
 
 const STROKE = 1.75;
 
@@ -71,6 +74,7 @@ const TEXTS: PartnerApplyTexts = {
 };
 
 export default function PartnerApplyPage() {
+  if (!PARTNER_PROGRAM_ENABLED) notFound();
   return (
     <div className="min-h-dvh flex flex-col bg-page text-ink font-sans">
       <SiteHeader />

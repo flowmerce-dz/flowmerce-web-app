@@ -34,6 +34,11 @@ vi.mock('@/lib/partners/portal', () => ({ invitePartner: vi.fn() }))
 vi.mock('@/lib/logger', () => ({ log: h.logs }))
 vi.mock('@/lib/getSession', () => ({ getSessionServer: h.getSession }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+// acceptApplicationAction relève du programme partenaires : testé programme ouvert.
+vi.mock('@/lib/partner-program', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/partner-program')>()),
+  PARTNER_PROGRAM_ENABLED: true,
+}))
 
 import {
   createPartnerApp, updatePartnerApp, setPartnerStatus, validatePartnerInput,

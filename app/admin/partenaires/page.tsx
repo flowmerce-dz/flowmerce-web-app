@@ -7,13 +7,17 @@ import { Plug } from "lucide-react";
 import { PartnerForm } from "./PartnerForm";
 import { PARTNER_STATUS_CLASSES, PARTNER_STATUS_LABELS } from "./status";
 import { PartnerTabs } from "./tabs";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 export default async function AdminPartnersPage() {
   const session = await getSessionServer();
   if (!session) redirect("/auth/login");
   if (session.user?.role !== "ADMIN") redirect("/dashboard");
 
-  const newApplications = await prisma.partnerApplication.count({ where: { status: "NEW" } });
+  // Candidatures : seulement si le programme partenaires est ouvert (lib/partner-program.ts).
+  const newApplications = PARTNER_PROGRAM_ENABLED
+    ? await prisma.partnerApplication.count({ where: { status: "NEW" } })
+    : 0;
   const partners = await prisma.partnerApp.findMany({
     orderBy: { createdAt: "desc" },
     select: {
@@ -30,14 +34,14 @@ export default async function AdminPartnersPage() {
       <div className="bg-surface border-b border-line px-4 sm:px-6 py-3 sticky top-0 z-10">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <div>
-            <h1 className="text-sm font-semibold text-ink">Plateformes partenaires</h1>
+            <h1 className="text-sm font-semibold text-ink">Applications</h1>
             <p className="text-xs text-muted mt-0.5">
-              Gérez les plateformes qui connectent leurs vendeurs à Flowmerce.
+              Gérez les applications qui connectent les boutiques à Flowmerce.
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-xs text-faint">
             <Plug size={12} />
-            <span>{partners.length} plateforme{partners.length !== 1 ? "s" : ""}</span>
+            <span>{partners.length} application{partners.length !== 1 ? "s" : ""}</span>
           </div>
         </div>
       </div>
@@ -47,7 +51,7 @@ export default async function AdminPartnersPage() {
         {partners.length === 0 ? (
           <div className="bg-surface rounded-lg border border-dashed border-line py-12 text-center">
             <Plug size={24} className="mx-auto text-edge mb-2" />
-            <p className="text-sm font-medium text-muted">Aucune plateforme partenaire</p>
+            <p className="text-sm font-medium text-muted">Aucune application</p>
             <p className="text-xs text-faint mt-1">Créez-en une avec le formulaire ci-dessous.</p>
           </div>
         ) : (
@@ -79,7 +83,7 @@ export default async function AdminPartnersPage() {
         )}
 
         <section className="bg-surface rounded-lg border border-line px-4 sm:px-5 py-4">
-          <h2 className="text-sm font-semibold text-ink mb-3">Nouvelle plateforme</h2>
+          <h2 className="text-sm font-semibold text-ink mb-3">Nouvelle application</h2>
           <PartnerForm />
         </section>
       </div>

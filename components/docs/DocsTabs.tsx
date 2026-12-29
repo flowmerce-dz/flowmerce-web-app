@@ -1,14 +1,19 @@
 import Link from "next/link";
 import { Code2, Handshake, Store } from "lucide-react";
+import { PARTNER_PROGRAM_ENABLED } from "@/lib/partner-program";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
-const TABS = [
+const ALL_TABS = [
   { key: "marchand", href: "/docs", label: "Marchand", icon: Store },
   { key: "developpeurs", href: "/docs/developpeurs", label: "Développeur", icon: Code2 },
   { key: "partenaires", href: "/docs/developpeurs/partenaires", label: "Partenaire", icon: Handshake },
 ] as const;
+
+// L'onglet « Partenaire » n'existe que si le programme est ouvert
+// (lib/partner-program.ts).
+const TABS = PARTNER_PROGRAM_ENABLED ? ALL_TABS : ALL_TABS.filter((t) => t.key !== "partenaires");
 
 /**
  * Bascule entre les deux documentations. Deux publics, deux pages : le marchand

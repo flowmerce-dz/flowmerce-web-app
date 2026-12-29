@@ -64,7 +64,9 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
     },
     {
       label: "Secret",
-      value: partner.secretSetAt ? `Généré par le partenaire le ${formatDate(partner.secretSetAt)}` : "Pas encore généré par le partenaire",
+      value: partner.secretSetAt
+        ? `Généré dans l'espace partenaire le ${formatDate(partner.secretSetAt)}`
+        : "Pas encore généré dans l'espace partenaire",
     },
   ];
 
@@ -72,7 +74,7 @@ export default async function AdminPartnerDetailPage({ params }: { params: Promi
     <>
       <div className="bg-surface border-b border-line px-4 sm:px-6 py-3 sticky top-0 z-10">
         <div className="mx-auto flex max-w-6xl items-center gap-3">
-          <Link href="/admin/partenaires" aria-label="Retour aux plateformes" className="text-faint hover:text-ink-2">
+          <Link href="/admin/partenaires" aria-label="Retour aux applications" className="text-faint hover:text-ink-2">
             <ArrowLeft size={14} />
           </Link>
           <h1 className="text-sm font-semibold text-ink">{partner.name}</h1>
