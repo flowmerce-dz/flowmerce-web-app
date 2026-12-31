@@ -1,4 +1,5 @@
 // Opérations Yalidine : échange et renvoi en point relais (POST /parcels),
+// (choix du bureau, commun à Yalidine et Guepex : yalidine-desk-choice.test.tsx),
 // étapes manuelles (remboursement, réparation étape 1). Jamais d'appel réseau :
 // `fetch` est remplacé par le faux serveur Yalidine.
 
@@ -79,13 +80,8 @@ describe('fenêtre de confirmation (adaptateur)', () => {
       estimatedFees: null,
       recipientRequired: true,
       recipientAddress: false,
+      deliveryMode: expect.objectContaining({ value: 'STOP_DESK', stopDeskOnly: true, desk: '31001' }),
     })
-  })
-
-  it('colis d’origine livré à domicile : refus clair dès la fenêtre', async () => {
-    Object.assign(yal.state.parcels[0], { is_stopdesk: 0, stopdesk_id: null })
-    await expect(yalidineAdapter.previewOperation(CREDS, 'EXCHANGE', { externalParcelId: 'yal-AAA111', matchedProductSku: null }))
-      .rejects.toThrow('qu’en point relais (stop desk)')
   })
 })
 
@@ -93,7 +89,7 @@ describe('construction de la demande (sans rien créer)', () => {
   const opInput = (o: Partial<OperationInput> = {}): OperationInput => ({
     externalParcelId: 'yal-AAA111', matchedProductSku: null, claimId: 'clm_000000000000000000abc',
     amount: 0, quantity: 1, productId: null, catalogProduct: null, flowmercePrice: 8900,
-    feePayer: 'VENDOR', recipient: RECIPIENT, ...o,
+    feePayer: 'VENDOR', recipient: RECIPIENT, stationCode: '31001', ...o,
   })
 
   beforeEach(() => { yal.state.parcels.push(stopdeskParcel()) })
@@ -110,7 +106,7 @@ describe('construction de la demande (sans rien créer)', () => {
     })
     // Les valeurs masquées du colis d'origine ne sont jamais reprises.
     expect(JSON.stringify(body)).not.toContain('****')
-    expect(yal.state.requests.some((r) => r.url.pathname === '/v1/centers/31001')).toBe(true)
+    expect(yal.state.requests.some((r) => r.url.pathname === '/v1/centers' && r.url.searchParams.get('wilaya_id') === '31')).toBe(true)
     expect(posts()).toHaveLength(0)
   })
 
@@ -123,31 +119,6 @@ describe('construction de la demande (sans rien créer)', () => {
     expect(body).not.toHaveProperty('product_to_collect')
   })
 
-  it('colis d’origine livré à domicile → refus, sans lire de centre ni créer', async () => {
-    Object.assign(yal.state.parcels[0], { is_stopdesk: 0, stopdesk_id: null })
-    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toBeInstanceOf(OperationInputError)
-    await expect(yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput())).rejects.toThrow('point relais')
-    expect(yal.state.requests.some((r) => r.url.pathname.startsWith('/v1/centers/'))).toBe(false)
-    expect(posts()).toHaveLength(0)
-  })
-
-  it('point relais sans identifiant → refus', async () => {
-    yal.state.parcels[0].stopdesk_id = null
-    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toThrow('Point relais du colis d’origine inconnu')
-  })
-
-  it('centre sans adresse : son nom ; ni adresse ni nom → refus ; centre introuvable → erreur Yalidine', async () => {
-    Object.assign(yal.state.centers[0], { address: null })
-    expect(await yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).toMatchObject({ address: 'Agence Oran Centre' })
-
-    Object.assign(yal.state.centers[0], { name: null })
-    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toThrow('Adresse du point relais introuvable')
-
-    yal.state.centers.length = 0
-    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toBeInstanceOf(YalidineError)
-    expect(posts()).toHaveLength(0)
-  })
-
   it('destinataire : nom, prénom et téléphone exigés, adresse jamais demandée', async () => {
     await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput({ recipient: null }))).rejects.toBeInstanceOf(OperationInputError)
     await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput({ recipient: { ...RECIPIENT, lastName: '' } }))).rejects.toThrow('le nom et le téléphone')
@@ -157,21 +128,10 @@ describe('construction de la demande (sans rien créer)', () => {
       .toMatchObject({ address: CENTER_ADDRESS })
   })
 
-  it('noms absents du colis : traduits via /wilayas et /communes', async () => {
-    Object.assign(yal.state.parcels[0], { from_wilaya_name: null, to_wilaya_name: null, to_commune_name: null, to_commune_id: 3102 })
-    expect(await yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput()))
-      .toMatchObject({ from_wilaya_name: 'Alger', to_wilaya_name: 'Oran', to_commune_name: 'Bir El Djir' })
-  })
-
-  it('dimensions inconnues → refus', async () => {
-    yal.state.parcels[0].weight = null
-    await expect(yalidineAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())).rejects.toThrow('Dimensions ou poids')
-  })
-
-  it('champs numériques entiers (doc §3.1) : montants et dimensions arrondis, 0 accepté', async () => {
-    Object.assign(yal.state.parcels[0], { length: 30.4, width: 0, height: 12.6, weight: 1.5 })
+  it('champs numériques entiers (doc §3.1) : montants et dimensions arrondis, jamais à 0', async () => {
+    Object.assign(yal.state.parcels[0], { length: 30.4, width: 0.3, height: 12.6, weight: 1.5 })
     const body = await yalidineAdapter.buildOperation(CREDS, 'REPAIR_RESEND', opInput({ amount: 499.6, flowmercePrice: 8900.4 }))
-    expect(body).toMatchObject({ price: 500, declared_value: 8900, length: 30, width: 0, height: 13, weight: 2 })
+    expect(body).toMatchObject({ price: 500, declared_value: 8900, length: 30, width: 1, height: 13, weight: 2 })
     for (const k of ['price', 'declared_value', 'length', 'width', 'height', 'weight'] as const) {
       expect(Number.isInteger(body[k])).toBe(true)
     }
@@ -196,7 +156,7 @@ describe('construction de la demande (sans rien créer)', () => {
 describe('création chez Yalidine', () => {
   const build = (type: 'EXCHANGE' | 'REPAIR_RESEND' = 'EXCHANGE') => yalidineAdapter.buildOperation(CREDS, type, {
     externalParcelId: 'yal-AAA111', matchedProductSku: null, claimId: 'clm_000000000000000000abc',
-    amount: 0, quantity: 1, productId: null, catalogProduct: null, flowmercePrice: 8900, feePayer: 'VENDOR', recipient: RECIPIENT,
+    amount: 0, quantity: 1, productId: null, catalogProduct: null, flowmercePrice: 8900, feePayer: 'VENDOR', recipient: RECIPIENT, stationCode: '31001',
   })
   const ref = 'FLW-CLM_000000000000000000ABC-ECH'
   const annex = (tracking: string) => yalParcel({ tracking, order_id: ref, is_exchange: true, parcel_sub_type: 'exchange', last_status: 'En préparation' })
@@ -378,7 +338,7 @@ describe('de bout en bout', () => {
   const create = (o: Partial<Parameters<typeof createOperation>[0]> = {}) =>
     createOperation({
       vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR',
-      recipient: { firstName: 'Ahmed', lastName: 'Ben Ali', phone: '0555123456' }, ...o,
+      recipient: { firstName: 'Ahmed', lastName: 'Ben Ali', phone: '0555123456' }, stationCode: '31001', ...o,
     })
   const confirm = (operationId: string, vendorId = VENDOR) =>
     confirmManualStep({ vendorId, userId: 'u1', claimId: CLAIM, operationId })
@@ -416,11 +376,6 @@ describe('de bout en bout', () => {
       expect(res.draft).not.toHaveProperty('manualStep')
     })
 
-    it('colis d’origine à domicile : la fenêtre affiche le refus', async () => {
-      seed('Exchange', { is_stopdesk: 0, stopdesk_id: null })
-      expect(await prepareOperation(VENDOR, CLAIM, 'EXCHANGE')).toMatchObject({ ok: false, error: expect.stringContaining('point relais') })
-    })
-
     it('création : PENDING puis CREATED, colis principal et colis retour enregistrés, un seul POST', async () => {
       seed()
       const ref = `FLW-${CLAIM.toUpperCase()}-ECH`
@@ -442,13 +397,6 @@ describe('de bout en bout', () => {
       expect(((a.ok ? b : a) as { code: string }).code).toBe('busy')
       expect(posts()).toHaveLength(1)
       expect(h.db.t.operations).toHaveLength(1)
-    })
-
-    it('colis d’origine à domicile : refus avant toute écriture', async () => {
-      seed('Exchange', { is_stopdesk: 0, stopdesk_id: null })
-      expect(await create()).toMatchObject({ ok: false, code: 'invalid', error: expect.stringContaining('point relais') })
-      expect(h.db.t.operations).toHaveLength(0)
-      expect(posts()).toHaveLength(0)
     })
 
     it('refus Yalidine → FAILED avec motif, nouvelle tentative possible sur la même ligne', async () => {

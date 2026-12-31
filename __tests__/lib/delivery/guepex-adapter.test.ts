@@ -173,12 +173,12 @@ describe('opérations (adaptateur)', () => {
   const opInput = (o: Partial<OperationInput> = {}): OperationInput => ({
     externalParcelId: 'gpx-AAA111', matchedProductSku: null, claimId: 'clm_000000000000000000gpx',
     amount: 0, quantity: 1, productId: null, catalogProduct: null, flowmercePrice: 8900,
-    feePayer: 'VENDOR', recipient: RECIPIENT, ...o,
+    feePayer: 'VENDOR', recipient: RECIPIENT, stationCode: '31001', ...o,
   })
 
   beforeEach(() => { fake.state.parcels.push(stopdeskParcel()) })
 
-  it('échange : lecture du colis, du centre, puis POST https://api.guepex.app/v1/parcels', async () => {
+  it('échange : lecture du colis, des bureaux, puis POST https://api.guepex.app/v1/parcels', async () => {
     const body = await guepexAdapter.buildOperation(CREDS, 'EXCHANGE', opInput())
     const ref = 'FLW-CLM_000000000000000000GPX-ECH'
     expect(body).toMatchObject({ order_id: ref, is_stopdesk: true, stopdesk_id: 31001, has_exchange: true })
@@ -191,14 +191,6 @@ describe('opérations (adaptateur)', () => {
     expect(post.url.toString()).toBe('https://api.guepex.app/v1/parcels')
     expect(post.body).toEqual([expect.not.objectContaining({ economic: expect.anything() })])
     expectOnlyGuepex()
-  })
-
-  it('refus en point relais : message au nom de Guepex', async () => {
-    Object.assign(fake.state.parcels[0], { is_stopdesk: 0, stopdesk_id: null })
-    const err = await guepexAdapter.previewOperation(CREDS, 'EXCHANGE', { externalParcelId: 'gpx-AAA111', matchedProductSku: null }).catch((e) => e)
-    expect(err.message).toContain('Chez Guepex')
-    expect(err.message).toContain('votre espace Guepex')
-    expect(err.message).not.toContain('Yalidine')
   })
 
   it('messages d’erreur au nom de Guepex', () => {
@@ -233,7 +225,7 @@ describe('de bout en bout', () => {
   const create = () =>
     createOperation({
       vendorId: VENDOR, userId: 'u1', claimId: CLAIM, type: 'EXCHANGE', amount: 0, feePayer: 'VENDOR',
-      recipient: { firstName: 'Ahmed', lastName: 'Ben Ali', phone: '0555123456' },
+      recipient: { firstName: 'Ahmed', lastName: 'Ben Ali', phone: '0555123456' }, stationCode: '31001',
     })
 
   it('échange créé chez Guepex : opération GUEPEX, identifiants Guepex lus, aucun appel à Yalidine', async () => {
@@ -270,7 +262,7 @@ describe('textes : « Guepex » pour Guepex', () => {
   it('notification client : nom du catalogue, point relais', () => {
     const ctx = { carrier: DELIVERY_PROVIDERS.GUEPEX.label, stopdesk: !!DELIVERY_ADAPTERS.GUEPEX.stopdeskOnly }
     const text = customerLogisticsText('EXCHANGE', 'created', 500, ctx).lines.join(' ')
-    expect(text).toContain('par Guepex au point relais')
+    expect(text).toContain('par Guepex en point relais')
     expect(text).not.toContain('Yalidine')
   })
 })

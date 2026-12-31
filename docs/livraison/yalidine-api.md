@@ -220,6 +220,7 @@ La réponse est un objet indexé par `order_id`. Le traitement est partiel : les
 - `is_stopdesk` : `false` pour une livraison à domicile, `true` pour un stop desk, avec `stopdesk_id` obligatoire dans ce cas.
 - `stopdesk_id` correspond au `center_id` de l'endpoint `/centers`.
 - Le terme « point relais » n'apparaît pas dans la doc.
+- ⚠️ Chez Guepex, `is_stopdesk` est **absent** de la réponse réelle, alors que `stopdesk_id` y figure (voir §8). Un champ absent ne veut pas dire « livré à domicile » : seul `is_stopdesk = false` (ou 0) le dit.
 
 ### 3.7 Autres champs de la réponse GET
 - `parcel_type` : `classic`, `ecommerce`, `multiseller`.
@@ -485,6 +486,28 @@ Calcul du surpoids d'après la doc :
 
 ## 8. Guepex
 **Non documenté.** Guepex n'est mentionné dans aucune des 24 pages lues : pas d'URL de base, pas d'en-têtes, pas de variante d'API.
+
+### Champs absents (constat réel du 31/12/2026)
+`GET https://api.guepex.app/v1/parcels/:tracking`, colis retiré en stop desk :
+
+| Champ | Réponse de Guepex |
+|---|---|
+| `stopdesk_id` | présent : `310105` (nombre) |
+| `stopdesk_name` | présent : `"Agence Maraval [Guepex]"` |
+| `is_stopdesk` | **absent** |
+| `is_exchange` | **absent** |
+
+- `is_stopdesk` figure pourtant dans l'exemple de réponse de la doc Yalidine (§3.8).
+- `is_exchange` n'y figure **pas** : la doc ne le cite que comme **filtre** de `GET /parcels` (§3.2). Il est donc peut-être absent aussi chez Yalidine : à vérifier.
+- `parcel_sub_type` (`exchange`) serait alors le seul champ de la réponse qui distingue un colis annexe d'échange. Sa valeur réelle sur un colis annexe reste à relever.
+
+### Ce que fait Flowmerce (Yalidine et Guepex)
+- **Échange et renvoi : toujours en stop desk**, même si le colis d'origine a été livré à domicile. Le marchand choisit le bureau.
+- **Liste** : `GET /centers?wilaya_id=<to_wilaya_id du colis d'origine>`, toutes les pages. Un centre d'une autre wilaya est écarté.
+- **Présélection** : le `stopdesk_id` du colis d'origine s'il est dans la liste, sauf si `is_stopdesk` vaut explicitement `false`.
+- **Création** : la liste est relue et le bureau revérifié. `stopdesk_id`, `to_wilaya_name`, `to_commune_name` et `address` viennent du bureau choisi. Aucun bureau, ou liste indisponible : rien n'est créé.
+- **Message au client** (e-mail, Telegram) : le bureau est relu sur le colis créé (`GET /parcels/:tracking`, puis `GET /centers?center_id=`). Illisible : le message invite à le demander à la boutique.
+- **Dimensions ou poids absents ou à 0** sur le colis d'origine : `YALIDINE_DEFAULT_PARCEL_DIMENSIONS_CM` (30x20x10 par défaut) et `YALIDINE_DEFAULT_PARCEL_WEIGHT_KG` (1 par défaut).
 
 ---
 

@@ -31,6 +31,7 @@ import {
 import {
   buildYalidineOperation,
   createYalidineOperation,
+  fetchYalidinePickupDesk,
   findExistingYalidineOperation,
   findYalidineExchangeReturnParcel,
   previewYalidineOperation,
@@ -140,6 +141,8 @@ export function createYalidineFamilyAdapter<P extends DeliveryProvider>(
     // Colis retour d'échange introuvable à la création : recherché à chaque rafraîchissement.
     findExchangeReturnParcel: (credentials, tracking, options) =>
       findYalidineExchangeReturnParcel(auth(credentials), tracking, options),
+    // Bureau choisi par le marchand, indiqué au client dans sa notification.
+    fetchPickupDesk: (credentials, tracking, options) => fetchYalidinePickupDesk(auth(credentials), tracking, options),
   }
 }
 

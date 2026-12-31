@@ -17,11 +17,19 @@
 // relevé planifié, ouverture de la réclamation, vérification d'une issue
 // inconnue) n'envoient donc jamais deux fois la même notification. Un envoi
 // échoué après réservation n'est pas rejoué (au plus une fois).
+//
+// Colis à retirer en point relais (Yalidine, Guepex) : le bureau choisi par le
+// marchand est relu chez le transporteur (`adapter.fetchPickupDesk`), jamais
+// supposé être celui de la commande d'origine. Illisible : le message part
+// quand même, sans bureau, et invite à le demander à la boutique.
 
 import type { DeliveryOperationType } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DELIVERY_ADAPTERS } from '@/lib/delivery/adapters'
 import { carrierLabel } from '@/lib/delivery/carrier-label'
+import { getActiveDeliveryCredentials } from '@/lib/delivery/credentials'
+import { deliveryErrorCode } from '@/lib/delivery/errors'
+import type { PickupDesk } from '@/lib/delivery/types'
 import { log } from '@/lib/logger'
 import { escapeHtml, NO_REPLY_FOOTER_HTML, sendEmail } from '@/lib/email'
 import { NotificationsDisabledError, NOTIFICATIONS_DISABLED } from '@/lib/notifications-switch'
@@ -31,7 +39,7 @@ import { appUrl, telegramNotifyCustomerLogistics, telegramNotifyVendorLogistics 
 
 const OPERATION_SELECT = {
   id: true, type: true, amount: true, provider: true, manualStep: true,
-  parcels: { select: { role: true, trackingNumber: true } },
+  parcels: { select: { role: true, trackingNumber: true, externalParcelId: true } },
   claim: {
     select: {
       id: true, vendorId: true, orderId: true, customerName: true, customerEmail: true,
@@ -62,6 +70,8 @@ export interface LogisticsTextContext {
   carrier?:  string
   /** Colis créé en point relais : le client va le retirer. */
   stopdesk?: boolean
+  /** Point relais où le client retire le colis (texte brut) ; null ou absent : inconnu. */
+  desk?:     string | null
   /** Étape faite par le marchand lui-même (aucun colis). */
   manual?:   boolean
   /**
@@ -72,12 +82,40 @@ export interface LogisticsTextContext {
   customerShips?: boolean
 }
 
+/** « Agence X, 5 rue Y, Oran » : la commune n'est pas répétée si l'adresse la porte déjà. */
+export function pickupDeskText({ name, address, commune }: PickupDesk): string {
+  const base = address && address !== name ? `${name}, ${address}` : name
+  return commune && !base.toLowerCase().includes(commune.toLowerCase()) ? `${base}, ${commune}` : base
+}
+
+/** Délai total pour relire le bureau : au-delà, le message part sans lui. */
+const PICKUP_DESK_TIMEOUT_MS = 12_000
+
+/** Bureau du colis envoyé au client, relu chez le transporteur. Ne lève pas : inconnu → null. */
+async function loadPickupDesk(op: LoadedOperation): Promise<string | null> {
+  const adapter = DELIVERY_ADAPTERS[op.provider]
+  const parcel  = op.parcels.find((p) => p.role === 'NEW')
+  if (!adapter.fetchPickupDesk || !parcel) return null
+  try {
+    const creds = await getActiveDeliveryCredentials(op.claim.vendorId, op.provider)
+    if (!creds.ok) return null
+    const desk = await adapter.fetchPickupDesk(creds.credentials, parcel.externalParcelId, {
+      signal: AbortSignal.timeout(PICKUP_DESK_TIMEOUT_MS),
+    })
+    return desk && pickupDeskText(desk)
+  } catch (err) {
+    log.warn('logistics.pickup_desk_unavailable', { operationId: op.id, provider: op.provider, err: deliveryErrorCode(err) })
+    return null
+  }
+}
+
 /** Nom affiché : société Ecotrack choisie par le marchand, sinon nom du catalogue. */
-async function textContext(op: LoadedOperation): Promise<Required<LogisticsTextContext>> {
+async function textContext(op: LoadedOperation, event: 'created' | 'completed'): Promise<Required<LogisticsTextContext>> {
   const adapter = DELIVERY_ADAPTERS[op.provider]
   return {
     carrier:  await carrierLabel(op.claim.vendorId, op.provider),
     stopdesk: !!adapter.stopdeskOnly,
+    desk:     event === 'created' && adapter.stopdeskOnly ? await loadPickupDesk(op) : null,
     manual:   op.manualStep != null,
     customerShips: op.type === 'REPAIR_PICKUP' && op.manualStep === 'PRODUCT_RECEIVED'
       && adapter.manualSteps?.REPAIR_PICKUP === 'PRODUCT_RECEIVED' && adapter.customerShipsRepairPickup === true,
@@ -103,11 +141,15 @@ export function customerLogisticsText(
   const due     = amount > 0 ? fmtDa(amount) : null
   const carrier = escapeHtml(ctx.carrier ?? 'ZR Express')
   if (event === 'created' && ctx.stopdesk && (type === 'EXCHANGE' || type === 'REPAIR_RESEND')) {
+    const desk = ctx.desk
+      ? `Point relais : <strong>${escapeHtml(ctx.desk)}</strong>.`
+      : 'Demandez à la boutique l’adresse du point relais.'
     return type === 'EXCHANGE'
       ? {
           subject: 'Votre échange est en route',
           lines:   [
-            `Votre nouveau produit va être envoyé par ${carrier} au point relais où vous aviez retiré votre commande.`,
+            `Votre nouveau produit va être envoyé par ${carrier} en point relais, où vous viendrez le retirer.`,
+            desk,
             '<strong>Apportez l’ancien produit lors du retrait : il sera repris au comptoir.</strong>',
             ...(due ? [`Montant à régler au retrait : <strong>${due}</strong>.`] : []),
           ],
@@ -115,7 +157,8 @@ export function customerLogisticsText(
       : {
           subject: 'Votre produit réparé est en route',
           lines:   [
-            `Votre produit réparé a été remis à ${carrier} et sera disponible au point relais où vous aviez retiré votre commande.`,
+            `Votre produit réparé va être envoyé par ${carrier} en point relais, où vous viendrez le retirer.`,
+            desk,
             ...(due ? [`Montant à régler au retrait : <strong>${due}</strong>.`] : []),
           ],
         }
@@ -257,7 +300,7 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
     if (!(await reserve(operationId, event === 'created' ? 'createdNotifiedAt' : 'completedNotifiedAt'))) return
     const op = await loadOperation(operationId)
     if (!op) return
-    const ctx = await textContext(op)
+    const ctx = await textContext(op, event)
     await Promise.allSettled([
       emailCustomer(op, event, ctx),
       telegramNotifyCustomerLogistics(op.claim.id, customerLogisticsMessage({
@@ -269,6 +312,7 @@ async function notifyCustomer(operationId: string, event: 'created' | 'completed
         trackingNumber: event === 'created' ? customerTracking(op) : null,
         amount:         op.amount,
         stopdesk:       ctx.stopdesk,
+        desk:           ctx.desk,
         manual:         ctx.manual,
         customerShips:  ctx.customerShips,
       })),

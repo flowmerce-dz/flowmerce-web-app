@@ -49,6 +49,18 @@ export class YalidineError extends DeliveryProviderError {
   }
 }
 
+/**
+ * Liste des bureaux (GET /centers) illisible : même code et même diagnostic que
+ * l'erreur d'origine, mais un message propre au marchand (rien n'est créé).
+ */
+export class YalidineDeskListError extends YalidineError {
+  constructor(cause: YalidineError) {
+    super(cause.code, cause.status)
+    this.name = 'YalidineDeskListError'
+    this.diagnostic = cause.diagnostic
+  }
+}
+
 /** Transporteur de la famille Yalidine : même API, URL de base et nom propres. */
 export interface YalidineFamilyApi {
   /** URL de base, terminée par « / » (ex. https://api.yalidine.app/v1/). */
@@ -351,6 +363,7 @@ const ParcelSchema = z.object({
   to_commune_name:    nullableString,
   is_stopdesk:        looseBoolean,
   stopdesk_id:        looseNumber,
+  stopdesk_name:      nullableString,
   has_exchange:       looseBoolean,
   is_exchange:        looseBoolean,
   parcel_sub_type:    nullableString,
@@ -444,7 +457,7 @@ export async function findExchangeParcels(
   })
 }
 
-// ── Référentiel : wilayas, communes, centres ────────────────────────────────
+// ── Référentiel : wilayas, centres ──────────────────────────────────────────
 // Création par noms, réponses par identifiants : ces listes font le lien.
 
 const PlaceSchema = z.object({ id: looseNumber, name: nullableString })
@@ -456,39 +469,43 @@ export async function listWilayas(auth: YalidineAuth): Promise<YalidinePlace[]> 
   return (await yalidineList('wilayas', auth, PlaceSchema)).items
 }
 
-/** GET /communes?wilaya_id=. Lève un `YalidineError`. */
-export async function listCommunes(auth: YalidineAuth, wilayaId: number): Promise<YalidinePlace[]> {
-  return (await yalidineList('communes', auth, PlaceSchema, { query: { wilaya_id: String(wilayaId) } })).items
-}
-
 const CenterSchema = z.object({
   center_id:    looseNumber,
   name:         nullableString,
   address:      nullableString,
   commune_name: nullableString,
+  wilaya_id:    looseNumber,
   wilaya_name:  nullableString,
 })
 
 export type YalidineCenter = z.infer<typeof CenterSchema>
 
-// GET /centers/:id : forme non documentée ; l'objet, ou une liste `data` d'un
-// seul élément (comme /parcels/:tracking). Champs documentés (doc §7) :
-// `center_id` (= `stopdesk_id` du colis), `name`, `address`, commune, wilaya.
-const SingleCenterSchema = z.unknown().transform((v, ctx): YalidineCenter => {
-  const candidate = v && typeof v === 'object' && Array.isArray((v as { data?: unknown }).data)
-    ? (v as { data: unknown[] }).data[0]
-    : v
-  const parsed = CenterSchema.safeParse(candidate)
-  if (!parsed.success) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'center' })
-    return z.NEVER
-  }
-  return parsed.data
-})
+/**
+ * GET /centers?wilaya_id= : points relais (stop desks) de la wilaya, toutes les
+ * pages. Champs documentés (doc §7) : `center_id` (= `stopdesk_id` du colis),
+ * `name`, `address`, commune, wilaya. Un centre d'une autre wilaya (filtre
+ * ignoré par l'API) est écarté. Liste incomplète : erreur, jamais une liste
+ * tronquée présentée comme entière. Lève un `YalidineError`.
+ */
+export async function listCenters(auth: YalidineAuth, wilayaId: number): Promise<YalidineCenter[]> {
+  const page = await yalidineList('centers', auth, CenterSchema, { query: { wilaya_id: String(wilayaId) } })
+  if (page.hasMore) throw new YalidineError('unexpected')
+  return page.items.filter((c) => c.center_id !== null && (c.wilaya_id === null || c.wilaya_id === wilayaId))
+}
 
-/** GET /centers/:id : point relais (stop desk). Lève un `YalidineError`. */
-export async function getCenter(auth: YalidineAuth, centerId: number): Promise<YalidineCenter> {
-  return yalidineRequest(`centers/${encodeURIComponent(String(centerId))}`, auth, SingleCenterSchema)
+/**
+ * GET /centers?center_id= : un point relais ; null s'il n'est pas dans la
+ * réponse. Lève un `YalidineError`.
+ */
+export async function findCenter(
+  auth:     YalidineAuth,
+  centerId: number,
+  options:  { signal?: AbortSignal } = {},
+): Promise<YalidineCenter | null> {
+  const page = await yalidineList('centers', auth, CenterSchema, {
+    query: { center_id: String(centerId) }, signal: options.signal, maxPages: 1,
+  })
+  return page.items.find((c) => c.center_id === centerId) ?? null
 }
 
 // ── Création ─────────────────────────────────────────────────────────────────

@@ -18,7 +18,8 @@
 //
 // Transporteur qui laisse choisir le bureau (NOEST, `deliveryMode.desks`) : le
 // stop desk demande un bureau de la wilaya du colis d'origine ; le serveur
-// revérifie le code. Colis créé mais pas encore validé chez le transporteur :
+// revérifie le code. Yalidine et Guepex (`deliveryMode.stopDeskOnly`) : même
+// choix, sans « à domicile ». Colis créé mais pas encore validé chez le transporteur :
 // bouton « Relancer la validation » (la création n'est jamais rejouée).
 
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import { BTN_GHOST, BTN_PRIMARY, Card, CardTitle, FIELD } from "@/components/das
 import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
 import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics-view";
 import type { OperationDraft, OperationRecipient } from "@/lib/delivery/operations";
+import { DeliveryModeField } from "@/components/claims/DeliveryModeField";
 import type { CatalogProduct } from "@/lib/delivery/types";
 import {
   confirmManualStepAction,
@@ -479,7 +481,7 @@ function ConfirmDialog({
   const manual = draft?.manualStep ?? null;
   // Étape du marchand APRÈS le colis (ex. Ecotrack : enlèvement, puis remboursement par vous).
   const followUp = draft?.followUpStep ?? null;
-  // Bureaux proposés (NOEST) : le stop desk exige un bureau choisi.
+  // Bureaux proposés (NOEST, Yalidine…) : le stop desk exige un bureau choisi.
   const desks = draft?.deliveryMode?.desks;
   const deskChoice = !manual && !!desks && mode === "STOP_DESK";
   const stationOk = !deskChoice || station !== "";
@@ -580,8 +582,8 @@ function ConfirmDialog({
 
           {draft && !manual && stopdesk && (type === "EXCHANGE" || type === "REPAIR_RESEND") && (
             <p className="rounded-control bg-page px-3 py-2 text-[12px] text-body">
-              Colis en point relais : celui où le client avait retiré sa commande.
-              {type === "EXCHANGE" && " Le client y rapporte l’ancien produit au retrait."}
+              Colis envoyé au bureau {provider} choisi ci-dessous (stop desk), où le client le retire.
+              {type === "EXCHANGE" && " Il y rapporte l’ancien produit au retrait."}
             </p>
           )}
 
@@ -686,7 +688,7 @@ function ConfirmDialog({
                   <legend className="mb-1 block text-xs font-semibold text-ink">Destinataire</legend>
                   <p className="mb-2 text-[12px] text-body">
                     {recipient.address === undefined
-                      ? "Nom et téléphone repris de la réclamation : vérifiez-les. L’adresse est celle du point relais."
+                      ? "Nom et téléphone repris de la réclamation : vérifiez-les. L’adresse est celle du bureau choisi."
                       : "Le transporteur ne communique pas les coordonnées du colis d’origine : vérifiez-les ou complétez-les."}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -708,55 +710,14 @@ function ConfirmDialog({
               )}
 
               {draft.deliveryMode && mode && !manual && (
-                <fieldset>
-                  <legend className="mb-2 block text-xs font-semibold text-ink">Mode de livraison</legend>
-                  <div className="flex flex-wrap gap-4 text-[13px] text-ink">
-                    {(["HOME", "STOP_DESK"] as const).map((m) => (
-                      <label key={m} className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="logistics-mode"
-                          checked={mode === m}
-                          onChange={() => changeMode(m)}
-                          disabled={m === "STOP_DESK" && desks?.length === 0}
-                        />
-                        {m === "HOME" ? "À domicile" : "Stop desk (bureau)"}
-                      </label>
-                    ))}
-                  </div>
-                  {deskChoice && desks && desks.length > 0 && (
-                    <div className="mt-3">
-                      <label htmlFor="logistics-station" className="mb-1.5 block text-xs font-semibold text-ink">
-                        Bureau {provider}
-                      </label>
-                      <select
-                        id="logistics-station"
-                        value={station}
-                        onChange={(e) => setStation(e.target.value)}
-                        className={FIELD}
-                      >
-                        <option value="" disabled>Choisissez un bureau…</option>
-                        {desks.map((d) => (
-                          <option key={d.code} value={d.code}>
-                            {d.name}{d.commune && d.commune !== d.name ? ` (${d.commune})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {draft.deliveryMode.note ? (
-                    <p className="mt-1.5 text-[12px] text-body">{draft.deliveryMode.note}</p>
-                  ) : draft.deliveryMode.detected ? (
-                    <p className="mt-1.5 text-[12px] text-body">
-                      Prérempli avec le mode du colis d’origine ({draft.deliveryMode.value === "HOME" ? "à domicile" : "stop desk"}).
-                    </p>
-                  ) : (
-                    <p role="status" className="mt-1.5 flex items-start gap-2 text-[12px] font-medium text-warning">
-                      <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
-                      Mode non détecté, vérifiez : « À domicile » est prérempli par défaut.
-                    </p>
-                  )}
-                </fieldset>
+                <DeliveryModeField
+                  choice={draft.deliveryMode}
+                  provider={provider}
+                  mode={mode}
+                  station={station}
+                  onMode={changeMode}
+                  onStation={setStation}
+                />
               )}
 
               {!manual && (

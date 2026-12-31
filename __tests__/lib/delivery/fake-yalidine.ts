@@ -2,9 +2,9 @@
 //
 // Reproduit le contrat connu :
 //   en-têtes X-API-ID / X-API-TOKEN exigés ; identifiants inconnus → 401 ;
-//   GET  /v1/wilayas, /v1/communes?wilaya_id=   → { has_more, data, links }
+//   GET  /v1/wilayas                            → { has_more, data, links }
 //   GET  /v1/parcels?order_id=[&is_exchange=1]  → { has_more, data, links }
-//   GET  /v1/centers/:id                        → { has_more, data: [centre] }
+//   GET  /v1/centers?wilaya_id=|center_id=      → { has_more, data, links } (`centersPageSize`)
 //   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] } ; inconnu :
 //                                                 200 { total_data: 0, data: [] } (vraie API)
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
@@ -68,8 +68,14 @@ export function createFakeYalidine() {
     parcels:   [] as FakeYalParcel[],
     histories: {} as Record<string, { status: string; date_status: string; reason: string | null }[]>,
     wilayas:   [{ id: 16, name: 'Alger' }, { id: 31, name: 'Oran' }],
-    communes:  [{ id: 3101, name: 'Oran', wilaya_id: 31 }, { id: 3102, name: 'Bir El Djir', wilaya_id: 31 }],
-    centers:   [{ center_id: 31001, name: 'Agence Oran Centre', address: '5 boulevard de la Soummam, Oran', commune_name: 'Oran', wilaya_name: 'Oran' }] as Record<string, unknown>[],
+    // Volontairement non triés par commune ; le dernier est d'une autre wilaya.
+    centers:   [
+      { center_id: 31001,  name: 'Agence Oran Centre',       address: '5 boulevard de la Soummam, Oran', commune_id: 3101, commune_name: 'Oran',        wilaya_id: 31, wilaya_name: 'Oran' },
+      { center_id: 310201, name: 'Agence Bir El Djir',       address: 'Cité Akid Lotfi, Bir El Djir',    commune_id: 3102, commune_name: 'Bir El Djir', wilaya_id: 31, wilaya_name: 'Oran' },
+      { center_id: 163001, name: 'Centre de Bordj El Kiffan', address: 'Route de Bordj El Kiffan',       commune_id: 1630, commune_name: 'Bordj El Kiffan', wilaya_id: 16, wilaya_name: 'Alger' },
+    ] as Record<string, unknown>[],
+    /** Centres par page de GET /centers. */
+    centersPageSize: 100,
     /** Colis annexe d'échange que Yalidine ajoute à la création, par order_id du colis principal. */
     exchangeAnnex: {} as Record<string, FakeYalParcel>,
     created:   [] as unknown[],
@@ -110,18 +116,22 @@ export function createFakeYalidine() {
 
     const path = url.pathname.replace(/^\/v1\//, '')
     if (method === 'GET' && path === 'wilayas') return page(state.wilayas)
-    if (method === 'GET' && path === 'communes') {
-      const w = Number(url.searchParams.get('wilaya_id'))
-      return page(state.communes.filter((c) => c.wilaya_id === w))
-    }
     if (method === 'GET' && path === 'parcels') {
       const order = url.searchParams.get('order_id')
       const onlyExchange = url.searchParams.get('is_exchange') === '1'
       return page(state.parcels.filter((p) => p.order_id === order && (!onlyExchange || p.is_exchange === true || p.is_exchange === 1)))
     }
-    if (method === 'GET' && path.startsWith('centers/')) {
-      const c = state.centers.find((x) => String(x.center_id) === decodeURIComponent(path.slice(8)))
-      return c ? json(200, { has_more: false, data: [c] }) : json(404, { error: { message: 'Not found' } })
+    if (method === 'GET' && path === 'centers') {
+      const only  = (key: string, c: Record<string, unknown>) => !url.searchParams.has(key) || String(c[key]) === url.searchParams.get(key)
+      const all   = state.centers.filter((c) => only('wilaya_id', c) && only('center_id', c))
+      const n     = Number(url.searchParams.get('page') ?? '1')
+      const more  = all.length > n * state.centersPageSize
+      const next  = new URL(url)
+      next.searchParams.set('page', String(n + 1))
+      return json(200, {
+        has_more: more, total_data: all.length,
+        data: all.slice((n - 1) * state.centersPageSize, n * state.centersPageSize), links: more ? { next: next.toString() } : {},
+      })
     }
     if (method === 'GET' && path.startsWith('parcels/')) {
       const p = state.parcels.find((x) => x.tracking === decodeURIComponent(path.slice(8)))

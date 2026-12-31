@@ -247,7 +247,7 @@ export interface DeliveryModeChoice {
   /** Frais estimés selon le mode choisi (null : inconnus). */
   fees:     Record<DeliveryMode, number | null>
   /**
-   * Bureaux proposés en stop desk (NOEST : ceux de la wilaya du colis
+   * Bureaux proposés en stop desk (NOEST, Yalidine : ceux de la wilaya du colis
    * d'origine) : le marchand en choisit un. Vide : aucun bureau, stop desk
    * impossible. Absent : pas de choix de bureau (le transporteur le déduit).
    */
@@ -256,12 +256,25 @@ export interface DeliveryModeChoice {
   desk?:    string | null
   /** Texte propre au transporteur, à la place de « prérempli / non détecté ». */
   note?:    string
+  /**
+   * Le transporteur ne crée ce colis qu'en stop desk (Yalidine, Guepex) : « à
+   * domicile » n'est pas proposé, seul le bureau est à choisir. Absent : les
+   * deux modes au choix.
+   */
+  stopDeskOnly?: boolean
 }
 
 /** Bureau (stop desk) proposé au marchand. `code` : valeur envoyée au transporteur. */
 export interface DeliveryDesk {
   code:    string
   name:    string
+  commune: string | null
+}
+
+/** Bureau (stop desk) où le client retire un colis créé, pour le lui indiquer. */
+export interface PickupDesk {
+  name:    string
+  address: string | null
   commune: string | null
 }
 
@@ -586,6 +599,16 @@ export interface DeliveryProviderAdapter<C, R = unknown> {
     mainParcelId: string,
     options?:     { signal?: AbortSignal },
   ): Promise<CreatedParcel | null>
+
+  /**
+   * Bureau où le client retirera un colis créé (`stopdeskOnly`), relu chez le
+   * transporteur pour la notification du client. `null` : inconnu. Lève.
+   */
+  fetchPickupDesk?(
+    credentials:      C,
+    externalParcelId: string,
+    options?:         { signal?: AbortSignal },
+  ): Promise<PickupDesk | null>
 
   /** Suivi des colis par webhooks, si le transporteur le permet. */
   webhook?: DeliveryWebhookAdapter<C>
