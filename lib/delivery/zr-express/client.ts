@@ -65,8 +65,29 @@ interface ZrRequestOptions {
 const DETAIL_STATUSES = new Set([400, 409, 422])
 const DETAIL_MAX      = 400
 
+/** Champs lus sur une erreur d'un tableau `errors`, dans l'ordre de préférence. */
+const ERROR_FIELD_KEYS   = ['code', 'propertyName', 'field', 'name'] as const
+const ERROR_MESSAGE_KEYS = ['description', 'message', 'errorMessage', 'detail'] as const
+
 /**
- * Motif lisible d'un refus ZR (ProblemDetails : title, detail, errors). Toute
+ * Un élément d'un tableau `errors` : la chaîne telle quelle, ou « champ :
+ * message » pour un objet. Objet sans champ connu : les NOMS de ses clés
+ * seulement, ses valeurs pouvant contenir des données client. `null` : rien
+ * d'affichable (jamais l'index de l'élément).
+ */
+function errorItemText(item: unknown): string | null {
+  if (typeof item === 'string') return item.trim() || null
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+  const o = item as Record<string, unknown>
+  const firstText = (keys: readonly string[]) =>
+    keys.map((k) => o[k]).find((v): v is string => typeof v === 'string' && v.trim() !== '')?.trim()
+  const known = [firstText(ERROR_FIELD_KEYS), firstText(ERROR_MESSAGE_KEYS)].filter((v) => v !== undefined)
+  return known.join(' : ') || Object.keys(o).join(', ') || null
+}
+
+/**
+ * Motif lisible d'un refus ZR (ProblemDetails : title, detail, errors).
+ * `errors` : tableau (`errorItemText`) ou `{ champ: ["message"] }`. Toute
  * occurrence de la clé est retirée ; jamais plus de DETAIL_MAX caractères.
  */
 async function readRefusalDetail(res: Response, secretKey: string): Promise<string | undefined> {
@@ -83,7 +104,9 @@ async function readRefusalDetail(res: Response, secretKey: string): Promise<stri
       if (typeof body[key] === 'string' && body[key]) parts.push(String(body[key]))
     }
     const errors = body.errors
-    if (errors && typeof errors === 'object') {
+    if (Array.isArray(errors)) {
+      parts.push(...errors.map(errorItemText).filter((t) => t !== null))
+    } else if (errors && typeof errors === 'object') {
       for (const [field, msgs] of Object.entries(errors as Record<string, unknown>)) {
         const list = Array.isArray(msgs) ? msgs.filter((m) => typeof m === 'string') : typeof msgs === 'string' ? [msgs] : []
         parts.push(list.length ? `${field} : ${list.join(' ')}` : field)

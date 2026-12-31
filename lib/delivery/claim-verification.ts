@@ -22,7 +22,10 @@
 //      La soumission fait déjà ce contrôle avant ses limites de tentatives
 //      (lib/delivery/customer-phone) ; il est gardé ici pour tout autre appelant.
 //   1. Colis d'origine de la commande (`findOriginalShipment`) chez chacun,
-//      avec le n° de suivi transmis par la boutique s'il y en a un.
+//      avec le n° de suivi transmis par la boutique s'il y en a un. Exception,
+//      portail sans compte : le transporteur qui a retrouvé le colis le relit
+//      par son n° de suivi (`findPortalShipment`), car le colis n'a pas
+//      toujours de n° de commande.
 //   2. Choix du résultat (`decideClaimShipment`, fonction pure) : colis livré
 //      retenu, refus (pas encore livré, retourné), UNVERIFIED (ambigu,
 //      transporteur en erreur, colis non vérifiable automatiquement) ou
@@ -106,7 +109,8 @@ export interface VerifyClaimShipmentInput {
    * Transporteur à interroger en priorité : celui chez qui le portail de
    * retour sans compte a retrouvé le colis. Ignoré s'il n'est plus connecté
    * (on retombe sur la règle commune). Absent : règle commune. Prime sur
-   * `carrierHint`.
+   * `carrierHint`. Vient de la session en base, jamais du client : avec un
+   * n° de suivi, le colis est relu par ce n° (`findPortalShipment`).
    */
   provider?:       DeliveryProvider | null
   /**
@@ -321,6 +325,32 @@ export function decideClaimShipment(
 
 // ── Vérification ─────────────────────────────────────────────────────────────
 
+/**
+ * Transporteurs dont `findOriginalShipment` lit déjà le colis par son n° de
+ * suivi : ils le gardent aussi pour le portail. NOEST y distingue en plus
+ * « livré puis retourné » et « référence différente » (UNVERIFIED, traitement
+ * manuel), que `findShipmentByTracking` ne rapporte pas.
+ */
+const ORIGINAL_LOOKUP_ONLY: ReadonlySet<DeliveryProvider> = new Set<DeliveryProvider>(['NOEST', 'MDM'])
+
+/**
+ * Colis du portail sans compte, relu par le n° de suivi qui l'a retrouvé : son
+ * n° de commande peut manquer (le portail met alors le n° de suivi à la
+ * place), et une recherche par n° de commande ne le trouverait pas.
+ * `null` : ce transporteur garde `findOriginalShipment`.
+ */
+async function findPortalShipment(
+  provider:       DeliveryProvider,
+  credentials:    unknown,
+  trackingNumber: string,
+  signal:         AbortSignal,
+): Promise<OriginalShipmentLookup | null> {
+  const adapter = DELIVERY_ADAPTERS[provider]
+  if (ORIGINAL_LOOKUP_ONLY.has(provider) || !adapter.findShipmentByTracking) return null
+  const lookup = await adapter.findShipmentByTracking(credentials, trackingNumber, { signal })
+  return lookup.status === 'error' ? { status: 'error', code: lookup.code, parcel: null } : lookup
+}
+
 function emptyRecord(provider: DeliveryProvider, orderId: string): Omit<ClaimShipmentRecord, 'verificationStatus'> {
   return {
     provider,
@@ -377,7 +407,13 @@ export async function verifyClaimShipment(input: VerifyClaimShipmentInput): Prom
         return { provider, lookup: { status: 'error', code: 'internal', parcel: null }, reason: 'credentials_unreadable' }
       }
       try {
-        const lookup = await DELIVERY_ADAPTERS[provider].findOriginalShipment(c.credentials, input.orderId, {
+        // Seul le n° de suivi du portail est fiable, et seulement chez le
+        // transporteur qui a retrouvé le colis. Celui de l'API boutique, ou la
+        // société indiquée par le client, ne le sont pas.
+        const portal = trackingNumber && provider === input.provider
+          ? await findPortalShipment(provider, c.credentials, trackingNumber, signal)
+          : null
+        const lookup = portal ?? await DELIVERY_ADAPTERS[provider].findOriginalShipment(c.credentials, input.orderId, {
           signal,
           trackingNumber,
           orderDate,

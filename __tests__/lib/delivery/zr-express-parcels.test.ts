@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
+  createExchange,
   findParcelByExternalId,
   getParcel,
   ZrExpressError,
@@ -179,5 +180,63 @@ describe('findZrShipmentByTracking — portail de retour sans compte', () => {
     zr.parcels.push(parcel({ trackingNumber: 'ZR-X' }))
     zr.fail({ kind: 'status', status: 503 })
     expect(await findZrShipmentByTracking(auth, 'ZR-X')).toMatchObject({ status: 'error', code: 'unreachable' })
+  })
+})
+
+describe('motif d’un refus de création (400, 409, 422)', () => {
+  const PREFIX = 'General.Validation · One or more validation errors occurred'
+  /** Motif lu quand ZR refuse un échange avec ce corps. */
+  async function detailOf(body: unknown): Promise<string | undefined> {
+    zr.fail({ kind: 'status', status: 400, on: 'exchange', body })
+    const err = await createExchange(auth, {}).catch((e) => e)
+    expect(err).toBeInstanceOf(ZrExpressError)
+    return (err as ZrExpressError).detail
+  }
+  const withErrors = (errors: unknown) =>
+    detailOf({ title: 'General.Validation', detail: 'One or more validation errors occurred', errors })
+
+  it.each([
+    ['code + description',          { code: 'Weight', description: 'Must be positive', type: 2 }, 'Weight : Must be positive'],
+    ['propertyName + errorMessage', { propertyName: 'HubId', errorMessage: 'Required' },          'HubId : Required'],
+    ['field + message',             { field: 'amount', message: 'Too high' },                     'amount : Too high'],
+    ['name + detail',               { name: 'street', detail: 'Too long' },                       'street : Too long'],
+    ['champ seul',                  { code: 'Weight' },                                           'Weight'],
+    ['message seul',                { message: 'Refusé' },                                        'Refusé'],
+    ['champ non texte ou vide ignoré', { code: 12, field: ' ', name: 'hub', message: 'Inconnu' }, 'hub : Inconnu'],
+  ])('tableau d’objets, %s', async (_l, item, expected) => {
+    expect(await withErrors([item])).toBe(`${PREFIX} · ${expected}`)
+  })
+
+  it('tableau d’objets : tous les éléments, sans index ni autre valeur', async () => {
+    expect(await withErrors([
+      { propertyName: 'Phone', errorMessage: 'Invalid', attemptedValue: '+213555123456' },
+      { code: 'HubId', description: 'Required' },
+    ])).toBe(`${PREFIX} · Phone : Invalid · HubId : Required`)
+  })
+
+  it('tableau de chaînes : gardées telles quelles', async () => {
+    expect(await withErrors(['Hub inconnu', 'Poids manquant'])).toBe(`${PREFIX} · Hub inconnu · Poids manquant`)
+  })
+
+  it('objet sans champ connu : noms des clés, jamais les valeurs', async () => {
+    const detail = await withErrors([{ attemptedValue: '+213555123456', customer: { name: 'Client Réel' } }])
+    expect(detail).toBe(`${PREFIX} · attemptedValue, customer`)
+  })
+
+  it('éléments sans rien d’affichable : ignorés, jamais leur index', async () => {
+    expect(await withErrors([])).toBe(PREFIX)
+    expect(await withErrors([null, 3, '', {}, ['+213555123456']])).toBe(PREFIX)
+  })
+
+  it('format { champ: ["message"] } : inchangé', async () => {
+    expect(await withErrors({ weight: ['Required', 'Must be positive'], hubId: 'Unknown', amount: [] }))
+      .toBe(`${PREFIX} · weight : Required Must be positive · hubId : Unknown · amount`)
+  })
+
+  it('clé API retirée et 400 caractères au plus, aussi pour un tableau', async () => {
+    expect(await withErrors([{ code: 'Key', message: `Bad ${FAKE_SECRET}` }])).toBe(`${PREFIX} · Key : Bad ••••`)
+    const long = await withErrors([{ code: 'A', message: 'x'.repeat(1000) }])
+    expect(long).toHaveLength(400)
+    expect(long).toMatch(/…$/)
   })
 })

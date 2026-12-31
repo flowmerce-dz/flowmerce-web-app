@@ -17,8 +17,13 @@ import {
   OperationBodyError,
   resolveOperationProduct,
 } from '@/lib/delivery/zr-express/operation-bodies'
+import { defaultParcelDimensions } from '@/lib/delivery/zr-express/config'
+import { buildZrOperation } from '@/lib/delivery/zr-express/operations'
+import type { OperationInput } from '@/lib/delivery/types'
 
 const auth = { secretKey: FAKE_SECRET, tenantId: FAKE_TENANT }
+// Différentes de toutes celles des colis de test : leur origine se voit.
+const DEFAULT_DIMS = { length: 41, width: 42, height: 43 }
 let zr: ReturnType<typeof createFakeZr>
 
 // Colis réaliste, tel que GET /parcels/{id} le renvoie (champs utiles et autres).
@@ -48,7 +53,10 @@ beforeEach(() => {
   zr = createFakeZr()
   vi.stubGlobal('fetch', vi.fn(zr.fetch))
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
 
 async function loaded() {
   const p = realistic()
@@ -71,7 +79,7 @@ describe('échange', () => {
   it('corps complet : produit réclamé (SKU rapproché), quantité 1, champs du colis d’origine', async () => {
     const p = await loaded()
     const product = resolveOperationProduct({
-      original: findClaimedProduct(p, 'NK-AM-42'), quantity: 1, flowmercePrice: 8900,
+      original: findClaimedProduct(p, 'NK-AM-42'), quantity: 1, flowmercePrice: 8900, defaultDimensions: DEFAULT_DIMS,
     })
     const body = buildExchangeBody(p, { product, amount: 400, description: operationDescription('clm_abcdefghij0123456789'), weightKg: 1.5, externalId: 'FLW-clm_1-ECH' })
     expect(body).toEqual({
@@ -86,7 +94,7 @@ describe('échange', () => {
       amount:           400,
       weight:           { weight: 1.5 },
       // unitPrice à 0 chez ZR : prix enregistré dans Flowmerce.
-      orderedProducts:  [{ productId: 'p-nike', unitPrice: 8900, quantity: 1, length: 30, width: 20, height: 12, stockType: 'local' }],
+      orderedProducts:  [{ productId: 'p-nike', productName: 'Nike Air Max', unitPrice: 8900, quantity: 1, length: 30, width: 20, height: 12, stockType: 'local' }],
     })
     // Aucun null envoyé (un champ fictif provoque un 400).
     expect(JSON.stringify(body)).not.toContain('null')
@@ -96,24 +104,97 @@ describe('échange', () => {
     const p = await loaded()
     const original = findClaimedProduct(p, 'NK-AM-42')
     const withDims = resolveOperationProduct({
-      original, quantity: 2, flowmercePrice: null,
+      original, quantity: 2, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS,
       catalog: { productId: 'p-new', name: 'Nike 43', sku: 'NK-AM-43', price: 9500, length: 31, width: 21, height: 13, weight: null },
     })
     expect(withDims).toMatchObject({ productId: 'p-new', unitPrice: 9500, quantity: 2, length: 31, width: 21, height: 13 })
     const noDims = resolveOperationProduct({
-      original, quantity: 1, flowmercePrice: null,
+      original, quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS,
       catalog: { productId: 'p-new', name: 'Nike 43', sku: null, price: null, length: null, width: null, height: null, weight: null },
     })
     expect(noDims).toMatchObject({ productId: 'p-new', length: 30, width: 20, height: 12, unitPrice: 0 })
   })
 
-  it('adresse incomplète ou dimensions inconnues : erreur claire, avant tout appel', async () => {
+  it.each([null, '  '])('nom du produit manquant (%j), obligatoire chez ZR : erreur claire, avant tout appel', async (productName) => {
     const p = await loaded()
-    const product = resolveOperationProduct({ original: p.orderedProducts[0], quantity: 1, flowmercePrice: null })
+    const product = resolveOperationProduct({
+      original: { ...p.orderedProducts[0], productName }, quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS,
+    })
+    expect(() => buildExchangeBody(p, { product, amount: 0, description: 'd', weightKg: 1, externalId: 'FLW-x-ECH' })).toThrow(/Nom du produit manquant/)
+  })
+
+  it('adresse incomplète : erreur claire, avant tout appel', async () => {
+    const p = await loaded()
+    const product = resolveOperationProduct({ original: p.orderedProducts[0], quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS })
     const noCity = { ...p, deliveryAddress: { ...p.deliveryAddress!, cityTerritoryId: null } }
     expect(() => buildExchangeBody(noCity, { product, amount: 0, description: 'd', weightKg: 1, externalId: 'FLW-x-ECH' })).toThrow(OperationBodyError)
-    const noDims = { ...p.orderedProducts[0], dimensions: null }
-    expect(() => resolveOperationProduct({ original: noDims, quantity: 1, flowmercePrice: null })).toThrow(/Dimensions/)
+  })
+})
+
+describe('dimensions par défaut', () => {
+  const resolve = (o: Partial<Parameters<typeof resolveOperationProduct>[0]>) =>
+    resolveOperationProduct({ original: null, quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS, ...o })
+  const catalog = (dims: { length: number | null; width: number | null; height: number | null }) =>
+    ({ productId: 'p-new', name: 'Nike 43', sku: null, price: null, weight: null, ...dims })
+  const NONE = { length: null, width: null, height: null }
+  const ZERO = { length: 0, width: 0, height: 0 }
+
+  it.each([
+    ['absentes',             null],
+    ['à 0',                  ZERO],
+    ['incomplètes',          { length: 30, width: 20, height: null }],
+    ['dont une seule est à 0', { length: 30, width: 0, height: 12 }],
+  ])('produit réclamé, dimensions %s : les trois par défaut, aucune erreur', async (_l, dimensions) => {
+    const p = await loaded()
+    expect(resolve({ original: { ...p.orderedProducts[0], dimensions } })).toMatchObject({ productId: 'p-nike', ...DEFAULT_DIMS })
+  })
+
+  it('produit réclamé : le colis d’origine prime sur le défaut', async () => {
+    const p = await loaded()
+    expect(resolve({ original: p.orderedProducts[0] })).toMatchObject({ length: 30, width: 20, height: 12 })
+  })
+
+  it('produit du catalogue : catalogue, puis colis d’origine, puis défaut', async () => {
+    const p = await loaded()
+    const original = p.orderedProducts[0]
+    const bare     = { ...original, dimensions: ZERO }
+    expect(resolve({ original, catalog: catalog({ length: 31, width: 21, height: 13 }) })).toMatchObject({ length: 31, width: 21, height: 13 })
+    expect(resolve({ original, catalog: catalog(ZERO) })).toMatchObject({ length: 30, width: 20, height: 12 })
+    expect(resolve({ original: bare, catalog: catalog(NONE) })).toMatchObject({ productId: 'p-new', ...DEFAULT_DIMS })
+    expect(resolve({ original: null, catalog: catalog(ZERO) })).toMatchObject({ productId: 'p-new', ...DEFAULT_DIMS })
+  })
+
+  it('produit réclamé introuvable : toujours une erreur', () => {
+    expect(() => resolve({ original: null })).toThrow(/introuvable/)
+  })
+
+  it.each([
+    ['40x25x15',        { length: 40, width: 25, height: 15 }],
+    [' 40 X 25.5 x 15 ', { length: 40, width: 25.5, height: 15 }],
+    ['1000x1000x1000',  { length: 1000, width: 1000, height: 1000 }],
+  ])('ZR_DEFAULT_PARCEL_DIMENSIONS_CM=%j : valeur lue', (raw, dims) => {
+    vi.stubEnv('ZR_DEFAULT_PARCEL_DIMENSIONS_CM', raw)
+    expect(defaultParcelDimensions()).toEqual(dims)
+  })
+
+  it.each([
+    undefined, '', '   ', '40', '40x25', '40x25x15x5', '40x25x', '0x25x15', '40x-5x15', '40x25x1001', 'axbxc', '40x25x15cm', 'InfinityxNaNx1',
+  ])('ZR_DEFAULT_PARCEL_DIMENSIONS_CM=%j : 30x20x10', (raw) => {
+    vi.stubEnv('ZR_DEFAULT_PARCEL_DIMENSIONS_CM', raw)
+    expect(defaultParcelDimensions()).toEqual({ length: 30, width: 20, height: 10 })
+  })
+
+  it.each(['EXCHANGE', 'REPAIR_RESEND'] as const)('%s : colis sans dimensions, corps construit avec celles de la configuration', async (type) => {
+    vi.stubEnv('ZR_DEFAULT_PARCEL_DIMENSIONS_CM', '40x25x15')
+    const p = realistic()
+    p.orderedProducts = [{ productId: 'p-nike', productName: 'Nike Air Max', productSku: 'NK-AM-42', quantity: 1, dimensions: ZERO }]
+    zr.parcels.push(p)
+    const input: OperationInput = {
+      externalParcelId: p.id, matchedProductSku: 'NK-AM-42', claimId: 'clm_1', amount: 0, quantity: 1,
+      productId: null, catalogProduct: null, flowmercePrice: null, feePayer: 'VENDOR', recipient: null,
+    }
+    const { body } = await buildZrOperation(auth, type, input)
+    expect(body).toMatchObject({ orderedProducts: [{ productId: 'p-nike', length: 40, width: 25, height: 15 }] })
   })
 })
 
@@ -146,7 +227,7 @@ describe('remboursement et récupération (POST /parcels/refund)', () => {
 describe('renvoi après réparation (POST /parcels)', () => {
   it('reprend le colis d’origine, sans originalParcelId, stateId ni hubStockId', async () => {
     const p = await loaded()
-    const product = resolveOperationProduct({ original: findClaimedProduct(p, 'SOCK-1'), quantity: 1, flowmercePrice: null })
+    const product = resolveOperationProduct({ original: findClaimedProduct(p, 'SOCK-1'), quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS })
     const body = buildResendBody(p, { product, amount: 0, description: 'Flowmerce – réclamation X', weightKg: 1.5, externalId: 'FLW-clm_1-REN' })
     expect(body).toEqual({
       customer:        { phone: { number1: '+213555123456', number3: '+213661000000' }, name: 'Client Réel' },

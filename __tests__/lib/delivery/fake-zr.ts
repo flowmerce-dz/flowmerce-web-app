@@ -204,6 +204,13 @@ export function createFakeZr() {
       if (!body?.deliveryAddress?.cityTerritoryId || !body?.deliveryAddress?.districtTerritoryId || !body?.weight?.weight) {
         return json(400, { title: 'Validation', errors: { deliveryAddress: ['required'] } })
       }
+      // Refus réel (déc. 2026) : nom du produit obligatoire, `errors` en tableau.
+      if (!body.orderedProducts?.every((p: { productName?: string }) => p.productName)) {
+        return json(400, {
+          title: 'General.Validation', detail: 'One or more validation errors occurred',
+          errors: [{ code: 'NotEmptyValidator', description: 'ProductName is required. [Index: 0]' }],
+        })
+      }
       const newParcelId = nextId()
       const returnParcelId = nextId()
       record(newParcelId, `NEW-${created}`, body.externalId, false)

@@ -3,10 +3,15 @@
 // Corps des requêtes de création chez ZR Express, construits à partir du colis
 // d'origine (GET /parcels/{id}) et des choix du marchand. Fonctions pures.
 //
-// Règle : aucun champ n'est inventé. Un champ facultatif sans valeur réelle
-// n'est pas envoyé (une valeur fictive provoque un 400 chez ZR) ; un champ
-// obligatoire sans valeur fait échouer la construction avec un message clair,
-// avant tout appel.
+// Règle : aucun champ n'est inventé, sauf le poids et les dimensions. Un champ
+// facultatif sans valeur réelle n'est pas envoyé (une valeur fictive provoque
+// un 400 chez ZR) ; un champ obligatoire sans valeur fait échouer la
+// construction avec un message clair, avant tout appel.
+//
+// Exception : le poids et les dimensions, obligatoires chez ZR mais souvent
+// absents ou à 0 sur le colis d'origine, prennent alors une valeur par défaut
+// configurable (`defaultParcelWeightKg`, `defaultParcelDimensions` dans
+// config.ts), passée en paramètre par operations.ts.
 //
 // Repris du colis d'origine : customer, deliveryAddress, hubId, deliveryType,
 // et originalParcelId (sauf POST /parcels). `stateId` et `hubStockId` ne sont
@@ -21,6 +26,7 @@
 import type { DeliveryOperationType } from '@prisma/client'
 import { OperationInputError } from '@/lib/delivery/errors'
 import type { ZrCatalogProduct, ZrOperationParcel, ZrOperationProduct } from './client'
+import type { ParcelDimensions } from './config'
 
 /** Construction impossible : message affichable au marchand. */
 export class OperationBodyError extends OperationInputError {
@@ -67,8 +73,11 @@ export function operationDescription(claimId: string): string {
 
 const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
 
-/** Dimensions d'un produit du colis : `dimensions.{…}`, sinon à plat. */
-export function productDimensions(p: ZrOperationProduct): { length: number; width: number; height: number } | null {
+/**
+ * Dimensions d'un produit du colis : `dimensions.{…}`, sinon à plat. `null` si
+ * l'une des trois est absente ou à 0.
+ */
+export function productDimensions(p: ZrOperationProduct): ParcelDimensions | null {
   const length = p.dimensions?.length ?? p.length
   const width  = p.dimensions?.width  ?? p.width
   const height = p.dimensions?.height ?? p.height
@@ -91,23 +100,26 @@ export function findClaimedProduct(
 /**
  * Produit à envoyer. `catalog` : autre produit choisi dans le catalogue ZR ;
  * ses dimensions viennent du catalogue, à défaut de celles du produit
- * d'origine. Prix unitaire : catalogue, puis prix d'origine s'il n'est pas nul,
- * puis le prix enregistré dans Flowmerce, sinon 0.
+ * d'origine. Dans tous les cas, `defaultDimensions` si aucune n'est connue ;
+ * les trois viennent toujours de la même source. Prix unitaire : catalogue,
+ * puis prix d'origine s'il n'est pas nul, puis le prix enregistré dans
+ * Flowmerce, sinon 0.
  */
 export function resolveOperationProduct(input: {
   original:     ZrOperationProduct | null
   catalog?:     ZrCatalogProduct | null
   quantity:     number
   flowmercePrice: number | null
+  /** Dimensions déclarées si ni le catalogue ni le colis d'origine n'en portent. */
+  defaultDimensions: ParcelDimensions
 }): OperationProduct {
   const { original, catalog } = input
-  const origDims = original ? productDimensions(original) : null
+  const fallbackDims = (original && productDimensions(original)) ?? input.defaultDimensions
 
   if (catalog) {
     const dims = positive(catalog.length) && positive(catalog.width) && positive(catalog.height)
       ? { length: catalog.length, width: catalog.width, height: catalog.height }
-      : origDims
-    if (!dims) throw new OperationBodyError('Dimensions du produit inconnues chez ZR : complétez-les dans votre catalogue ZR.')
+      : fallbackDims
     return {
       productId:   catalog.productId,
       productName: catalog.name,
@@ -123,14 +135,13 @@ export function resolveOperationProduct(input: {
   if (!original?.productId) {
     throw new OperationBodyError('Produit réclamé introuvable dans le colis ZR : choisissez un produit du catalogue.')
   }
-  if (!origDims) throw new OperationBodyError('Dimensions du produit inconnues chez ZR : complétez-les dans votre catalogue ZR.')
   return {
     productId:   original.productId,
     productName: original.productName,
     productSku:  original.productSku,
     unitPrice:   positive(original.unitPrice) ? original.unitPrice : positive(input.flowmercePrice) ? input.flowmercePrice : 0,
     quantity:    input.quantity,
-    ...origDims,
+    ...fallbackDims,
     weight:      positive(original.weight) ? original.weight : null,
     stockType:   original.stockType,
   }
@@ -196,9 +207,17 @@ export interface ExchangeBodyInput {
   weightKg:    number
 }
 
-/** POST /parcels/exchange. `amount` : encaissé auprès du client à la livraison du nouveau produit. */
+/**
+ * POST /parcels/exchange. `amount` : encaissé auprès du client à la livraison
+ * du nouveau produit. `productName` est obligatoire (400 « ProductName is
+ * required » sinon, vu sur un compte réel).
+ */
 export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBodyInput) {
   const p = input.product
+  const productName = p.productName?.trim()
+  if (!productName) {
+    throw new OperationBodyError('Nom du produit manquant chez ZR : complétez-le dans votre catalogue ZR, ou choisissez un autre produit.')
+  }
   return compact({
     customer:         customerOf(parcel),
     deliveryAddress:  addressOf(parcel, true),
@@ -210,13 +229,14 @@ export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBody
     amount:           checkAmount(input.amount),
     weight:           { weight: input.weightKg },
     orderedProducts:  [{
-      productId: p.productId,
-      unitPrice: p.unitPrice,
-      quantity:  p.quantity,
-      length:    p.length,
-      width:     p.width,
-      height:    p.height,
-      stockType: p.stockType,
+      productId:   p.productId,
+      productName,
+      unitPrice:   p.unitPrice,
+      quantity:    p.quantity,
+      length:      p.length,
+      width:       p.width,
+      height:      p.height,
+      stockType:   p.stockType,
     }],
   })
 }

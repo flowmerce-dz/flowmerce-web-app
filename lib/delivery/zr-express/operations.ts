@@ -40,7 +40,7 @@ import {
   type ZrOperationParcel,
   type ZrOperationResult,
 } from './client'
-import { defaultParcelWeightKg } from './config'
+import { defaultParcelDimensions, defaultParcelWeightKg } from './config'
 import {
   buildExchangeBody,
   buildRefundBody,
@@ -146,6 +146,7 @@ export async function buildZrOperation(
       catalog:        type === 'EXCHANGE' ? input.catalogProduct : null,
       quantity:       input.quantity,
       flowmercePrice: input.flowmercePrice,
+      defaultDimensions: defaultParcelDimensions(),
     })
     return {
       type,

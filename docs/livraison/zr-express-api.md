@@ -18,7 +18,7 @@
 | Délai côté Flowmerce | 10 s par requête, redirections refusées, aucun cache |
 | Où le marchand trouve ses identifiants | dashboard ZR : *API Rest > Jetons API*, générer un jeton à durée de validité maximale, copier la `secretKey` et le `tenantId` |
 
-**Erreurs.** `401` / `403` : clé refusée. `429` : limite atteinte. `5xx` : transporteur injoignable. Sur `400`, `409` et `422`, le corps suit le format *ProblemDetails* (`title`, `detail`, `errors`) : Flowmerce en tire un motif lisible, nettoyé de la clé et tronqué à 400 caractères, affiché au marchand mais jamais journalisé.
+**Erreurs.** `401` / `403` : clé refusée. `429` : limite atteinte. `5xx` : transporteur injoignable. Sur `400`, `409` et `422`, le corps suit le format *ProblemDetails* (`title`, `detail`, `errors`) : Flowmerce en tire un motif lisible, nettoyé de la clé et tronqué à 400 caractères, affiché au marchand mais jamais journalisé. `errors` est lu sous deux formes : `{ champ: ["message"] }`, ou un tableau de chaînes ou d'objets (`code` / `propertyName` / `field` / `name`, puis `description` / `message` / `errorMessage` / `detail`). D'un objet sans aucun de ces champs, seuls les noms de ses clés sont affichés.
 
 ---
 
@@ -76,7 +76,7 @@ Pour une opération logistique, la lecture est plus large : client, adresse de l
 
 ## 4. Échange, retour, renvoi
 
-Les trois corps sont construits à partir du colis d'origine et des choix du marchand. Règle : **aucun champ inventé** ; un champ facultatif sans valeur n'est pas envoyé (une valeur fictive provoque un `400`), un champ obligatoire manquant arrête la construction avant tout appel.
+Les trois corps sont construits à partir du colis d'origine et des choix du marchand. Règle : **aucun champ inventé**, sauf le poids et les dimensions (valeurs par défaut ci-dessous) ; un champ facultatif sans valeur n'est pas envoyé (une valeur fictive provoque un `400`), un champ obligatoire manquant arrête la construction avant tout appel.
 
 | Opération | Endpoint | Repris du colis d'origine | Réponse |
 |---|---|---|---|
@@ -85,6 +85,15 @@ Les trois corps sont construits à partir du colis d'origine et des choix du mar
 | Renvoi après réparation | `POST /parcels` | idem, sans `originalParcelId` | `id`, `trackingNumber`, `deliveryPrice`, `returnPrice` |
 
 Jamais envoyés : `stateId`, `hubStockId`. Description posée sur chaque opération : `Flowmerce – réclamation <10 derniers caractères de l'id>`. Poids par défaut quand le colis n'en porte pas : `ZR_DEFAULT_PARCEL_WEIGHT_KG` (1 kg).
+
+`productName` est obligatoire sur chaque produit d'un échange (`400` « ProductName is required » sinon, vu sur un compte réel) : sans nom chez ZR, la construction s'arrête avec un message clair.
+
+Dimensions du produit (échange et renvoi), première source qui porte les trois valeurs, toutes supérieures à 0 :
+
+- produit choisi au catalogue : catalogue ZR, puis colis d'origine, puis défaut ;
+- produit réclamé : colis d'origine, puis défaut.
+
+Défaut : `ZR_DEFAULT_PARCEL_DIMENSIONS_CM`, au format `longueurxlargeurxhauteur` en cm (`30x20x10` si la variable est absente ou invalide).
 
 ---
 
