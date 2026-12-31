@@ -27,12 +27,21 @@
 //      un jour les retours de toute une semaine.
 //   4. Insertion idempotente (unique vendorId+orderId) — pas de spam sur une
 //      même commande.
-//   5. Le score plafonne un signalant isolé (refus locaux max 40 points) : il
-//      faut la confirmation d'autres marchands pour dépasser (cf. fraud-score.ts).
+//   5. Le score plafonne un signalant isolé : il faut la confirmation d'autres
+//      marchands pour dépasser (cf. fraud-score.ts).
+//   6. Un refus n'agit chez les autres boutiques qu'avec l'accord du client.
 //
 // Auth : x-api-key du vendeur (ou Authorization: Bearer)
-// Body : { customer_email?, customer_phone?, order_id, refusal_reason? }
-// Règle : customer_email OU customer_phone obligatoire
+// Body : { customer_email?, customer_phone?, order_id,
+//          refusal_reason?, parcel_confirmed?, sharing_consent? }
+// Règles :
+//   - customer_email OU customer_phone obligatoire ;
+//   - refusal_reason est un code de lib/refusal-rules.ts, avec
+//     parcel_confirmed = true : le marchand déclare que le colis est arrivé au
+//     stop desk ou lui est revenu (revenu, pour UNREACHABLE) ;
+//   - refusal_reason absent ou inconnu (applications pas encore à jour) :
+//     accepté, « non précisé », sans effet sur le score, jamais partagé. Le
+//     texte reçu n'est pas enregistré.
 //
 // GET  ?order_id=…   : parmi ces commandes, celles déjà signalées par ce vendeur
 // POST …/cancel      : annulation d'un signalement fait par erreur (cancel/route.ts)
@@ -44,6 +53,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }           from '@/lib/prisma'
 import { validateApiKey }   from '@/lib/api-key-auth'
 import { reportRefusal }    from '@/lib/fraud-score'
+import { phoneIdentity }    from '@/lib/phone'
+import { parseRefusalReason } from '@/lib/refusal-rules'
 import { isPublicPlatform } from '@/lib/partners/public-platform'
 import { checkRateLimit }   from '@/lib/rate-limit'
 import { log }              from '@/lib/logger'
@@ -60,7 +71,6 @@ const REPORTS_WINDOW      = 24 * 60 * 60 * 1000
 
 /** Longueur d'order_id acceptée, comme POST /api/return-sessions. */
 const MAX_ORDER_ID  = 200
-const MAX_REASON    = 500
 /** Commandes par lecture (GET) : une page de liste d'une app. */
 const MAX_ORDER_IDS = 50
 
@@ -90,9 +100,7 @@ export async function POST(req: NextRequest) {
     ? String(body.customer_phone).trim()
     : undefined
   const orderId       = body.order_id ? String(body.order_id).trim() : undefined
-  const refusalReason = body.refusal_reason
-    ? String(body.refusal_reason).trim().slice(0, MAX_REASON)
-    : undefined
+  const reason        = parseRefusalReason(body.refusal_reason)
 
   // 3. Validation
   if (!orderId) {
@@ -112,6 +120,16 @@ export async function POST(req: NextRequest) {
   }
   if (customerEmail && !EMAIL_RE.test(customerEmail)) {
     return NextResponse.json({ error: 'Email invalide' }, { status: 422 })
+  }
+  if (reason && body.parcel_confirmed !== true) {
+    return NextResponse.json(
+      {
+        error: reason === 'UNREACHABLE'
+          ? 'parcel_confirmed doit valoir true : confirmez que le colis vous est revenu.'
+          : 'parcel_confirmed doit valoir true : confirmez que le colis est arrivé au stop desk ou vous est revenu.',
+      },
+      { status: 422 },
+    )
   }
 
   // 4. Recherche d'une trace de la commande chez ce vendeur.
@@ -150,7 +168,7 @@ export async function POST(req: NextRequest) {
     (t) => !!t.customerEmail && t.customerEmail.toLowerCase() !== customerEmail,
   )
   const phoneMismatch = !!customerPhone && traces.some(
-    (t) => !!t.customerPhone && t.customerPhone !== customerPhone,
+    (t) => !!t.customerPhone && phoneIdentity(t.customerPhone) !== phoneIdentity(customerPhone),
   )
   const knownEmail = claim?.customerEmail ?? returnSession?.customerEmail ?? null
   const knownPhone = claim?.customerPhone ?? returnSession?.customerPhone ?? null
@@ -192,7 +210,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 7. Insertion + recalcul score (idempotent sur vendorId+orderId)
+  // 7. Insertion, puis score vu par ce vendeur (idempotent sur vendorId+orderId)
   const result = await reportRefusal({
     vendorId,
     customerEmail: customerEmail ?? knownEmail ?? undefined,
@@ -200,7 +218,8 @@ export async function POST(req: NextRequest) {
     orderId,
     claimId:  claim?.id,
     claimIds: claims.map((c) => c.id),
-    reason:   refusalReason,
+    reasonCode:     reason ?? 'UNSPECIFIED',
+    sharingConsent: reason !== null && body.sharing_consent === true,
   })
 
   return NextResponse.json(
@@ -246,7 +265,7 @@ export async function GET(req: NextRequest) {
 
   const reports = await prisma.refusalReport.findMany({
     where:   { vendorId, orderId: { in: orderIds } },
-    select:  { orderId: true, reason: true, createdAt: true },
+    select:  { orderId: true, reasonCode: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
   })
 
@@ -255,7 +274,8 @@ export async function GET(req: NextRequest) {
     reports: reports.map((r) => ({
       orderId:       r.orderId,
       reportedAt:    r.createdAt.toISOString(),
-      refusalReason: r.reason,
+      // null : non précisé.
+      refusalReason: r.reasonCode === 'UNSPECIFIED' ? null : r.reasonCode,
     })),
   })
 }

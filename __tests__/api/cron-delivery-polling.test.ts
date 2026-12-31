@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   created:    vi.fn(),
   reconcile:  vi.fn(),
   safeEqual:  vi.fn(),
+  purge:      vi.fn(),
+  log:        { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   afterQueue: [] as (() => unknown)[],
 }))
 
@@ -16,7 +18,8 @@ vi.mock('next/server', async (importOriginal) => ({
   after: (fn: () => unknown) => { h.afterQueue.push(fn) },
 }))
 vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: 'c'.repeat(32) } }))
-vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/logger', () => ({ log: h.log }))
+vi.mock('@/lib/services/refusal-purge', () => ({ purgeExpiredRefusals: h.purge }))
 vi.mock('@/lib/delivery/parcel-polling', () => ({ pollAllParcels: h.poll }))
 vi.mock('@/lib/delivery/operations', () => ({ reconcileUncertainOperations: h.reconcile }))
 vi.mock('@/lib/services/logistics-notification', () => ({
@@ -39,6 +42,7 @@ const req = (auth?: string) =>
 beforeEach(() => {
   vi.clearAllMocks()
   h.afterQueue.length = 0
+  h.purge.mockResolvedValue(2)
   h.reconcile.mockResolvedValue({ checked: 2, attached: ['op9'], failed: 1 })
   h.poll.mockResolvedValue({
     polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1,
@@ -58,6 +62,7 @@ describe('GET /api/cron/delivery-polling', () => {
     expect((await GET(req(`Bearer ${'c'.repeat(31)}`))).status).toBe(401)
     expect(h.poll).not.toHaveBeenCalled()
     expect(h.reconcile).not.toHaveBeenCalled()
+    expect(h.purge).not.toHaveBeenCalled()
   })
 
   it('secret comparé en temps constant (safeEqual), jamais par ===', async () => {
@@ -72,7 +77,7 @@ describe('GET /api/cron/delivery-polling', () => {
     const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1, transitions: 3,
+      polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1, transitions: 3, expiredRefusals: 2,
       uncertain: { checked: 2, attached: 1, failed: 1 },
     })
     expect(h.completed).not.toHaveBeenCalled()
@@ -84,6 +89,17 @@ describe('GET /api/cron/delivery-polling', () => {
     expect(h.completed).toHaveBeenCalledWith('op1', 'EXCHANGE')
     expect(h.failed).toHaveBeenCalledWith('op2')
     expect(h.completed).toHaveBeenCalledTimes(1)
+  })
+
+  it('suppression des refus expirés en échec : les colis sont suivis, l’erreur est journalisée sans donnée personnelle', async () => {
+    h.purge.mockRejectedValue(new TypeError('client@example.com 0555112233'))
+    const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ polled: 3, transitions: 3, expiredRefusals: null })
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
+    expect(h.poll).toHaveBeenCalledTimes(1)
+    expect(h.log.error.mock.calls).toEqual([['refusals.purge_error', { err: 'TypeError' }]])
   })
 
   it('erreur inattendue : 500 sans détail', async () => {

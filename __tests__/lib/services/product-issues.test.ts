@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { CustomerFraudRecord } from '@prisma/client'
 
-const { mockFindMany } = vi.hoisted(() => ({ mockFindMany: vi.fn() }))
-vi.mock('@/lib/prisma', () => ({ prisma: { claim: { findMany: mockFindMany } } }))
+const { mockFindMany, mockQueryRaw } = vi.hoisted(() => ({ mockFindMany: vi.fn(), mockQueryRaw: vi.fn() }))
+vi.mock('@/lib/prisma', () => ({ prisma: { claim: { findMany: mockFindMany }, $queryRaw: mockQueryRaw } }))
 
 import {
   customerIdentities,
@@ -14,7 +13,7 @@ import {
   type ProductReturn,
 } from '@/lib/services/product-issues'
 import { productKey } from '@/lib/services/product-returns'
-import { computeAdjustedFraudScore, computeFraudScore } from '@/lib/fraud-score'
+import { computeAdjustedFraudScore, computeFraudScore, type CustomerActivity } from '@/lib/fraud-score'
 import { RETURN_REASONS } from '@/lib/constants'
 
 beforeEach(() => {
@@ -64,6 +63,10 @@ describe('identité client', () => {
     expect(customerIdentities(' A@B.DZ ', '0555')).toEqual(['email:a@b.dz', 'phone:0555'])
     expect(customerIdentities(null, '0555')).toEqual(['phone:0555'])
     expect(customerIdentities(null, null)).toEqual([])
+  })
+
+  it('un numéro écrit autrement reste le même client', () => {
+    expect(customerIdentities(null, '+213 555 11 22 33')).toEqual(customerIdentities(null, '0555112233'))
   })
 })
 
@@ -144,11 +147,8 @@ describe('isolation entre boutiques', () => {
 
 // ─────────────────────────────────────────────────────────────
 describe('correction du score de fraude', () => {
-  const record = (over: Partial<CustomerFraudRecord> = {}): CustomerFraudRecord => ({
-    id: 'r', customerEmail: 'c@x.dz', customerPhone: null,
-    totalClaims: 4, totalRefusals: 0, distinctVendors: 1,
-    lastClaimAt: null, lastRefusalAt: null, matchedBy: 'email',
-    createdAt: new Date(), updatedAt: new Date(), ...over,
+  const activity = (over: Partial<CustomerActivity> = {}): CustomerActivity => ({
+    totalClaims: 4, refusalPoints: 0, totalRefusals: 0, distinctVendors: 1, ...over,
   })
 
   it('explique les retours du client liés à un problème collectif', () => {
@@ -180,7 +180,7 @@ describe('correction du score de fraude', () => {
   })
 
   it('neutralise la contribution des retours expliqués, et elle seule', () => {
-    const r = record({ totalClaims: 4, totalRefusals: 2, distinctVendors: 3 })
+    const r = activity({ totalClaims: 4, refusalPoints: 20, distinctVendors: 3 })
     // brut : 4×5 + 2×10 + (3-1)×15 = 20 + 20 + 30 = 70
     expect(computeFraudScore(r)).toBe(70)
     expect(computeAdjustedFraudScore(r, 3)).toEqual({
@@ -189,22 +189,21 @@ describe('correction du score de fraude', () => {
   })
 
   it('ne fait pas baisser les autres signaux de fraude, même tout expliqué', () => {
-    const adj = computeAdjustedFraudScore(record({ totalClaims: 2, totalRefusals: 3, distinctVendors: 2 }), 10)
+    const adj = computeAdjustedFraudScore(activity({ totalClaims: 2, refusalPoints: 30, distinctVendors: 2 }), 10)
     expect(adj.adjustedPastReturns).toBe(0)
     expect(adj.adjustedScore).toBe(30 + 15)   // refus + réseau intacts
   })
 
   it('sans retour expliqué, le score reste exactement le score brut', () => {
-    const r = record()
+    const r = activity()
     expect(computeAdjustedFraudScore(r, 0)).toEqual({
       rawScore: computeFraudScore(r), adjustedScore: computeFraudScore(r), pastReturns: 4, adjustedPastReturns: 4,
     })
-    expect(computeAdjustedFraudScore(null, 2).adjustedScore).toBe(0)
   })
 
   it("ignore une remise invalide plutôt que d'inventer un score", () => {
-    expect(computeAdjustedFraudScore(record(), Number.NaN).adjustedScore).toBe(20)
-    expect(computeAdjustedFraudScore(record(), -3).adjustedScore).toBe(20)
+    expect(computeAdjustedFraudScore(activity(), Number.NaN).adjustedScore).toBe(20)
+    expect(computeAdjustedFraudScore(activity(), -3).adjustedScore).toBe(20)
   })
 
   it('lecture en base : cherche par identité du client, puis les retours des produits concernés', async () => {
@@ -212,11 +211,14 @@ describe('correction du score de fraude', () => {
     const own = product[0]
     mockFindMany.mockResolvedValueOnce([own]).mockResolvedValueOnce(product)
 
-    const e = await explainCustomerPastReturns(own.customerEmail, '0555')
+    // Retours portant ce téléphone, quelle que soit son écriture.
+    mockQueryRaw.mockResolvedValueOnce([{ id: own.id }])
+
+    const e = await explainCustomerPastReturns(own.customerEmail, '0555112233')
     expect(e.explained.map(x => x.claimId)).toEqual([own.id])
 
     const first = mockFindMany.mock.calls[0][0].where
-    expect(first.OR).toEqual([{ customerEmail: own.customerEmail }, { customerPhone: '0555' }])
+    expect(first.OR).toEqual([{ customerEmail: own.customerEmail }, { id: { in: [own.id] } }])
     expect(first.policyRejected).toBe(false)
     const second = mockFindMany.mock.calls[1][0].where
     expect(second.OR).toEqual([

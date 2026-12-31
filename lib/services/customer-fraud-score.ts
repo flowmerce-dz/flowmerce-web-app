@@ -7,11 +7,18 @@
 //   • la consultation /api/predict (app/api/predict/route.ts).
 // Pour un même client au même instant, les deux obtiennent le même score.
 //
-// Lecture seule : rien n'est écrit ici. Le dossier anti-fraude est fourni par
-// l'appelant — l'ingestion le crée au besoin, /api/predict se contente de le
-// lire.
+// Le score est celui que voit la boutique `vendorId` : les refus non partagés des
+// autres n'y entrent pas (lib/refusal-rules.ts).
+//
+// Lecture seule : rien n'est écrit ici.
 
-import { computeAdjustedFraudScore, type AdjustedFraudScore, type CustomerFraudRecord } from '@/lib/fraud-score'
+import {
+  computeAdjustedFraudScore,
+  isKnownCustomer,
+  readCustomerActivity,
+  type AdjustedFraudScore,
+  type CustomerIdentity,
+} from '@/lib/fraud-score'
 import {
   explainCustomerPastReturns,
   NO_EXPLANATION,
@@ -21,6 +28,8 @@ import { log } from '@/lib/logger'
 
 export interface CustomerFraudScore {
   adjusted:    AdjustedFraudScore
+  /** Faux : rien de visible pour cette boutique, le score est 0. */
+  known:       boolean
   /**
    * Retours expliqués, y compris ceux d'autres boutiques. Réservé aux traces
    * internes : jamais renvoyé tel quel à un vendeur.
@@ -29,35 +38,37 @@ export interface CustomerFraudScore {
 }
 
 /**
- * Lit les retours précédents du client expliqués par un problème produit,
- * puis calcule le score ajusté.
+ * Lit l'activité du client visible par cette boutique et ses retours précédents
+ * expliqués par un problème produit, puis calcule le score ajusté.
  *
  * L'identité est normalisée comme dans les réclamations stockées (e-mail en
  * minuscules, sans espaces) : un appelant qui transmet « Client@Exemple.dz »
  * retrouve les mêmes retours que l'ingestion.
  *
- * Best-effort : si la lecture échoue, l'erreur est tracée et le score brut est
- * rendu, sans ajustement.
+ * Best-effort pour les retours expliqués : si leur lecture échoue, l'erreur est
+ * tracée et le score brut est rendu, sans ajustement.
  */
 export async function computeCustomerFraudScore(
-  record:   CustomerFraudRecord,
-  identity: { email?: string | null; phone?: string | null },
+  identity: CustomerIdentity,
   context:  { origin: 'ingestion' | 'api_predict'; vendorId: string },
 ): Promise<CustomerFraudScore> {
   const email = identity.email?.trim().toLowerCase() || null
   const phone = identity.phone?.trim() || null
 
+  const activity = await readCustomerActivity({ email, phone }, context.vendorId)
+
   const explanation = await explainCustomerPastReturns(email, phone).catch((e) => {
     log.error('fraud_score.product_issue_explain_error', {
       origin:   context.origin,
       vendorId: context.vendorId,
-      err:      String(e),
+      err:      e instanceof Error ? e.name : 'unknown',
     })
     return NO_EXPLANATION
   })
 
   return {
-    adjusted: computeAdjustedFraudScore(record, explanation.discount),
+    adjusted: computeAdjustedFraudScore(activity, explanation.discount),
+    known:    isKnownCustomer(activity),
     explanation,
   }
 }

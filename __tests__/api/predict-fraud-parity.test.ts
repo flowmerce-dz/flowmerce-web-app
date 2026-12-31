@@ -2,7 +2,7 @@
 //   • POST /api/predict (consultation, lecture seule) ;
 //   • ingestClaim (création d'une réclamation).
 //
-// Le calcul est réel de bout en bout — dossier anti-fraude, détection des
+// Le calcul est réel de bout en bout — activité du client, détection des
 // problèmes produit, score ajusté. Seule la base est simulée, par une petite
 // table en mémoire qui applique les filtres `where` reçus : une identité mal
 // normalisée par l'un des parcours ne retrouverait pas les mêmes retours.
@@ -13,25 +13,15 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
-import type { CustomerFraudRecord } from '@prisma/client'
 
 type Row = Record<string, unknown>
 type Where = Record<string, unknown>
 
-const fraudRecord: CustomerFraudRecord = {
-  id:              'fraud-1',
-  customerEmail:   'client@example.com',
-  customerPhone:   '0555000000',
-  // Brut : 4×5 + 1×10 + (2−1)×15 = 45.
-  totalClaims:     4,
-  totalRefusals:   1,
-  distinctVendors: 2,
-  lastClaimAt:     null,
-  lastRefusalAt:   null,
-  matchedBy:       'email',
-  createdAt:       new Date(),
-  updatedAt:       new Date(),
-} as CustomerFraudRecord
+// Brut : 4 réclamations ×5 + 1 refus ×10 + (2 boutiques − 1) ×15 = 45.
+const fraudRecord = { id: 'fraud-1', customerEmail: 'client@example.com', customerPhone: '0555000000', totalClaims: 4 }
+const refusals = [{
+  id: 'ref-1', vendorId: 'vendor-1', reasonCode: 'REFUSED_NO_REASON', sharingConsent: false, createdAt: new Date(),
+}]
 
 let seq = 0
 function claim(opts: { email: string; reason: string; status?: string; vendorId?: string; product?: string }) {
@@ -81,8 +71,8 @@ const { mockPrisma, mockML, mockLog, state } = vi.hoisted(() => {
     mockPrisma: {
       $transaction:        vi.fn(),
       claim:               { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-      customerFraudRecord: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-      refusalReport:       { findMany: vi.fn() },
+      $queryRaw:           vi.fn(),
+      customerFraudRecord: { create: vi.fn(), update: vi.fn() },
       returnPolicy:        { findUnique: vi.fn() },
       predictionLog:       { create: vi.fn() },
       apiKey:              { update: vi.fn() },
@@ -163,7 +153,6 @@ function writes() {
   return [
     mockPrisma.$transaction, mockPrisma.claim.create, mockPrisma.claim.update, mockPrisma.claim.updateMany,
     mockPrisma.customerFraudRecord.create, mockPrisma.customerFraudRecord.update,
-    mockPrisma.customerFraudRecord.updateMany,
   ].reduce((n, fn) => n + fn.mock.calls.length, 0)
 }
 
@@ -171,16 +160,17 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.failExplainRead = false
 
-  mockPrisma.claim.findMany.mockImplementation(async (args: { where: Where; distinct?: unknown }) => {
-    if (args.distinct) return []   // recompte des vendeurs (best-effort)
+  mockPrisma.claim.findMany.mockImplementation(async (args: { where: Where }) => {
     if (state.failExplainRead) throw new Error('db down')
     return claimsTable.filter(c => matches(c, args.where))
   })
-  mockPrisma.customerFraudRecord.findFirst.mockImplementation(async ({ where }: { where: Where }) =>
-    matches(fraudRecord as unknown as Row, where) ? fraudRecord : null)
-  mockPrisma.customerFraudRecord.update.mockResolvedValue(fraudRecord)
-  mockPrisma.customerFraudRecord.updateMany.mockResolvedValue({ count: 1 })
-  mockPrisma.refusalReport.findMany.mockResolvedValue([])
+  // Lectures de lib/customer-lookup.ts, reconnues à leur table.
+  mockPrisma.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, where: { values: unknown[] }) => {
+    if (!JSON.stringify(where.values).includes('client@example.com') && !sql.join('').includes('CustomerFraudRecord')) return []
+    if (sql.join('').includes('"CustomerFraudRecord"')) return [fraudRecord]
+    if (sql.join('').includes('"RefusalReport"')) return refusals
+    return [{ vendorId: 'vendor-1' }, { vendorId: 'vendor-2' }]
+  })
   mockPrisma.returnPolicy.findUnique.mockResolvedValue(returnPolicy)
   mockPrisma.predictionLog.create.mockResolvedValue({})
   mockPrisma.apiKey.update.mockResolvedValue({})
@@ -190,6 +180,7 @@ beforeEach(() => {
       findFirst: vi.fn().mockResolvedValue(null),
       create:    vi.fn(async ({ data }: { data: Row }) => ({ id: 'claim-new', createdAt: new Date(), ...data })),
     },
+    $queryRaw:           mockPrisma.$queryRaw,
     customerFraudRecord: { update: vi.fn() },
   }))
 
@@ -201,8 +192,8 @@ beforeEach(() => {
 
 describe('score de fraude : /api/predict et ingestClaim', () => {
   it('même client, même score ajusté par les deux parcours', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore(fraudRecord)).toBe(45)
+    const { computeFraudScore, readCustomerActivity } = await import('@/lib/fraud-score')
+    expect(computeFraudScore(await readCustomerActivity({ email: EMAIL }, 'vendor-1'))).toBe(45)
 
     const predict = await scoreViaPredict()
     // /api/predict n'a rien écrit (hors journal de prédiction et lastUsedAt).

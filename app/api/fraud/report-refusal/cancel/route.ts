@@ -2,8 +2,9 @@
 //
 // Annule le signalement d'un refus de livraison fait par erreur (mauvaise
 // commande, client finalement livré) : la commande n'est plus signalée et le
-// client est décompté. Le signalement touche son score chez tous les marchands :
-// une erreur doit pouvoir être corrigée par celui qui l'a faite.
+// refus ne compte plus nulle part. Un signalement partagé touche le score du
+// client chez d'autres marchands : une erreur doit pouvoir être corrigée par
+// celui qui l'a faite. C'est aussi le moyen de changer son motif ou son accord.
 //
 // Un vendeur n'annule que ses propres signalements. Rien à annuler : 200 et
 // `cancelled: false`, un rejeu est sans effet. Signaler de nouveau la commande

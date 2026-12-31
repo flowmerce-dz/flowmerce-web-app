@@ -1,18 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const mockFraudRecord = {
-  id: 'fraud-1',
-  customerEmail: 'client@example.com',
-  customerPhone: null,
-  totalClaims: 0,
-  totalRefusals: 0,
-  distinctVendors: 1,
-  lastClaimAt: null,
-  lastRefusalAt: null,
-  matchedBy: 'email',
-  createdAt: new Date(),
-  updatedAt: new Date(),
-}
+/** Ce que la boutique voit du client (readCustomerActivity). */
+const activity = { totalClaims: 0, refusalPoints: 0, totalRefusals: 0, distinctVendors: 1 }
 
 const mockClaim = {
   id: 'claim-1',
@@ -78,12 +67,6 @@ const mockPrisma = {
     // que si la réclamation est encore PENDING (idempotence de la reprise).
     updateMany: vi.fn(),
   },
-  customerFraudRecord: {
-    findFirst: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-    updateMany: vi.fn(),
-  },
   returnPolicy: {
     findUnique: vi.fn(),
   },
@@ -93,9 +76,10 @@ const mockPrisma = {
 }
 
 const mockFraudScore = {
-  findOrCreateFraudRecord: vi.fn(),
+  readCustomerActivity: vi.fn(),
+  isKnownCustomer: vi.fn(() => true),
   computeFraudScore: vi.fn(),
-  recomputeNetworkSignals: vi.fn().mockResolvedValue(undefined),
+  recordClaim: vi.fn().mockResolvedValue(undefined),
   // Sans retour expliqué (discount 0), le score ajusté est le score brut : on
   // délègue au `computeFraudScore` simulé pour que les tests existants gardent
   // leur sens. Les cas d'ajustement sont couverts plus bas.
@@ -157,7 +141,7 @@ describe('ingestClaim', () => {
   })
 
   it('crée un claim basique sans payload ML', async () => {
-    mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+    mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
     mockFraudScore.computeFraudScore.mockReturnValue(0)
 
     mockPrisma.$transaction.mockImplementation(async (cb: any) => {
@@ -167,7 +151,6 @@ describe('ingestClaim', () => {
           findFirst: vi.fn().mockResolvedValue(null),
           create: vi.fn().mockResolvedValue(mockClaim),
         },
-        customerFraudRecord: { update: vi.fn() },
         claimDecisionEvent: { create: vi.fn() },
       }
       return cb(tx)
@@ -183,11 +166,16 @@ describe('ingestClaim', () => {
       expect(result.claim.autoApproved).toBe(false)
       expect(result.claim.autoRejected).toBe(false)
     }
+    // Score vu par la boutique qui reçoit la réclamation, comptée dans la même transaction.
+    expect(mockFraudScore.readCustomerActivity).toHaveBeenCalledWith({ email: 'client@example.com', phone: null }, 'vendor-1')
+    expect(mockFraudScore.recordClaim).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ claim: expect.anything() }), { email: 'client@example.com', phone: null },
+    )
   })
 
   describe('notification WhatsApp du vendeur', () => {
     function stubCreation(created: Record<string, unknown>) {
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
       mockFraudScore.computeFraudScore.mockReturnValue(0)
       mockPrisma.$transaction.mockImplementation(async (cb: any) =>
         cb({
@@ -196,7 +184,6 @@ describe('ingestClaim', () => {
             findFirst:  vi.fn().mockResolvedValue(null),
             create:     vi.fn().mockResolvedValue(created),
           },
-          customerFraudRecord: { update: vi.fn() },
           claimDecisionEvent:  { create: vi.fn() },
         }),
       )
@@ -297,7 +284,7 @@ describe('ingestClaim', () => {
   })
 
   it('détecte un doublon via (vendorId, orderId)', async () => {
-    mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+    mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
     mockFraudScore.computeFraudScore.mockReturnValue(0)
 
     mockPrisma.$transaction.mockImplementation(async (cb: any) => {
@@ -307,7 +294,6 @@ describe('ingestClaim', () => {
           findFirst: vi.fn().mockResolvedValue({ id: 'existing-claim' }),
           create: vi.fn(),
         },
-        customerFraudRecord: { update: vi.fn() },
         claimDecisionEvent: { create: vi.fn() },
       }
       return cb(tx)
@@ -324,7 +310,7 @@ describe('ingestClaim', () => {
 
   describe('avec payload ML', () => {
     beforeEach(() => {
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
       mockFraudScore.computeFraudScore.mockReturnValue(0)
 
       mockPrisma.$transaction.mockImplementation(async (cb: any) => {
@@ -340,7 +326,6 @@ describe('ingestClaim', () => {
               ...data,
             })),
           },
-          customerFraudRecord: { update: vi.fn() },
         claimDecisionEvent: { create: vi.fn() },
         }
         return cb(tx)
@@ -538,7 +523,6 @@ describe('ingestClaim', () => {
             findFirst:  vi.fn().mockResolvedValue(null),
             create,
           },
-          customerFraudRecord: { update: vi.fn() },
           claimDecisionEvent:  { create: vi.fn() },
         }),
       )
@@ -604,10 +588,9 @@ describe('ingestClaim', () => {
           findFirst:  vi.fn<(arg: any) => Promise<unknown>>().mockResolvedValue(findFirstResult),
           create:     vi.fn<(arg: any) => Promise<unknown>>(createImpl ?? (async () => mockClaim)),
         },
-        customerFraudRecord: { update: vi.fn() },
         claimDecisionEvent:  { create: vi.fn() },
       }
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
       mockFraudScore.computeFraudScore.mockReturnValue(0)
       mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(tx))
       return tx
@@ -689,15 +672,12 @@ describe('ingestClaim', () => {
             return { ...mockClaim, ...data }
           }),
         },
-        customerFraudRecord: { update: vi.fn() },
         claimDecisionEvent:  { create: vi.fn() },
       }))
     })
 
     it('sans retour expliqué : score brut, aucune trace d’ajustement', async () => {
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({
-        record: { ...mockFraudRecord, totalClaims: 4 }, matchedBy: 'email',
-      })
+      mockFraudScore.readCustomerActivity.mockResolvedValue({ ...activity, totalClaims: 4 })
       mockFraudScore.computeFraudScore.mockReturnValue(20)
 
       const { ingestClaim } = await import('@/lib/services/claim-ingestion')
@@ -712,9 +692,7 @@ describe('ingestClaim', () => {
     })
 
     it('ajuste Fraud_Score et Is_Suspicious, garde Customer_Past_Returns réel, et trace', async () => {
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({
-        record: { ...mockFraudRecord, totalClaims: 4 }, matchedBy: 'email',
-      })
+      mockFraudScore.readCustomerActivity.mockResolvedValue({ ...activity, totalClaims: 4 })
       mockFraudScore.computeFraudScore.mockReturnValue(20)
       mockExplain.mockResolvedValue({
         discount: 2,
@@ -746,7 +724,7 @@ describe('ingestClaim', () => {
     })
 
     it("retombe sur le score brut si l'explication échoue", async () => {
-      mockFraudScore.findOrCreateFraudRecord.mockResolvedValue({ record: mockFraudRecord, matchedBy: 'email' })
+      mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
       mockFraudScore.computeFraudScore.mockReturnValue(15)
       mockExplain.mockRejectedValue(new Error('db down'))
 

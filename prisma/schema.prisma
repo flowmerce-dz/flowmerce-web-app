@@ -384,9 +384,12 @@ model CustomerFraudRecord {
   customerEmail   String?
   customerPhone   String?
   totalClaims     Int       @default(0)
+  /// Plus lu ni écrit : le score part des refus enregistrés (lib/fraud-score.ts).
   totalRefusals   Int       @default(0)
+  /// Plus lu ni écrit : compté pour la boutique qui consulte, à chaque calcul.
   distinctVendors Int       @default(0)
   lastClaimAt     DateTime?
+  /// Plus lu ni écrit.
   lastRefusalAt   DateTime?
   matchedBy       String?
   createdAt       DateTime  @default(now())
@@ -396,22 +399,36 @@ model CustomerFraudRecord {
   @@index([customerPhone])
 }
 
+/// Motif d'un refus à la livraison. Règles : lib/refusal-rules.ts.
+enum RefusalReason {
+  UNSPECIFIED
+  REFUSED_NO_REASON
+  ORDER_DENIED
+  UNREACHABLE
+  DAMAGED
+  WRONG_PRODUCT
+  LATE
+}
+
 model RefusalReport {
-  id            String   @id @default(cuid())
-  vendorId      String
-  customerEmail String?
-  customerPhone String?
-  orderId       String
+  id             String        @id @default(cuid())
+  vendorId       String
+  customerEmail  String?
+  customerPhone  String?
+  orderId        String
   /// Plus ancienne réclamation de la commande (compatibilité). Toutes : `claimIds`.
-  claimId       String?
+  claimId        String?
   /// Toutes les réclamations de la commande au moment du signalement : le refus
   /// porte sur le colis, donc sur chacune. Un seul rapport par commande.
-  claimIds      String[] @default([])
-  reason        String?
-  /// Dossier client où ce refus a été compté (CustomerFraudRecord.id) : une
-  /// annulation décompte celui-là. NULL : signalement antérieur à la colonne.
-  fraudRecordId String?
-  createdAt     DateTime @default(now())
+  claimIds       String[]      @default([])
+  /// Ancien motif en texte libre : plus lu ni écrit. Le motif est `reasonCode`.
+  reason         String?
+  reasonCode     RefusalReason @default(UNSPECIFIED)
+  /// Accord du client : faux, seul le marchand qui a signalé voit ce refus.
+  sharingConsent Boolean       @default(false)
+  /// Plus lu ni écrit : un refus est retrouvé par l'e-mail ou le téléphone.
+  fraudRecordId  String?
+  createdAt      DateTime      @default(now())
 
   @@unique([vendorId, orderId])
   @@index([fraudRecordId])

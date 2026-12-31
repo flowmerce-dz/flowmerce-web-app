@@ -315,7 +315,7 @@ Le score est calculé à partir de trois composantes pondérées, chacune plafon
 score = claims_local + refusals_local + cross_vendor_confirmation
 
   claims_local   = min(totalClaims   × 5,  30)   → max 30 pts
-  refusals_local = min(totalRefusals × 10, 40)   → max 40 pts
+  refusals_local = min(points des refus visibles, 40)  → max 40 pts
   cross_vendor   = min((distinctVendors - 1) × 15, 30)  → max 30 pts
 ```
 
@@ -324,9 +324,9 @@ score = claims_local + refusals_local + cross_vendor_confirmation
 | Situation | Score |
 |---|---|
 | Nouveau client, 1 réclamation | 5 / 100 |
-| 1 vendeur, 10 réclamations + 10 refus | 70 / 100 (plafond local) |
-| 3 vendeurs différents, 1 réclamation + 1 refus chacun | 75 / 100 |
-| 5+ vendeurs distincts | 100 / 100 |
+| 1 vendeur, 10 réclamations + 10 refus à 10 points | 70 / 100 (plafond local) |
+| 3 vendeurs différents, 1 réclamation + 1 refus partagé à 10 points chacun | 75 / 100 |
+| Plafonds atteints partout, 3 vendeurs ou plus | 100 / 100 |
 
 **Interprétation :**
 
@@ -338,7 +338,9 @@ score = claims_local + refusals_local + cross_vendor_confirmation
 
 **Pourquoi ce design ?** Un vendeur seul ne peut pas dépasser ~70, même en spammant des signaux. Atteindre 100 nécessite une confirmation de plusieurs marchands indépendants — ce qui empêche les faux positifs causés par un vendeur malveillant ou mal configuré.
 
-Le matching client se fait **par email en priorité**, puis par téléphone. Les deux identifiants peuvent être liés au même `CustomerFraudRecord`.
+Le score est calculé **pour la boutique qui le consulte**, à partir des évènements enregistrés (`readCustomerActivity`) : `/api/predict`, la création d'une réclamation et `report-refusal` donnent le même. `CustomerFraudRecord` ne sert plus qu'à compter les réclamations ; `totalRefusals`, `distinctVendors` et `lastRefusalAt` y restent mais ne sont plus lus ni écrits.
+
+Le matching client se fait **par email en priorité**, puis par téléphone, quelle que soit l'écriture du numéro (`lib/phone.ts`). Les fiches créées en double par d'anciens formats de numéro ne sont ni fusionnées ni supprimées : elles sont regroupées à la lecture.
 
 ---
 
@@ -346,11 +348,21 @@ Le matching client se fait **par email en priorité**, puis par téléphone. Les
 
 Un vendeur, ou l'app de sa plateforme (YouCan, Shopify…) avec la clé de ce vendeur, peut signaler qu'un client a **refusé** son colis à la livraison. Trois appels, communs à toutes les plateformes : `POST /api/fraud/report-refusal` (signaler), `GET /api/fraud/report-refusal?order_id=…` (commandes déjà signalées par ce vendeur) et `POST /api/fraud/report-refusal/cancel` (annuler une erreur). Ce signal :
 
-- Incrémente `totalRefusals` sur le `CustomerFraudRecord` du client (+10 pts au score)
-- Met à jour `distinctVendors` en recomptant toutes les interactions cross-réseau
-- Est **idempotent** : un double signalement sur la même commande est ignoré
+- Rapporte des points selon son motif (`lib/refusal-rules.ts`) :
+
+| Code | Sens | Points |
+|---|---|---|
+| `REFUSED_NO_REASON` | Refusé sans raison | 10 |
+| `ORDER_DENIED` | Commande niée par le client | 10 |
+| `UNREACHABLE` | Absent ou injoignable, colis revenu au marchand | 0 pour le premier, 10 à partir du deuxième |
+| `DAMAGED`, `WRONG_PRODUCT`, `LATE` | Colis abîmé, mauvais produit, livraison en retard | 0 |
+| `UNSPECIFIED` | Motif absent ou inconnu (anciens appels et anciennes lignes) | 0, jamais partagé |
+
+- N'est visible des autres boutiques qu'avec l'accord du client (`sharingConsent`) : sinon ni score, ni nombre de boutiques, ni durée ne changent chez elles
+- Compte **12 mois**, au jour près (heure d'Alger). Un nouveau `REFUSED_NO_REASON`, `ORDER_DENIED` ou `UNREACHABLE` relance cette durée : un refus partagé pour toutes les boutiques, un refus non partagé pour celle qui l'a signalé. Un refus sorti ne revient pas. `/api/cron/delivery-polling` supprime chaque jour ceux qui ne comptent plus pour personne (`lib/services/refusal-purge.ts`)
+- Est **idempotent** : un double signalement sur la même commande est ignoré, motif et accord compris. Pour les changer : annuler, puis signaler à nouveau
 - Est rattaché au vendeur signalant et limité à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait côté route avant l'appel au service
-- S'annule (`cancelRefusal`) : le dossier où il a été compté (`RefusalReport.fraudRecordId`) est décompté
+- S'annule (`cancelRefusal`) : la ligne est supprimée, il ne compte plus nulle part
 
 ---
 
@@ -674,7 +686,9 @@ Périmètre couvert (`__tests__/`) :
 | `lib/services/ml.test.ts` | Retries, timeout, rejet des classes hors contrat |
 | `lib/services/return-policy.test.ts` | Les quatre règles de politique et leur ordre |
 | `lib/services/return-form-builder.test.ts` | Génération du formulaire et filtrage par politique |
-| `lib/fraud-score.test.ts` | Formule pondérée et plafonds |
+| `lib/fraud-score.test.ts` | Formule pondérée et plafonds, signalement et annulation d'un refus |
+| `lib/refusal-rules.test.ts` | Points, partage, durée et suppression des refus |
+| `integration/refusals.db.test.ts` | Refus de bout en bout sur PostgreSQL (`vitest.integration.config.ts`) |
 | `lib/rate-limit.test.ts` | Compteurs, fenêtres, réinitialisation |
 | `lib/env.test.ts` | Validation Zod et garde client/serveur |
 | `lib/constants.test.ts`, `lib/logger.test.ts`, `lib/utils.test.ts` | Helpers partagés |

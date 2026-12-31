@@ -18,7 +18,10 @@
 // téléphone : plusieurs retours d'une même personne ne font jamais plusieurs
 // clients signalant le même problème.
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { findClaimIdsByPhone } from '@/lib/customer-lookup'
+import { phoneIdentity } from '@/lib/phone'
 import type { ReturnReason } from '@/lib/constants'
 import { extractReturnReason, productKey } from '@/lib/services/product-returns'
 
@@ -27,7 +30,7 @@ import { extractReturnReason, productKey } from '@/lib/services/product-returns'
 // ─────────────────────────────────────────────────────────────
 
 /**
- * Identifiants d'un client final : e-mail normalisé et téléphone. Les deux
+ * Identifiants d'un client final : e-mail et téléphone, normalisés. Les deux
  * comptent : le dossier anti-fraude rapproche un client par l'un OU l'autre,
  * et la détection doit l'identifier au moins aussi largement — sinon un même
  * client, avec deux e-mails et un téléphone, passerait pour deux clients.
@@ -36,7 +39,7 @@ export function customerIdentities(email?: string | null, phone?: string | null)
   const ids: string[] = []
   const e = email?.trim().toLowerCase()
   if (e) ids.push(`email:${e}`)
-  const p = phone?.trim()
+  const p = phoneIdentity(phone)
   if (p) ids.push(`phone:${p}`)
   return ids
 }
@@ -354,9 +357,10 @@ export async function explainCustomerPastReturns(
   email: string | null,
   phone: string | null,
 ): Promise<PastReturnsExplanation> {
-  const identity: Array<Record<string, string>> = []
+  const identity: Prisma.ClaimWhereInput[] = []
   if (email) identity.push({ customerEmail: email })
-  if (phone) identity.push({ customerPhone: phone })
+  const phoneClaimIds = phone ? await findClaimIdsByPhone(phone) : []
+  if (phoneClaimIds.length > 0) identity.push({ id: { in: phoneClaimIds } })
   if (identity.length === 0) return NO_EXPLANATION
 
   const customerClaims = await prisma.claim.findMany({

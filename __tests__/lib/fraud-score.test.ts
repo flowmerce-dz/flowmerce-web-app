@@ -1,278 +1,108 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const mockFraudRecord = {
-  id: 'rec-1',
-  customerEmail: 'test@example.com',
-  customerPhone: '0550123456',
-  totalClaims: 2,
-  totalRefusals: 1,
-  distinctVendors: 2,
-  lastClaimAt: null,
-  lastRefusalAt: null,
-  matchedBy: 'email',
-  createdAt: new Date(),
-  updatedAt: new Date(),
-}
-
-const mockFindFirst = vi.fn()
-const mockCreate = vi.fn()
-const mockUpdate = vi.fn()
-const mockUpdateMany = vi.fn()
-const mockClaimFindMany = vi.fn()
-const mockRefusalFindMany = vi.fn()
-const mockRefusalCreate = vi.fn()
-const mockRefusalUpdate = vi.fn()
-const mockRefusalFindUnique = vi.fn()
-const mockRefusalFindUniqueOrThrow = vi.fn()
-const mockFindUnique = vi.fn()
-const mockTransaction = vi.fn()
-
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
-    customerFraudRecord: {
-      findFirst: mockFindFirst,
-      findUnique: mockFindUnique,
-      create: mockCreate,
-      update: mockUpdate,
-      updateMany: mockUpdateMany,
-    },
-    claim: { findMany: mockClaimFindMany },
-    refusalReport: {
-      findMany: mockRefusalFindMany,
-      findUnique: mockRefusalFindUnique,
-      findUniqueOrThrow: mockRefusalFindUniqueOrThrow,
-      create: mockRefusalCreate,
-      update: mockRefusalUpdate,
-    },
-    $transaction: mockTransaction,
-  },
+const mockPrisma = vi.hoisted(() => ({
+  $queryRaw:     vi.fn(),
+  refusalReport: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), deleteMany: vi.fn() },
 }))
+vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
+
+import { cancelRefusal, computeFraudScore, isKnownCustomer, reportRefusal } from '@/lib/fraud-score'
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  mockPrisma.$queryRaw.mockResolvedValue([])
 })
 
 describe('computeFraudScore', () => {
-  it('retourne 0 pour un record null', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore(null)).toBe(0)
-  })
+  const score = (totalClaims: number, refusalPoints: number, distinctVendors: number) =>
+    computeFraudScore({ totalClaims, refusalPoints, distinctVendors })
 
-  it('calcule le score pour un nouveau client sans activité', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    const score = computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 0, distinctVendors: 0 })
-    expect(score).toBe(0)
-  })
-
-  it('pondère les claims (5 pts chacun, max 30)', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 1, totalRefusals: 0, distinctVendors: 1 })).toBe(5)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 6, totalRefusals: 0, distinctVendors: 1 })).toBe(30)
-  })
-
-  it('pondère les refusals (10 pts chacun, max 40)', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 1, distinctVendors: 1 })).toBe(10)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 4, distinctVendors: 1 })).toBe(40)
-  })
-
-  it('pondère les vendeurs distincts (15 pts/vendeur -1, max 30)', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 0, distinctVendors: 1 })).toBe(0)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 0, distinctVendors: 2 })).toBe(15)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 0, distinctVendors: 3 })).toBe(30)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 0, totalRefusals: 0, distinctVendors: 5 })).toBe(30)
-  })
-
-  it('ne dépasse jamais 100', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    const score = computeFraudScore({
-      ...mockFraudRecord,
-      totalClaims: 10,
-      totalRefusals: 10,
-      distinctVendors: 10,
-    })
-    expect(score).toBe(100)
-  })
-
-  it('suit les cas documentés', async () => {
-    const { computeFraudScore } = await import('@/lib/fraud-score')
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 1, totalRefusals: 0, distinctVendors: 1 })).toBe(5)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 10, totalRefusals: 10, distinctVendors: 1 })).toBe(70)
-    expect(computeFraudScore({ ...mockFraudRecord, totalClaims: 3, totalRefusals: 3, distinctVendors: 3 })).toBe(75)
+  it.each([
+    ['client sans activité',            0,   0, 0,   0],
+    ['une réclamation : 5',             1,   0, 1,   5],
+    ['réclamations plafonnées à 30',    7,   0, 1,  30],
+    ['un refus : 10',                   0,  10, 1,  10],
+    ['refus plafonnés à 40',            0,  50, 1,  40],
+    ['deux boutiques : 15',             0,   0, 2,  15],
+    ['boutiques plafonnées à 30',       0,   0, 5,  30],
+    ['plafond d’une seule boutique',   10, 100, 1,  70],
+    ['trois boutiques, 3 et 3',         3,  30, 3,  75],
+    ['jamais plus de 100',             10, 100, 10, 100],
+  ])('%s', (_label, claims, points, vendors, expected) => {
+    expect(score(claims, points, vendors)).toBe(expected)
   })
 })
 
-describe('findOrCreateFraudRecord', () => {
-  let findOrCreateFraudRecord: any
-
-  beforeEach(async () => {
-    const mod = await import('@/lib/fraud-score')
-    findOrCreateFraudRecord = mod.findOrCreateFraudRecord
-  })
-
-  it('trouve un record par email', async () => {
-    mockFindFirst.mockResolvedValue(mockFraudRecord)
-    const result = await findOrCreateFraudRecord('test@example.com')
-    expect(result.matchedBy).toBe('email')
-    expect(result.record.id).toBe('rec-1')
-  })
-
-  it('crée un nouveau record si aucun existant', async () => {
-    const lock = vi.fn()
-    mockTransaction.mockImplementation((run: (tx: unknown) => unknown) =>
-      run({ customerFraudRecord: { findFirst: mockFindFirst, create: mockCreate }, $executeRaw: lock }))
-    mockFindFirst.mockResolvedValue(null)
-    mockCreate.mockResolvedValue(mockFraudRecord)
-    const result = await findOrCreateFraudRecord('new@example.com')
-    expect(result.matchedBy).toBe('new')
-    expect(mockCreate).toHaveBeenCalled()
-    // Verrou, puis relecture : un autre appel a pu créer le dossier entre-temps.
-    expect(lock).toHaveBeenCalledTimes(1)
-    expect(mockFindFirst).toHaveBeenCalledTimes(2)
-  })
-
-  it('normalise l\'email en minuscules', async () => {
-    mockFindFirst.mockResolvedValue(mockFraudRecord)
-    await findOrCreateFraudRecord('TEST@EXAMPLE.COM')
-    expect(mockFindFirst).toHaveBeenCalledWith({
-      where: { customerEmail: 'test@example.com' },
-    })
+describe('isKnownCustomer', () => {
+  it('inconnu sans réclamation ni refus visible qui rapporte des points', () => {
+    const activity = { totalClaims: 0, refusalPoints: 0, totalRefusals: 0, distinctVendors: 0 }
+    expect(isKnownCustomer(activity)).toBe(false)
+    expect(isKnownCustomer({ ...activity, totalClaims: 1 })).toBe(true)
+    expect(isKnownCustomer({ ...activity, totalRefusals: 1 })).toBe(true)
   })
 })
 
-describe('evaluateFraud', () => {
-  let evaluateFraud: any
-
-  beforeEach(async () => {
-    const mod = await import('@/lib/fraud-score')
-    evaluateFraud = mod.evaluateFraud
-  })
-
-  it('retourne isFraudAlert=false pour un score bas', async () => {
-    mockFindFirst.mockResolvedValue({
-      ...mockFraudRecord,
-      totalClaims: 0,
-      totalRefusals: 0,
-      distinctVendors: 1,
-    })
-
-    const result = await evaluateFraud('test@example.com', null)
-    expect(result.score).toBe(0)
-    expect(result.isFraudAlert).toBe(false)
-    expect(result.fraudSignalMessage).toBeNull()
-  })
-
-  it('déclenche une alerte pour score élevé', async () => {
-    mockFindFirst.mockResolvedValue({
-      ...mockFraudRecord,
-      totalClaims: 5,
-      totalRefusals: 5,
-      distinctVendors: 3,
-    })
-
-    const result = await evaluateFraud('test@example.com', null)
-    expect(result.isFraudAlert).toBe(true)
-    expect(result.fraudSignalMessage).toContain('Signal fraude')
-  })
-
-  it('déclenche une alerte pour trop de retours', async () => {
-    mockFindFirst.mockResolvedValue({
-      ...mockFraudRecord,
-      totalClaims: 6,
-      totalRefusals: 0,
-      distinctVendors: 1,
-    })
-
-    const result = await evaluateFraud('test@example.com', null)
-    expect(result.totalClaims).toBe(7)
-    expect(result.isFraudAlert).toBe(true)
-  })
-})
-
-describe('reportRefusal — rattachement à toutes les réclamations de la commande', () => {
+describe('reportRefusal', () => {
   const input = {
-    vendorId:      'vendor-1',
-    customerEmail: 'test@example.com',
-    orderId:       'CMD-1',
-    claimId:       'claim-old',
-    claimIds:      ['claim-old', 'claim-new'],
+    vendorId: 'vendor-1', customerEmail: ' Test@Example.com ', orderId: 'CMD-1',
+    claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'],
+    reasonCode: 'ORDER_DENIED' as const, sharingConsent: true,
   }
   /** Premier signalement, fait quand la commande n'avait qu'une réclamation. */
-  const existingReport = {
+  const existing = {
     id: 'ref-1', vendorId: 'vendor-1', orderId: 'CMD-1', customerEmail: 'test@example.com', customerPhone: null,
-    claimId: 'claim-old', claimIds: ['claim-old'], reason: null, fraudRecordId: 'rec-1',
+    claimId: 'claim-old', claimIds: ['claim-old'], reasonCode: 'DAMAGED', sharingConsent: false,
     createdAt: new Date('2026-12-20T10:00:00.000Z'),
   }
+  const where = { vendorId_orderId: { vendorId: 'vendor-1', orderId: 'CMD-1' } }
 
   beforeEach(() => {
-    mockFindFirst.mockResolvedValue(mockFraudRecord)
-    mockClaimFindMany.mockResolvedValue([{ vendorId: 'vendor-1' }])
-    mockRefusalFindMany.mockResolvedValue([])
-    mockUpdate.mockResolvedValue(mockFraudRecord)
-    mockFindUnique.mockResolvedValue(mockFraudRecord)
-    mockRefusalFindUnique.mockResolvedValue(null)
-    mockTransaction.mockImplementation((run: (tx: unknown) => unknown) =>
-      run({
-        customerFraudRecord: { update: mockUpdate },
-        claim:               { findMany: mockClaimFindMany },
-        refusalReport:       { create: mockRefusalCreate, findMany: mockRefusalFindMany },
-      }))
+    mockPrisma.refusalReport.findUnique.mockResolvedValue(null)
+    mockPrisma.refusalReport.create.mockImplementation(async ({ data }) => ({ id: 'ref-1', ...data }))
   })
 
-  it('premier signalement : un rapport portant toutes les réclamations, un refus compté', async () => {
-    mockRefusalCreate.mockResolvedValue({})
-    const { reportRefusal } = await import('@/lib/fraud-score')
-    const res = await reportRefusal(input)
-
-    expect(res.alreadyReported).toBe(false)
-    expect(mockRefusalCreate).toHaveBeenCalledTimes(1)
-    expect(mockRefusalCreate.mock.calls[0][0].data).toMatchObject({
-      orderId: 'CMD-1', claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'],
-    })
-    expect(mockUpdate.mock.calls[0][0].data.totalRefusals).toEqual({ increment: 1 })
-    expect(mockRefusalUpdate).not.toHaveBeenCalled()
+  it('premier signalement : un rapport portant toutes les réclamations, le motif et l’accord', async () => {
+    expect((await reportRefusal(input)).alreadyReported).toBe(false)
+    expect(mockPrisma.refusalReport.create).toHaveBeenCalledExactlyOnceWith({ data: {
+      vendorId: 'vendor-1', orderId: 'CMD-1', customerEmail: 'test@example.com', customerPhone: null,
+      claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'],
+      reasonCode: 'ORDER_DENIED', sharingConsent: true, createdAt: expect.any(Date),
+    } })
   })
 
-  it('rejeu : le rapport existant s’étend aux nouvelles réclamations, sans recompter le refus', async () => {
-    mockRefusalFindUnique.mockResolvedValue(existingReport)
-    mockRefusalUpdate.mockResolvedValue({})
-    const { reportRefusal } = await import('@/lib/fraud-score')
-    const res = await reportRefusal(input)
-
-    expect(res.alreadyReported).toBe(true)
-    expect(res.reportedAt).toEqual(existingReport.createdAt)
-    expect(res.totalRefusals).toBe(mockFraudRecord.totalRefusals)
-    expect(mockRefusalUpdate).toHaveBeenCalledWith({
-      where: { vendorId_orderId: { vendorId: 'vendor-1', orderId: 'CMD-1' } },
-      data:  { claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'] },
-    })
-    expect(mockRefusalCreate).not.toHaveBeenCalled()
-    // Ni compteur, ni recomptage : le dossier du client n'est pas touché.
-    expect(mockUpdate).not.toHaveBeenCalled()
+  it('motif non précisé : jamais partagé', async () => {
+    await reportRefusal({ ...input, reasonCode: 'UNSPECIFIED' })
+    expect(mockPrisma.refusalReport.create.mock.calls[0][0].data.sharingConsent).toBe(false)
   })
 
-  it('deux signalements simultanés : le perdant est un rejeu, étendu lui aussi, sans recompter', async () => {
-    mockRefusalFindUnique.mockResolvedValue(null)
-    mockRefusalFindUniqueOrThrow.mockResolvedValue(existingReport)
-    mockRefusalCreate.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
-    mockRefusalUpdate.mockResolvedValue({})
-    const { reportRefusal } = await import('@/lib/fraud-score')
-    const res = await reportRefusal(input)
+  it.each(['déjà enregistré', 'enregistré au même moment'])('rejeu, premier signalement %s : seules les réclamations changent', async (cas) => {
+    if (cas === 'déjà enregistré') mockPrisma.refusalReport.findUnique.mockResolvedValue(existing)
+    else mockPrisma.refusalReport.create.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    mockPrisma.refusalReport.findUniqueOrThrow.mockResolvedValue(existing)
 
-    expect(res.alreadyReported).toBe(true)
-    expect(mockRefusalUpdate).toHaveBeenCalledWith({
-      where: { vendorId_orderId: { vendorId: 'vendor-1', orderId: 'CMD-1' } },
-      data:  { claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'] },
+    const res = await reportRefusal(input)
+    expect(res).toMatchObject({ alreadyReported: true, reportedAt: existing.createdAt })
+    expect(mockPrisma.refusalReport.update).toHaveBeenCalledExactlyOnceWith({
+      where, data: { claimId: 'claim-old', claimIds: ['claim-old', 'claim-new'] },
     })
-    expect(mockUpdate).not.toHaveBeenCalled()
   })
 
   it('rejeu sans réclamation : rapport inchangé', async () => {
-    mockRefusalFindUnique.mockResolvedValue(existingReport)
-    const { reportRefusal } = await import('@/lib/fraud-score')
-    const res = await reportRefusal({ ...input, claimId: undefined, claimIds: [] })
-    expect(res.alreadyReported).toBe(true)
-    expect(mockRefusalUpdate).not.toHaveBeenCalled()
+    mockPrisma.refusalReport.findUnique.mockResolvedValue(existing)
+    expect((await reportRefusal({ ...input, claimId: undefined, claimIds: [] })).alreadyReported).toBe(true)
+    expect(mockPrisma.refusalReport.update).not.toHaveBeenCalled()
+  })
+
+  it('une autre erreur de base est propagée', async () => {
+    mockPrisma.refusalReport.create.mockRejectedValue(new Error('db down'))
+    await expect(reportRefusal(input)).rejects.toThrow('db down')
+  })
+})
+
+describe('cancelRefusal', () => {
+  it.each([[1, true], [0, false]])('%i ligne supprimée : %s, limité à cette boutique', async (count, expected) => {
+    mockPrisma.refusalReport.deleteMany.mockResolvedValue({ count })
+    expect(await cancelRefusal('vendor-1', 'CMD-1')).toBe(expected)
+    expect(mockPrisma.refusalReport.deleteMany).toHaveBeenCalledWith({ where: { vendorId: 'vendor-1', orderId: 'CMD-1' } })
   })
 })

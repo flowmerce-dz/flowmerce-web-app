@@ -70,10 +70,13 @@ const FLOW = [
 ];
 
 // Décomposition réelle du score : cf. computeFraudScore() dans lib/fraud-score.ts
-// claims × 5 (max 30) + refus × 10 (max 40) + (marchands − 1) × 15 (max 30)
+// réclamations × 5 (max 30) + points des refus (max 40) + (boutiques − 1) × 15 (max 30).
+// Les points d’un refus dépendent de son motif, et seuls comptent ceux que la
+// boutique peut voir : les siens, et ceux partagés avec l’accord du client
+// (lib/refusal-rules.ts). L’exemple : 15 + 3 refus à 10 points + 30 = 75.
 const FRAUD_SIGNALS = [
   { label: "3 réclamations enregistrées", value: "+15" },
-  { label: "3 colis refusés signalés", value: "+30" },
+  { label: "3 refus sans raison, partagés avec accord", value: "+30" },
   { label: "3 boutiques concernées", value: "+30" },
 ];
 
@@ -96,13 +99,17 @@ const FAQ = [
   },
   {
     q: "Les autres boutiques voient-elles mes clients ?",
-    // /api/predict ne renvoie que fraud_score_applied: { value, source }.
-    a: "Non. Une boutique ne reçoit qu’un score sur 100 et le nombre de boutiques ayant croisé ce client. Ni les noms des autres marchands, ni leurs commandes, ni le détail de leurs signalements ne sortent de chez eux.",
+    // /api/predict ne renvoie que fraud_score_applied: { value, source } ;
+    // report-refusal : newFraudScore, distinctVendors et totalRefusals, sans
+    // l’effet des refus non partagés des autres boutiques.
+    a: "Non. Une boutique ne reçoit qu’un score sur 100, avec le nombre de boutiques et de refus pris en compte. Vos refus ne comptent chez les autres que si le client a accepté le partage. Même dans ce cas, ni votre nom, ni la commande, ni le motif ne leur sont transmis.",
   },
   {
     q: "Un concurrent peut-il signaler mes clients à tort ?",
-    // report-refusal : signalement imputable, quota par vendeur, unique vendorId+orderId.
-    a: "Chaque signalement est imputable au marchand qui l’émet, rattaché à une commande précise, compté une seule fois et plafonné par un quota. Un vendeur seul ne peut pas dépasser 70 sur 100 : sans la confirmation d’autres boutiques, son signalement pèse peu.",
+    // report-refusal : signalement imputable, quota par vendeur, unique
+    // vendorId+orderId. L’accord (sharing_consent) est déclaré par le marchand
+    // qui signale : Flowmerce ne le vérifie pas auprès du client.
+    a: "Son signalement ne compte chez vous que s’il déclare que le client a accepté le partage. Chaque signalement est lié à un marchand et à une commande, compté une seule fois et limité par un quota. Une boutique seule ne peut pas faire dépasser 70 sur 100 à un client. Sans nouveau signalement, un refus ne compte plus après 12 mois.",
   },
   {
     q: "L’IA peut-elle trancher sans mon accord ?",
@@ -122,7 +129,7 @@ const PRICING_INCLUDES = [
   "Réclamations sans limite de volume",
   "Portail client à votre marque",
   "Clés API et endpoint de décision",
-  "Réseau anti-fraude inter-boutiques",
+  "Score de risque, refus partagés avec l’accord du client",
   "Politique de retour configurable",
   "Historique horodaté et notifications par email",
 ];
@@ -334,10 +341,12 @@ export default function HomePage() {
         <section className="py-(--section-gap)">
           <div className="frame grid grid-cols-1 items-center gap-y-12 lg:grid-cols-12 lg:gap-x-8">
             <div className="lg:col-span-5">
-              <h2>Le colis refusé chez un marchand protège tous les autres</h2>
+              <h2>Un colis refusé peut aussi alerter les autres boutiques</h2>
               <p className="lead mt-6 text-ink-2">
-                Chaque boutique du réseau signale ses colis refusés via l’API.
-                Le score suit le client d’une boutique à l’autre.
+                Signalez un refus par l’API ou par les applications Shopify,
+                YouCan et WooCommerce. Il compte chez vous, et chez les autres
+                boutiques seulement si le client a donné son accord. Un colis
+                abîmé, un mauvais produit ou un retard ne le pénalise pas.
               </p>
             </div>
 

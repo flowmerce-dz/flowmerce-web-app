@@ -345,7 +345,7 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, option
       // Les finalités listées sont celles que le code applique réellement, y
       // compris le rapprochement inter-boutiques : le dossier anti-fraude est
       // apparié par e-mail et téléphone toutes boutiques confondues
-      // (findOrCreateFraudRecord). Le taire rendrait la notice fausse.
+      // (lib/customer-lookup.ts). Le taire rendrait la notice fausse.
       {
         id:    'consent',
         title: 'Utilisation de vos données',

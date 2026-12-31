@@ -9,6 +9,8 @@
 // Vérifie aussi les opérations à l'issue inconnue (lib/delivery/operations.ts,
 // `reconcileUncertainOperations`) : rattachées si elles existent chez le
 // transporteur, sinon passées en FAILED après le délai de grâce.
+// Commence par supprimer les refus à la livraison expirés (lib/services/
+// refusal-purge.ts) : un échec est journalisé et n'empêche pas le suivi des colis.
 // Protection : header `Authorization: Bearer <CRON_SECRET>` (envoyé
 // automatiquement par Vercel), comparé en temps constant.
 
@@ -17,6 +19,7 @@ import { env } from "@/lib/env";
 import { log } from "@/lib/logger";
 import { pollAllParcels } from "@/lib/delivery/parcel-polling";
 import { reconcileUncertainOperations } from "@/lib/delivery/operations";
+import { purgeExpiredRefusals } from "@/lib/services/refusal-purge";
 import { safeEqual } from "@/lib/telegram/crypto";
 import {
   notifyOperationCompleted,
@@ -32,6 +35,13 @@ export async function GET(req: NextRequest) {
   if (!env.CRON_SECRET || !safeEqual(auth ?? "", `Bearer ${env.CRON_SECRET}`)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
+
+  // null : la suppression a échoué, elle sera refaite demain.
+  const expiredRefusals = await purgeExpiredRefusals().catch((err: unknown) => {
+    // Nom de l'erreur seulement : son message peut citer la requête.
+    log.error("refusals.purge_error", { err: err instanceof Error ? err.name : "unknown" });
+    return null;
+  });
 
   try {
     // Issues inconnues d'abord : une opération rattachée est suivie ensuite.
@@ -49,6 +59,7 @@ export async function GET(req: NextRequest) {
       returnParcelsFound: summary.returnParcelsFound,
       errors:      summary.errors,
       transitions: summary.transitions.length,
+      expiredRefusals,
       uncertain:   { checked: reconciled.checked, attached: reconciled.attached.length, failed: reconciled.failed },
     });
   } catch (err) {
