@@ -14,6 +14,8 @@
 //                                       desk_phone, desk_commune, desk_map_link, desk_address,
 //                                       estimated_fee, activity } } (forme supposée ; champs `desk_*`
 //                                       renseignés pour un colis en stop desk : `state.desks`)
+//   GET  get/communes?wilaya_id=      → [{ nom, wilaya_id, code_postal, has_stop_desk, is_active }]
+//                                       (`state.communes`, sans identifiant)
 //   GET  get/fees                     → { livraison: [...], pickup: [...], echnage: [...], ... }
 //   POST create/order                 → { success: true, tracking } ; résultat programmable
 //                                       (ex. HTTP 200 { success: false, error: 10002 })
@@ -76,6 +78,8 @@ export function createFakeEcotrack(hosts: Record<string, string>) {
     orders:     [] as FakeEcotrackOrder[],
     /** Bureau du colis (get/orders/status), par tracking ; absent : domicile (champs `desk_*` vides). */
     desks:      {} as Record<string, { desk_commune?: string; desk_address?: string; desk_phone?: string; desk_map_link?: string }>,
+    /** Communes livrables (get/communes), toutes wilayas. */
+    communes:   [] as { nom: string; wilaya_id: number; code_postal: string; has_stop_desk: number; is_active: number }[],
     /** Historique par tracking ; absent : colis inconnu de get/tracking/info. */
     activity:   {} as Record<string, FakeActivity[]>,
     created:    [] as Record<string, unknown>[],
@@ -171,6 +175,10 @@ export function createFakeEcotrack(hosts: Record<string, string>) {
         }
       }
       return json(200, out)
+    }
+    if (method === 'GET' && path === 'get/communes') {
+      const wilaya = url.searchParams.get('wilaya_id')
+      return json(200, state.communes.filter((c) => !wilaya || c.wilaya_id === Number(wilaya)))
     }
     if (method === 'GET' && path === 'get/fees') return json(200, state.fees)
 

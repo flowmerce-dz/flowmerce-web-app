@@ -65,6 +65,8 @@ const CreateSchema = z.object({
   deliveryMode: z.enum(["HOME", "STOP_DESK"]).nullish(),
   // Bureau choisi en stop desk (code du transporteur, revérifié par son adaptateur).
   stationCode: z.string().max(64).nullish(),
+  // Commune choisie (nom chez le transporteur, revérifié par son adaptateur).
+  commune: z.string().max(255).nullish(),
 });
 
 export type CreateLogisticsInput = z.input<typeof CreateSchema>;
@@ -132,6 +134,7 @@ export async function createLogisticsAction(claimId: string, input: CreateLogist
       recipient:      parsed.data.recipient ?? null,
       deliveryMode:   parsed.data.deliveryMode ?? null,
       stationCode:    parsed.data.stationCode ?? null,
+      commune:        parsed.data.commune ?? null,
     });
     revalidatePath(`/dashboard/claims/${id.data}`);
     if (!res.ok) return { ok: false, error: res.error };

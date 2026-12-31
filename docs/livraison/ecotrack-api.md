@@ -2,7 +2,7 @@
 
 > Sources : dashboard `https://mono2.ecotrack.dz` (compte « DEMO », exploré en lecture seule le 2026-12-13) et documentation officielle liée depuis *Configuration API* : `https://documenter.getpostman.com/view/14517169/Tz5je15g` (collection « ECOTRACK API »).
 > Aucun appel d'API n'a été effectué pour ce rapport. Aucun token n'a été affiché.
-> Complété le 2026-12-31 : adresses des sociétés contrôlées sans token (§2).
+> Complété le 2026-12-31 : adresses des sociétés contrôlées sans token (§2) ; réponses réelles d'Anderson et choix de la commune (§4).
 
 ---
 
@@ -157,6 +157,25 @@ Remettre une société : une ligne dans `lib/delivery/ecotrack/companies.ts`, av
 - **Champs renvoyés par `get/orders` :** `tracking`, `reference`, `client`, `phone`, `phone_2`, `adresse`, `commune`, `wilaya_id`, `montant`, `tarif_prestation`, `tarif_retour`, `type_id`, `created_at`, `payment_id`, `return_id`, `status`, `products`.
 - **Champs renvoyés par `get/orders/status` :** `status`, `order_id`, `driver_phone`, `desk_phone`, `desk_commune`, `desk_map_link`, `desk_address`, `estimated_fee`, `activity[]` (`reason`, `details`, `station`, `driver`, `date`, `time`, `postponed_to`).
 
+### Réponses réelles d'Anderson (31/12/2026) et choix de la commune
+
+| Endpoint | Écart avec la doc |
+|---|---|
+| `get/orders` | Pas de champ `commune`. En plus : `commune_id` (ex. `1030`), `stop_desk` (`0`/`1`), `order_products`. |
+| `get/communes?wilaya_id=31` | 26 communes `nom`, `wilaya_id`, `code_postal`, `has_stop_desk`, `is_active`. **Aucun identifiant** : `commune_id` ne peut pas être traduit en nom. |
+| `get/orders/status?trackings=…` | `422`. La doc l'appelle toujours avec `status` : ce paramètre est peut-être obligatoire (non vérifié). |
+
+Forme de `get/communes` dans la doc : une liste avec `wilaya_id`, un objet indexé (`{"0": {…}}`) sans. Flowmerce lit les deux.
+
+Règles de Flowmerce, pour les 4 opérations :
+
+1. `commune` renvoyée par `get/orders` : reprise telle quelle, rien n'est demandé.
+2. Sinon, le marchand choisit la commune dans la fenêtre de confirmation, parmi les communes actives de la wilaya du colis. Choix obligatoire, sans présélection. En stop desk : seulement `has_stop_desk` = 1.
+3. Avant la création, le serveur relit `get/communes`, revérifie le choix et envoie le `nom` exact de la liste.
+4. La commune n'est jamais déduite de `commune_id` ni de l'adresse.
+5. Liste indisponible ou vide : message au marchand, rien n'est créé.
+6. Mode du colis d'origine : `stop_desk` de `get/orders` ; `get/orders/status` seulement s'il est absent.
+
 ### Données client masquées ?
 
 **Non.** Les exemples de la doc renvoient en clair le nom, le téléphone et l'adresse (`get/orders`), ainsi que `recipientName` (`get/tracking/info`).
@@ -261,6 +280,8 @@ Remettre une société : une ligne dans `lib/delivery/ecotrack/companies.ts`, av
 | Produits (stock) | `GET /api/v1/get/products/list` | `reference`, `barcode`, `title`, `is_active`, `image`, `stock_disponible`, `stock_reserve`, `stock_phisique` |
 
 À la création, la wilaya est passée par **code** (`code_wilaya` 1–58) et la commune par **nom** (`commune`).
+
+**Nouvelles wilayas (59 à 69) :** la doc n'en parle pas (relue le 31/12/2026). `create/order`, `update/order` et `get/communes` y sont limités à « entre 1 et 58 », et aucun exemple ne dépasse 58. Flowmerce refuse donc une wilaya supérieure à 58.
 
 ---
 

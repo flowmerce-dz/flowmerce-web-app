@@ -264,6 +264,10 @@ const looseNumber = z.unknown().transform((v): number | null => {
 const nullableString = z.unknown().transform((v): string | null =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : typeof v === 'number' ? String(v) : null)
 
+/** Indicateur 0 / 1 (nombre, chaîne ou booléen) ; null : absent ou illisible. */
+const looseFlag = z.unknown().transform((v): 0 | 1 | null =>
+  v === 1 || v === '1' || v === true ? 1 : v === 0 || v === '0' || v === false ? 0 : null)
+
 // ── Vérification du token ────────────────────────────────────────────────────
 
 export type TokenCheck = 'VALID_TOKEN' | 'INVALID_TOKEN' | 'TOKEN_NOT_ALLOWED'
@@ -333,7 +337,10 @@ const OrderSchema = z.object({
   phone:            nullableString,
   phone_2:          nullableString,
   adresse:          nullableString,
+  /** Nom ; absent chez certaines sociétés (Anderson, 31/12/2026), qui ne donnent que `commune_id`. */
   commune:          nullableString,
+  /** Non documenté, renvoyé par Anderson (31/12/2026) : 1 stop desk, 0 domicile. */
+  stop_desk:        looseFlag,
   wilaya_id:        looseNumber,
   montant:          looseNumber,
   tarif_prestation: looseNumber,
@@ -504,7 +511,8 @@ export async function getTrackingsInfo(
 // Doc §4 : get/orders/status (paramètres `api_token`, `trackings`, `status`)
 // renvoie notamment `desk_phone`, `desk_commune`, `desk_map_link`,
 // `desk_address`. C'est la seule lecture documentée qui dise si un colis
-// part en bureau : get/orders ne renvoie pas `stop_desk`.
+// part en bureau. Appelée seulement si get/orders ne renvoie pas `stop_desk`
+// (non documenté, mais renvoyé par Anderson, qui répond ici 422).
 // NON DOCUMENTÉ, donc supposé et lu avec tolérance :
 //   - format de `trackings` : un seul n° est demandé, la question d'une liste
 //     (virgules ou `trackings[]`) ne se pose pas ;
@@ -559,6 +567,40 @@ export async function getOrderStopDesk(
   })
   const record = readOrderStatusRecord(raw, tracking)
   return record ? stopDeskOfStatusRecord(record) : null
+}
+
+// ── Communes (get/communes) ──────────────────────────────────────────────────
+
+/** `nom` est gardé tel quel : c'est la valeur à renvoyer à create/order. */
+const CommuneSchema = z.object({
+  nom:           z.string().refine((s) => s.trim() !== ''),
+  wilaya_id:     looseNumber,
+  has_stop_desk: looseFlag,
+  is_active:     looseFlag,
+}).passthrough()
+
+export interface EcotrackCommune {
+  name:        string
+  hasStopDesk: boolean
+}
+
+/**
+ * GET get/communes?wilaya_id= : communes ACTIVES de cette wilaya, triées par
+ * nom, sans doublon. La doc montre une liste ou un objet indexé (« 0 », « 1 »…) :
+ * les deux sont lus. Aucun identifiant n'est renvoyé : `commune_id` d'une
+ * commande ne peut pas être traduit. Lève sur une erreur Ecotrack.
+ */
+export async function getCommunes(auth: EcotrackAuth, wilayaId: number): Promise<EcotrackCommune[]> {
+  const raw = await ecotrackRequest('get/communes', auth, z.unknown(), { query: [['wilaya_id', String(wilayaId)]] })
+  const byName = new Map<string, EcotrackCommune>()
+  for (const item of raw && typeof raw === 'object' ? Object.values(raw) : []) {
+    const c = CommuneSchema.safeParse(item)
+    if (!c.success || c.data.wilaya_id !== wilayaId || c.data.is_active !== 1) continue
+    const key = c.data.nom.trim()
+    const hasStopDesk = c.data.has_stop_desk === 1 || !!byName.get(key)?.hasStopDesk
+    byName.set(key, { name: c.data.nom, hasStopDesk })
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 }
 
 // ── Tarifs (get/fees) ────────────────────────────────────────────────────────
