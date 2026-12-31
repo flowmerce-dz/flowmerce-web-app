@@ -7,14 +7,17 @@
 //     transporteur répond ce que le test lui fait répondre.
 
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
-import type { OriginalShipment, OriginalShipmentLookup } from '@/lib/delivery/types'
+import type { OriginalShipment, OriginalShipmentLookup, TrackedShipmentLookup } from '@/lib/delivery/types'
 
 const h = vi.hoisted(() => {
   const keys = ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU', 'ECOTRACK', 'NOEST', 'MDM'] as const
-  const find = Object.fromEntries(keys.map((k) => [k, vi.fn()])) as Record<(typeof keys)[number], Mock>
+  const mocks = () => Object.fromEntries(keys.map((k) => [k, vi.fn()])) as Record<(typeof keys)[number], Mock>
   return {
     keys,
-    find,
+    /** `findOriginalShipment` de chaque transporteur. */
+    find:  mocks(),
+    /** `findShipmentByTracking` de chaque transporteur. */
+    track: mocks(),
     creds: vi.fn(),
     mark:  vi.fn(),
     log:   { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -26,6 +29,7 @@ vi.mock('@/lib/delivery/adapters', () => ({
     capabilities:          { verifyShipment: true },
     requiresCustomerPhone: k === 'YALIDINE' || k === 'GUEPEX',
     findOriginalShipment:  (...args: unknown[]) => h.find[k](...args),
+    findShipmentByTracking: (...args: unknown[]) => h.track[k](...args),
   }])),
 }))
 vi.mock('@/lib/delivery/credentials', () => ({ getActiveDeliveryCredentials: h.creds }))
@@ -91,7 +95,7 @@ const called = () => h.keys.filter((k) => h.find[k].mock.calls.length > 0)
 
 beforeEach(() => {
   vi.clearAllMocks()
-  for (const k of h.keys) h.find[k].mockReset()
+  for (const k of h.keys) { h.find[k].mockReset(); h.track[k].mockReset() }
   h.mark.mockResolvedValue(undefined)
 })
 afterEach(() => {
@@ -330,6 +334,89 @@ describe('verifyClaimShipment, plusieurs transporteurs', () => {
   it('aucun transporteur connecté : skipped', async () => {
     connect({})
     expect(await verifyClaimShipment(input({ carrierHint: 'MDM' }))).toEqual({ outcome: 'skipped' })
+  })
+})
+
+// ── Portail sans compte : colis relu par son n° de suivi ─────────────────────
+
+describe('verifyClaimShipment, colis du portail', () => {
+  const tracked = (o: Partial<OriginalShipment> = {}): TrackedShipmentLookup =>
+    ({ status: 'found', shipment: { ...parcel(o), orderReference: null } })
+  const trackedBy = () => h.keys.filter((k) => h.track[k].mock.calls.length > 0)
+  /** Le portail met le n° de suivi à la place du n° de commande absent. */
+  const portal = (provider: Provider, o: Parameters<typeof input>[0] = {}) =>
+    input({ provider, orderId: 'TRK-1', trackingNumber: 'TRK-1', ...o })
+
+  it.each(['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU', 'ECOTRACK'] as const)(
+    '%s : lu par son n° de suivi, jamais par le n° de commande', async (p) => {
+      connect({ [p]: notFound })
+      h.track[p].mockResolvedValue(tracked())
+      expect(await verifyClaimShipment(portal(p))).toMatchObject({
+        shipment: { provider: p, externalParcelId: 'PCL-1', trackingNumber: 'TRK-1', verificationStatus: 'VERIFIED', flags: [] },
+      })
+      expect(h.track[p]).toHaveBeenCalledWith({ p }, 'TRK-1', { signal: expect.any(AbortSignal) })
+      expect(called()).toEqual([])
+    })
+
+  it.each(['NOEST', 'MDM'] as const)('%s : garde `findOriginalShipment`', async (p) => {
+    connect({ [p]: delivered() })
+    await verifyClaimShipment(portal(p))
+    expect(called()).toEqual([p])
+    expect(h.find[p]).toHaveBeenCalledWith({ p }, 'TRK-1', expect.objectContaining({ trackingNumber: 'TRK-1' }))
+    expect(trackedBy()).toEqual([])
+  })
+
+  it('les autres transporteurs connectés gardent `findOriginalShipment`', async () => {
+    connect({ ZR_EXPRESS: notFound, YALIDINE: notFound, ZIMOU: notFound })
+    h.track.ZR_EXPRESS.mockResolvedValue({ status: 'not_found' })
+    expect(await verifyClaimShipment(portal('ZR_EXPRESS')))
+      .toMatchObject({ shipment: { provider: 'ZR_EXPRESS', verificationStatus: 'PARCEL_NOT_FOUND' } })
+    expect(trackedBy()).toEqual(['ZR_EXPRESS'])
+    expect(called()).toEqual(['YALIDINE', 'ZIMOU'])
+  })
+
+  it.each([
+    ['API boutique (n° de suivi seul)',          { trackingNumber: 'TRK-1' }],
+    ['société indiquée par le client',           { trackingNumber: 'TRK-1', carrierHint: 'ZR_EXPRESS' }],
+    ['transporteur du portail sans n° de suivi', { provider: 'ZR_EXPRESS' as const, trackingNumber: '  ' }],
+    ['transporteur du portail déconnecté',       { provider: 'ZIMOU' as const, trackingNumber: 'TRK-1' }],
+  ])('%s : `findOriginalShipment`', async (_l, o) => {
+    connect({ ZR_EXPRESS: delivered() })
+    await verifyClaimShipment(input(o))
+    expect(called()).toEqual(['ZR_EXPRESS'])
+    expect(trackedBy()).toEqual([])
+  })
+
+  it.each([
+    ['pas encore livré', { delivered: false, deliveredAt: null }, 'PARCEL_NOT_DELIVERED'],
+    ['retourné',         { returned: true },                      'PARCEL_RETURNED'],
+  ])('%s : refus gardé', async (_l, o, code) => {
+    connect({ ZR_EXPRESS: notFound })
+    h.track.ZR_EXPRESS.mockResolvedValue(tracked(o))
+    expect(await verifyClaimShipment(portal('ZR_EXPRESS'))).toMatchObject({ outcome: 'blocked', code })
+  })
+
+  it('téléphone et produit toujours comparés', async () => {
+    connect({ ZR_EXPRESS: notFound })
+    h.track.ZR_EXPRESS.mockResolvedValue(tracked({
+      customerPhones: ['0661000000'], productSkus: true, products: [{ productSku: 'A', productName: 'Sac' }],
+    }))
+    expect(await verifyClaimShipment(portal('ZR_EXPRESS', { productSku: 'B' })))
+      .toMatchObject({ shipment: { verificationStatus: 'VERIFIED', flags: ['PHONE_MISMATCH', 'PRODUCT_NOT_MATCHED'] } })
+  })
+
+  it('erreur : UNVERIFIED sans colis, clé refusée « à reconnecter »', async () => {
+    connect({ ZR_EXPRESS: notFound })
+    h.track.ZR_EXPRESS.mockResolvedValue({ status: 'error', code: 'unauthorized' })
+    expect(await verifyClaimShipment(portal('ZR_EXPRESS')))
+      .toMatchObject({ shipment: { verificationStatus: 'UNVERIFIED', externalParcelId: null, trackingNumber: null } })
+    expect(h.mark).toHaveBeenCalledWith('vendor-1', 'ZR_EXPRESS')
+  })
+
+  it('adaptateur qui lève : UNVERIFIED, aucune exception', async () => {
+    connect({ ZR_EXPRESS: notFound })
+    h.track.ZR_EXPRESS.mockRejectedValue(new Error('boom'))
+    expect(await verifyClaimShipment(portal('ZR_EXPRESS'))).toMatchObject({ shipment: { verificationStatus: 'UNVERIFIED' } })
   })
 })
 
