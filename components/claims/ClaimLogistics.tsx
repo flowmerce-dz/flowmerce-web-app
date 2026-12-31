@@ -86,7 +86,15 @@ const AMOUNT_LABELS: Record<DeliveryOperationType, string> = {
   REPAIR_RESEND: "Montant encaissé auprès du client à la livraison",
 };
 
-const amountHint = (type: DeliveryOperationType, provider: string): string => {
+/**
+ * `feesByCarrier` (Yalidine, Guepex) : quand le client paie la livraison, le
+ * transporteur la lui facture lui-même, en plus de ce montant.
+ */
+const amountHint = (type: DeliveryOperationType, provider: string, feesByCarrier: boolean): string => {
+  if (feesByCarrier && (type === "EXCHANGE" || type === "REPAIR_RESEND")) {
+    return `Hors frais de livraison : si le client les paie, ${provider} les ajoute lui-même. ${
+      type === "EXCHANGE" ? "Indiquez seulement une éventuelle différence de prix." : "Indiquez seulement le prix de la réparation, s’il y en a un."}`;
+  }
   switch (type) {
     case "EXCHANGE":      return "Ajoutez une éventuelle différence de prix.";
     case "REFUND":        return `Déduit de votre solde ${provider}. Si le client paie les frais, vous pouvez les retrancher.`;
@@ -447,7 +455,9 @@ function ConfirmDialog({
   // Frais estimés selon le mode choisi, quand le transporteur le propose.
   const feesFor = (m: "HOME" | "STOP_DESK" | null) =>
     draft?.deliveryMode && m ? draft.deliveryMode.fees[m] : draft?.estimatedFees ?? null;
-  const estimatedFees = feesFor(mode);
+  // Yalidine, Guepex : frais propres à chaque bureau, affichés seulement (jamais
+  // repris dans le montant : le transporteur les facture lui-même au client).
+  const estimatedFees = draft?.deliveryMode?.desks?.find((d) => d.code === station)?.fee ?? feesFor(mode);
 
   const changePayer = (payer: "VENDOR" | "CUSTOMER") => {
     setFeePayer(payer);
@@ -732,7 +742,9 @@ function ConfirmDialog({
                   ))}
                 </div>
                 <p className="mt-1.5 text-[12px] text-body">
-                  Frais estimés : {estimatedFees != null ? fmtDa(estimatedFees) : "estimation indisponible"}
+                  Frais estimés : {estimatedFees != null ? fmtDa(estimatedFees)
+                    : stopdesk && deskChoice && station === "" ? "choisissez d’abord un bureau"
+                    : "estimation indisponible"}
                 </p>
               </fieldset>
               )}
@@ -756,7 +768,7 @@ function ConfirmDialog({
                   {manual === "REFUND_PAID" || followUp === "REFUND_PAID" ? "Montant que vous rendez vous-même au client, pour votre suivi."
                     : manual === "PRODUCT_RECEIVED" ? "Le client vous envoie le produit : aucun montant."
                     : !draft.amountEditable && type !== "REPAIR_PICKUP" ? `${provider} n’encaisse rien pour cette opération.`
-                    : amountHint(type, provider)}
+                    : amountHint(type, provider, stopdesk)}
                 </p>
               </div>
 

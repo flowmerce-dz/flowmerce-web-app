@@ -473,6 +473,7 @@ const CenterSchema = z.object({
   center_id:    looseNumber,
   name:         nullableString,
   address:      nullableString,
+  commune_id:   looseNumber,
   commune_name: nullableString,
   wilaya_id:    looseNumber,
   wilaya_name:  nullableString,
@@ -506,6 +507,42 @@ export async function findCenter(
     query: { center_id: String(centerId) }, signal: options.signal, maxPages: 1,
   })
   return page.items.find((c) => c.center_id === centerId) ?? null
+}
+
+// ── Tarifs ───────────────────────────────────────────────────────────────────
+
+const CommuneFeeSchema = z.object({ commune_id: looseNumber, express_desk: looseNumber })
+
+const FeesSchema = z.object({
+  oversize_fee: looseNumber,
+  // Objet indexé par id de commune (doc §7) ; un tableau est aussi accepté.
+  per_commune:  z.union([z.record(CommuneFeeSchema), z.array(CommuneFeeSchema)]),
+})
+
+/** Tarifs stop desk d'un trajet entre deux wilayas. */
+export interface YalidineDeskFees {
+  /** Tarif stop desk (`express_desk`) par id de commune, hors surpoids. */
+  byCommune:   Map<number, number>
+  /** Supplément par kg au-delà de 5 kg ; null : inconnu. */
+  oversizeFee: number | null
+}
+
+/** GET /fees/?from_wilaya_id=&to_wilaya_id= (doc §7). Lève un `YalidineError`. */
+export async function getDeskFees(
+  auth:         YalidineAuth,
+  fromWilayaId: number,
+  toWilayaId:   number,
+  options:      { signal?: AbortSignal } = {},
+): Promise<YalidineDeskFees> {
+  const fees = await yalidineRequest('fees/', auth, FeesSchema, {
+    query: { from_wilaya_id: String(fromWilayaId), to_wilaya_id: String(toWilayaId) }, signal: options.signal,
+  })
+  const byCommune = new Map<number, number>()
+  for (const [key, c] of Object.entries(fees.per_commune)) {
+    const id = c.commune_id ?? (Array.isArray(fees.per_commune) ? null : Number(key))
+    if (id !== null && c.express_desk !== null && c.express_desk >= 0) byCommune.set(id, c.express_desk)
+  }
+  return { byCommune, oversizeFee: fees.oversize_fee }
 }
 
 // ── Création ─────────────────────────────────────────────────────────────────

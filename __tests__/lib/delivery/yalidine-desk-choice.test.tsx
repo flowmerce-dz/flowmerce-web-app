@@ -110,7 +110,7 @@ describe.each([
       api.state.centers.push(maraval)
       const choice = await mode()
       expect(choice).toMatchObject({ value: 'STOP_DESK', stopDeskOnly: true, desk: '310105' })
-      expect(choice.desks).toContainEqual({ code: '310105', name: 'Agence Maraval [Guepex]', commune: 'Oran' })
+      expect(choice.desks).toContainEqual({ code: '310105', name: 'Agence Maraval [Guepex]', commune: 'Oran', fee: 450 })
 
       expect(await create(choice.desk!)).toMatchObject({ ok: true })
       expect(posts()).toHaveLength(1)
@@ -230,6 +230,37 @@ describe.each([
       seed(homeParcel(origin))
       expect(await create('31001')).toMatchObject({ ok: true })
       expect(created()).toMatchObject(expected)
+    })
+
+    const feesOf = async () => Object.fromEntries((await mode()).desks!.map((d) => [d.code, d.fee]))
+
+    it('frais estimés : tarif stop desk de la commune de chaque bureau, sans toucher au montant', async () => {
+      seed(homeParcel())
+      const res = await prepare()
+      expect(res).toMatchObject({ ok: true, draft: { estimatedFees: null, amounts: { VENDOR: 0, CUSTOMER: 0 } } })
+      expect(await feesOf()).toEqual({ 31001: 450, 310201: 500 })
+      const req = api.state.requests.find((r) => r.url.pathname === '/v1/fees/')!
+      expect(req.url.host).toBe(host)
+      expect(Object.fromEntries(req.url.searchParams)).toEqual({ from_wilaya_id: '16', to_wilaya_id: '31' })
+    })
+
+    it('surpoids : poids réel ou volumétrique, le plus élevé, au-delà de 5 kg', async () => {
+      seed(homeParcel({ weight: 8 }))
+      expect((await feesOf())['31001']).toBe(450 + 3 * 50)
+      // 50 x 40 x 30 x 0,0002 = 12 kg.
+      Object.assign(api.state.parcels[0], { weight: 1, length: 50, width: 40, height: 30 })
+      expect((await feesOf())['31001']).toBe(450 + 7 * 50)
+      api.state.fees!.oversize_fee = null
+      expect((await feesOf())['31001']).toBeNull()
+    })
+
+    it('tarifs illisibles ou commune sans tarif : frais inconnus, la création reste possible', async () => {
+      seed(homeParcel())
+      api.state.fees!.per_commune = { 3101: { express_desk: '450' }, 3102: { commune_id: 3102, express_desk: null } }
+      expect(await feesOf()).toEqual({ 31001: 450, 310201: null })
+      api.state.fees = null
+      expect(await feesOf()).toEqual({ 31001: null, 310201: null })
+      expect(await create('31001')).toMatchObject({ ok: true })
     })
 
     it('valeurs par défaut réglables ; valeur invalide ignorée', async () => {

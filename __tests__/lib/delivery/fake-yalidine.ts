@@ -5,6 +5,7 @@
 //   GET  /v1/wilayas                            → { has_more, data, links }
 //   GET  /v1/parcels?order_id=[&is_exchange=1]  → { has_more, data, links }
 //   GET  /v1/centers?wilaya_id=|center_id=      → { has_more, data, links } (`centersPageSize`)
+//   GET  /v1/fees/?from_wilaya_id=&to_wilaya_id= → { oversize_fee, per_commune } (doc §7) ; `fees` null : 500
 //   GET  /v1/parcels/:tracking                  → { has_more, data: [colis] } ; inconnu :
 //                                                 200 { total_data: 0, data: [] } (vraie API)
 //   GET  /v1/histories/:tracking                → { has_more, data, links }
@@ -74,6 +75,13 @@ export function createFakeYalidine() {
       { center_id: 310201, name: 'Agence Bir El Djir',       address: 'Cité Akid Lotfi, Bir El Djir',    commune_id: 3102, commune_name: 'Bir El Djir', wilaya_id: 31, wilaya_name: 'Oran' },
       { center_id: 163001, name: 'Centre de Bordj El Kiffan', address: 'Route de Bordj El Kiffan',       commune_id: 1630, commune_name: 'Bordj El Kiffan', wilaya_id: 16, wilaya_name: 'Alger' },
     ] as Record<string, unknown>[],
+    fees: {
+      from_wilaya_name: 'Alger', to_wilaya_name: 'Oran', zone: 2, retour_fee: 200, oversize_fee: 50,
+      per_commune: {
+        3101: { commune_id: 3101, commune_name: 'Oran',        express_home: 700, express_desk: 450, economic_home: null, economic_desk: null },
+        3102: { commune_id: 3102, commune_name: 'Bir El Djir', express_home: 750, express_desk: 500, economic_home: null, economic_desk: null },
+      },
+    } as Record<string, unknown> | null,
     /** Centres par page de GET /centers. */
     centersPageSize: 100,
     /** Colis annexe d'échange que Yalidine ajoute à la création, par order_id du colis principal. */
@@ -121,6 +129,7 @@ export function createFakeYalidine() {
       const onlyExchange = url.searchParams.get('is_exchange') === '1'
       return page(state.parcels.filter((p) => p.order_id === order && (!onlyExchange || p.is_exchange === true || p.is_exchange === 1)))
     }
+    if (method === 'GET' && path === 'fees/') return state.fees ? json(200, state.fees) : json(500, {})
     if (method === 'GET' && path === 'centers') {
       const only  = (key: string, c: Record<string, unknown>) => !url.searchParams.has(key) || String(c[key]) === url.searchParams.get(key)
       const all   = state.centers.filter((c) => only('wilaya_id', c) && only('center_id', c))

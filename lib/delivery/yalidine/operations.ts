@@ -41,7 +41,8 @@
 // suivie sur le colis principal (adapter.exchangeReturnOptional).
 
 import type { DeliveryOperationType } from '@prisma/client'
-import { OperationInputError } from '@/lib/delivery/errors'
+import { deliveryErrorCode, OperationInputError } from '@/lib/delivery/errors'
+import { log } from '@/lib/logger'
 import type {
   CreatedOperation,
   CreatedParcel,
@@ -57,6 +58,7 @@ import {
   findCenter,
   findExchangeParcels,
   findParcelsByOrderId,
+  getDeskFees,
   getParcel,
   listCenters,
   listWilayas,
@@ -65,6 +67,7 @@ import {
   YalidineError,
   type YalidineAuth,
   type YalidineCenter,
+  type YalidineDeskFees,
   type YalidineParcel,
   type YalidineParcelInput,
 } from './client'
@@ -112,9 +115,8 @@ async function destinationWilaya(auth: YalidineAuth, parcel: YalidineParcel): Pr
  * puis par nom. Aucun : `OperationInputError`. Liste indisponible :
  * `YalidineDeskListError` (identifiants refusés et quota gardent leur message).
  */
-async function centersFor(auth: YalidineAuth, parcel: YalidineParcel): Promise<YalidineCenter[]> {
-  const carrier  = apiOf(auth).name
-  const wilayaId = await destinationWilaya(auth, parcel)
+async function centersFor(auth: YalidineAuth, parcel: YalidineParcel, wilayaId: number): Promise<YalidineCenter[]> {
+  const carrier = apiOf(auth).name
   let centers: YalidineCenter[]
   try {
     centers = await listCenters(auth, wilayaId)
@@ -131,8 +133,43 @@ async function centersFor(auth: YalidineAuth, parcel: YalidineParcel): Promise<Y
   return centers.sort((a, b) => compare(a.commune_name, b.commune_name) || compare(a.name, b.name))
 }
 
-const toDesk = (c: YalidineCenter): DeliveryDesk =>
-  ({ code: String(c.center_id), name: c.name ?? `Bureau ${c.center_id}`, commune: c.commune_name })
+const toDesk = (c: YalidineCenter, fee: number | null): DeliveryDesk =>
+  ({ code: String(c.center_id), name: c.name ?? `Bureau ${c.center_id}`, commune: c.commune_name, fee })
+
+/** Délai laissé aux tarifs : ils sont indicatifs, la fenêtre n'attend pas plus. */
+const FEES_TIMEOUT_MS = 5_000
+/** Poids inclus dans le tarif, et poids volumétrique d'un cm³ (doc §7). */
+const INCLUDED_KG     = 5
+const VOLUMETRIC_RATE = 0.0002
+
+/**
+ * Tarifs stop desk vers la wilaya des bureaux. Purement indicatifs : tarif
+ * illisible → null, la fenêtre s'ouvre quand même (« estimation indisponible »).
+ */
+async function deskFees(auth: YalidineAuth, parcel: YalidineParcel, toWilayaId: number): Promise<YalidineDeskFees | null> {
+  try {
+    const from = parcel.from_wilaya_id
+      ?? (await listWilayas(auth)).find((w) => w.name !== null && w.name === parcel.from_wilaya_name)?.id ?? null
+    return from === null ? null : await getDeskFees(auth, from, toWilayaId, { signal: AbortSignal.timeout(FEES_TIMEOUT_MS) })
+  } catch (err) {
+    log.info('delivery.rate_unavailable', { provider: apiOf(auth).name, err: deliveryErrorCode(err) })
+    return null
+  }
+}
+
+/**
+ * Frais estimés vers un bureau : tarif stop desk de sa commune, plus le
+ * surpoids du colis qui serait envoyé. Inconnus (commune sans tarif, surpoids
+ * sans son prix) : null, jamais un montant partiel.
+ */
+function estimateDeskFee(fees: YalidineDeskFees | null, center: YalidineCenter, parcel: YalidineParcel): number | null {
+  const base = center.commune_id === null ? undefined : fees?.byCommune.get(center.commune_id)
+  if (!fees || base === undefined) return null
+  const { length, width, height } = dimensionsOf(parcel)
+  const extraKg = Math.max(weightOf(parcel), length * width * height * VOLUMETRIC_RATE) - INCLUDED_KG
+  if (extraKg <= 0) return Math.round(base)
+  return fees.oversizeFee === null ? null : Math.round(base + extraKg * fees.oversizeFee)
+}
 
 /**
  * Bureau du colis d'origine, s'il est encore proposé. `is_stopdesk` absent
@@ -152,7 +189,8 @@ function originalDesk(parcel: YalidineParcel, centers: readonly YalidineCenter[]
  */
 async function checkedDesk(auth: YalidineAuth, parcel: YalidineParcel, code: string) {
   const carrier = apiOf(auth).name
-  const center  = (await centersFor(auth, parcel)).find((c) => String(c.center_id) === code)
+  const centers = await centersFor(auth, parcel, await destinationWilaya(auth, parcel))
+  const center  = centers.find((c) => String(c.center_id) === code)
   if (!center || center.center_id === null) {
     throw new OperationInputError(`Bureau ${carrier} inconnu ou hors de la wilaya du client : choisissez-en un dans la liste.`)
   }
@@ -200,12 +238,17 @@ export async function previewYalidineOperation(
   const carrier = apiOf(auth).name
   if (!automatic(type)) throw new OperationInputError(unavailable(carrier))
   const parcel   = await getParcel(auth, target.externalParcelId)
-  const centers  = await centersFor(auth, parcel)
+  const wilayaId = await destinationWilaya(auth, parcel)
+  const centers  = await centersFor(auth, parcel, wilayaId)
+  const fees     = await deskFees(auth, parcel, wilayaId)
   const desk     = originalDesk(parcel, centers)
   const products = parcel.product_list ? [{ productId: parcel.tracking, name: parcel.product_list, sku: null }] : []
   return {
     products,
     preselectedProductId: products[0]?.productId ?? null,
+    // Frais par bureau (`desks[].fee`), jamais ici : ils prérempliraient le montant
+    // à encaisser quand le client paie, alors que le transporteur les lui
+    // facture déjà lui-même (`freeshipping: false`). Il paierait deux fois.
     estimatedFees:        null,
     recipientRequired:    true,
     recipientAddress:     false,
@@ -214,7 +257,7 @@ export async function previewYalidineOperation(
       detected:     true,
       stopDeskOnly: true,
       fees:         { HOME: null, STOP_DESK: null },
-      desks:        centers.map(toDesk),
+      desks:        centers.map((c) => toDesk(c, estimateDeskFee(fees, c, parcel))),
       desk,
       note: desk
         ? 'Bureau du colis d’origine présélectionné. Vous pouvez en choisir un autre dans la même wilaya.'
@@ -247,6 +290,9 @@ function dimensionsOf(parcel: YalidineParcel): YalidineDimensions {
   const [length, width, height] = [parcel.length, parcel.width, parcel.height].map(toPositiveInt)
   return length !== null && width !== null && height !== null ? { length, width, height } : defaultYalidineDimensions()
 }
+
+/** Poids déclaré du colis à créer : celui d'origine, sinon la valeur par défaut. */
+const weightOf = (parcel: YalidineParcel): number => toPositiveInt(parcel.weight) ?? defaultYalidineWeightKg()
 
 /** Nom de la wilaya de l'expéditeur, exigé à la création : celle du colis d'origine. */
 async function originWilaya(auth: YalidineAuth, parcel: YalidineParcel): Promise<string> {
@@ -314,7 +360,7 @@ export async function buildYalidineOperation(
     do_insurance:     parcel.do_insurance ?? false,
     declared_value:   declared,
     ...dimensionsOf(parcel),
-    weight:           toPositiveInt(parcel.weight) ?? defaultYalidineWeightKg(),
+    weight:           weightOf(parcel),
     freeshipping:     input.feePayer === 'VENDOR',
     is_stopdesk:      true,
     stopdesk_id:      desk.id,
