@@ -8,7 +8,7 @@ vi.mock('@/lib/env', () => ({ env: { TELEGRAM_VENDOR_BOT_USERNAME: 'FlowmerceMer
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
-import { customerLogisticsText } from '@/lib/services/logistics-notification'
+import { customerLogisticsText, pickupDeskText } from '@/lib/services/logistics-notification'
 import { customerLogisticsMessage, vendorLogisticsFailedMessage } from '@/lib/telegram/messages'
 
 const base = { shop: 'Boutique X', orderId: 'CMD-1', customerName: 'Ahmed', trackingNumber: 'yal-NEW1', amount: 0 }
@@ -21,7 +21,7 @@ describe('e-mail client', () => {
 
   it('échange Yalidine en point relais : retrait au centre, ancien produit rapporté', () => {
     const { lines } = customerLogisticsText('EXCHANGE', 'created', 500, { carrier: 'Yalidine', stopdesk: true })
-    expect(lines.join(' ')).toContain('par Yalidine au point relais')
+    expect(lines.join(' ')).toContain('par Yalidine en point relais')
     expect(lines.join(' ')).toContain('Apportez l’ancien produit')
     expect(lines.join(' ')).toContain('Montant à régler au retrait')
     expect(lines.join(' ')).not.toContain('livreur')
@@ -29,7 +29,24 @@ describe('e-mail client', () => {
 
   it('renvoi Yalidine en point relais', () => {
     expect(customerLogisticsText('REPAIR_RESEND', 'created', 0, { carrier: 'Yalidine', stopdesk: true }).lines)
-      .toEqual(['Votre produit réparé a été remis à Yalidine et sera disponible au point relais où vous aviez retiré votre commande.'])
+      .toEqual([
+        'Votre produit réparé va être envoyé par Yalidine en point relais, où vous viendrez le retirer.',
+        'Demandez à la boutique l’adresse du point relais.',
+      ])
+  })
+
+  it('point relais choisi par le marchand : nommé, HTML échappé', () => {
+    for (const type of ['EXCHANGE', 'REPAIR_RESEND'] as const) {
+      const text = customerLogisticsText(type, 'created', 0, { carrier: 'Guepex', stopdesk: true, desk: 'Agence <b>, Oran' }).lines.join(' ')
+      expect(text).toContain('Point relais : <strong>Agence &lt;b&gt;, Oran</strong>.')
+      expect(text).not.toContain('Demandez à la boutique')
+    }
+  })
+
+  it('pickupDeskText : commune ajoutée seulement si elle manque', () => {
+    expect(pickupDeskText({ name: 'Agence A', address: 'Rue X, Oran', commune: 'Oran' })).toBe('Agence A, Rue X, Oran')
+    expect(pickupDeskText({ name: 'Agence A', address: 'Rue X', commune: 'Oran' })).toBe('Agence A, Rue X, Oran')
+    expect(pickupDeskText({ name: 'Agence A', address: null, commune: null })).toBe('Agence A')
   })
 
   it('remboursement fait par le marchand : pas de colis revenu', () => {
@@ -45,6 +62,17 @@ describe('Telegram', () => {
     expect(stopdesk).toContain('نقطة الاستلام')
     expect(stopdesk).toContain('pickup point')
     expect(customerLogisticsMessage({ ...base, type: 'EXCHANGE', event: 'created' }).text).toContain('Un livreur va vous apporter')
+  })
+
+  it('client : point relais choisi nommé dans les trois langues, échappé ; inconnu : à demander', () => {
+    for (const type of ['EXCHANGE', 'REPAIR_RESEND'] as const) {
+      const text = customerLogisticsMessage({ ...base, type, event: 'created', stopdesk: true, desk: 'Agence <X>, Oran' }).text
+      for (const label of ['Point relais : ', 'Pickup point: ', 'نقطة الاستلام: ']) expect(text).toContain(`${label}<b>Agence &lt;X&gt;, Oran</b>`)
+      const unknown = customerLogisticsMessage({ ...base, type, event: 'created', stopdesk: true }).text
+      expect(unknown).toContain('Demandez à la boutique')
+      expect(unknown).toContain('Ask the shop')
+      expect(unknown).toContain('اطلبوا من المتجر')
+    }
   })
 
   it('client : remboursement fait par la boutique', () => {

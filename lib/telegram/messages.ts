@@ -265,17 +265,31 @@ const LOGISTICS_COMPLETED_TEXT: Record<Exclude<LogisticsOperationType, 'REPAIR_P
   REPAIR_RESEND: { ar: '✅ تم تسليم منتجكم المُصلَح. انتهى الإصلاح.', en: '✅ Your repaired product has been delivered. The repair is complete.', fr: '✅ Votre produit réparé vous a été livré. La réparation est terminée.' },
 }
 
-// Colis créé en point relais (stop desk) : le client va le retirer, aucun livreur ne passe.
-const LOGISTICS_CREATED_STOPDESK_TEXT: Record<'EXCHANGE' | 'REPAIR_RESEND', (amount: string | null) => Label> = {
-  EXCHANGE: (amount) => ({
-    ar: `🔄 سيُرسَل منتجكم الجديد إلى نقطة الاستلام التي استلمتم فيها طلبيتكم. أحضروا المنتج القديم عند الاستلام.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
-    en: `🔄 Your new product will be sent to the pickup point where you collected your order. Bring the old product when you pick it up.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
-    fr: `🔄 Votre nouveau produit va être envoyé au point relais où vous aviez retiré votre commande. Apportez l’ancien produit lors du retrait.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+// Colis créé en point relais (stop desk) : le client va le retirer, aucun livreur
+// ne passe. `desk` : point relais choisi par le marchand (déjà échappé) ; null :
+// inconnu, le client le demande à la boutique.
+const PICKUP_DESK_TEXT = (desk: string | null): Label => desk
+  ? {
+      ar: `📍 نقطة الاستلام: <b>${desk}</b>.`,
+      en: `📍 Pickup point: <b>${desk}</b>.`,
+      fr: `📍 Point relais : <b>${desk}</b>.`,
+    }
+  : {
+      ar: '📍 اطلبوا من المتجر عنوان نقطة الاستلام.',
+      en: '📍 Ask the shop for the address of the pickup point.',
+      fr: '📍 Demandez à la boutique l’adresse du point relais.',
+    }
+
+const LOGISTICS_CREATED_STOPDESK_TEXT: Record<'EXCHANGE' | 'REPAIR_RESEND', (amount: string | null, desk: string | null) => Label> = {
+  EXCHANGE: (amount, desk) => ({
+    ar: `🔄 سيُرسَل منتجكم الجديد إلى نقطة استلام، حيث تأتون لاستلامه. أحضروا المنتج القديم عند الاستلام.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).ar}`,
+    en: `🔄 Your new product will be sent to a pickup point, where you will collect it. Bring the old product when you pick it up.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).en}`,
+    fr: `🔄 Votre nouveau produit va être envoyé en point relais, où vous viendrez le retirer. Apportez l’ancien produit lors du retrait.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).fr}`,
   }),
-  REPAIR_RESEND: (amount) => ({
-    ar: `📦 سيُرسَل منتجكم المُصلَح إلى نقطة الاستلام التي استلمتم فيها طلبيتكم.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}`,
-    en: `📦 Your repaired product will be sent to the pickup point where you collected your order.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}`,
-    fr: `📦 Votre produit réparé va être envoyé au point relais où vous aviez retiré votre commande.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}`,
+  REPAIR_RESEND: (amount, desk) => ({
+    ar: `📦 سيُرسَل منتجكم المُصلَح إلى نقطة استلام، حيث تأتون لاستلامه.${amount ? ` المبلغ المطلوب عند الاستلام: <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).ar}`,
+    en: `📦 Your repaired product will be sent to a pickup point, where you will collect it.${amount ? ` Amount to pay at pickup: <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).en}`,
+    fr: `📦 Votre produit réparé va être envoyé en point relais, où vous viendrez le retirer.${amount ? ` Montant à régler au retrait : <b>${amount}</b>.` : ''}\n${PICKUP_DESK_TEXT(desk).fr}`,
   }),
 }
 
@@ -315,6 +329,8 @@ export function customerLogisticsMessage(c: {
   amount:         number
   /** Colis créé en point relais (le client va le retirer). */
   stopdesk?:      boolean
+  /** Point relais où retirer le colis (texte brut) ; null ou absent : inconnu. */
+  desk?:          string | null
   /** Étape faite par le marchand lui-même (ex. remboursement en main propre). */
   manual?:        boolean
   /** Réparation : le client envoie lui-même le produit (ex. MDM), aucun livreur ne passe. */
@@ -332,7 +348,7 @@ export function customerLogisticsMessage(c: {
       if (c.manual && c.type === 'REFUND') return LOGISTICS_CREATED_REFUND_BY_SHOP_TEXT(amount)[lang]
       if (c.customerShips && c.type === 'REPAIR_PICKUP') return LOGISTICS_CREATED_REPAIR_BY_CUSTOMER_TEXT[lang]
       return c.stopdesk && (c.type === 'EXCHANGE' || c.type === 'REPAIR_RESEND')
-        ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount)[lang]
+        ? LOGISTICS_CREATED_STOPDESK_TEXT[c.type](amount, c.desk ? esc(c.desk) : null)[lang]
         : LOGISTICS_CREATED_TEXT[c.type](amount)[lang]
     }
     if (c.type === 'REPAIR_PICKUP') return null

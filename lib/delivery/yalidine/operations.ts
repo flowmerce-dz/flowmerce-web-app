@@ -11,8 +11,13 @@
 //   Remboursement et réparation étape 1 : étapes manuelles du marchand
 //   (adapter.manualSteps), jamais d'appel ici.
 //
-// Point relais (stop desk) UNIQUEMENT : centre, wilaya et commune viennent du
-// colis d'origine, qui doit donc avoir été livré en point relais.
+// Point relais (stop desk) UNIQUEMENT, même si le colis d'origine a été livré à
+// domicile. Le marchand choisit le bureau parmi ceux de la wilaya de destination
+// du colis d'origine (GET /centers?wilaya_id=) ; celui du colis d'origine est
+// présélectionné s'il y figure. À la création, la liste est relue et le bureau
+// revérifié : wilaya, commune et adresse viennent de LUI, pas du colis d'origine.
+// `is_stopdesk` est absent des réponses réelles de Guepex : il ne sert qu'à
+// écarter la présélection quand il vaut explicitement false.
 //
 // Destinataire : nom, prénom et téléphone viennent de la réclamation Flowmerce
 // (préremplis, vérifiables par le marchand dans la fenêtre de confirmation).
@@ -26,7 +31,8 @@
 // dépassé), la nouvelle tentative le reprend au lieu d'en créer un second.
 //
 // Champs numériques : entiers (doc §3.1) ; `price` et `declared_value` de 0 à
-// 150000, dimensions et poids ≥ 0.
+// 150000. Dimensions et poids : ceux du colis d'origine, sinon (absents ou à 0)
+// les valeurs par défaut (./config.ts).
 //
 // Colis retour d'un échange : Yalidine crée un colis annexe (`is_exchange`) que
 // sa réponse de création ne renvoie pas. Il est cherché au mieux (filtre non
@@ -39,26 +45,30 @@ import { OperationInputError } from '@/lib/delivery/errors'
 import type {
   CreatedOperation,
   CreatedParcel,
+  DeliveryDesk,
   OperationInput,
   OperationPreview,
   OperationTarget,
+  PickupDesk,
 } from '@/lib/delivery/types'
 import {
   apiOf,
   createParcel,
+  findCenter,
   findExchangeParcels,
   findParcelsByOrderId,
-  getCenter,
   getParcel,
-  listCommunes,
+  listCenters,
   listWilayas,
   YALIDINE_API,
+  YalidineDeskListError,
   YalidineError,
   type YalidineAuth,
+  type YalidineCenter,
   type YalidineParcel,
   type YalidineParcelInput,
-  type YalidinePlace,
 } from './client'
+import { defaultYalidineDimensions, defaultYalidineWeightKg, type YalidineDimensions } from './config'
 
 /**
  * Message affichable pour une erreur du transporteur (jamais le token).
@@ -67,6 +77,9 @@ import {
 export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create', carrier: string = YALIDINE_API.name): string {
   if (err instanceof OperationInputError) return err.message
   if (!(err instanceof YalidineError)) return 'Une erreur est survenue. Réessayez.'
+  if (err instanceof YalidineDeskListError) {
+    return `Liste des bureaux ${carrier} indisponible : rien n’a été créé. Réessayez dans quelques minutes.`
+  }
   switch (err.code) {
     case 'unauthorized': return `Identifiants ${carrier} refusés. Reconnectez ${carrier} dans Intégration livraison.`
     case 'rate_limited': return `Quota de requêtes ${carrier} atteint. Réessayez dans une minute.`
@@ -84,14 +97,88 @@ export function yalidineErrorMessage(err: unknown, phase: 'read' | 'create', car
   }
 }
 
-const stopdeskOnly = (carrier: string) =>
-  `Chez ${carrier}, Flowmerce ne crée ce colis qu’en point relais (stop desk), et le colis d’origine a été livré à domicile. Créez-le depuis votre espace ${carrier}.`
+// ── Bureaux (stop desk) ──────────────────────────────────────────────────────
 
-/** Centre du colis d'origine ; lève si le colis n'a pas été livré en point relais. */
-function stopdeskOf(parcel: YalidineParcel, carrier: string): number {
-  if (parcel.is_stopdesk !== true) throw new OperationInputError(stopdeskOnly(carrier))
-  if (parcel.stopdesk_id === null) throw new OperationInputError(`Point relais du colis d’origine inconnu chez ${carrier}.`)
-  return parcel.stopdesk_id
+/** Wilaya de destination du colis d'origine ; par son nom si l'identifiant manque. */
+async function destinationWilaya(auth: YalidineAuth, parcel: YalidineParcel): Promise<number> {
+  const id = parcel.to_wilaya_id
+    ?? (parcel.to_wilaya_name ? (await listWilayas(auth)).find((w) => w.name === parcel.to_wilaya_name)?.id ?? null : null)
+  if (id === null) throw new OperationInputError(`Wilaya du colis d’origine introuvable chez ${apiOf(auth).name}.`)
+  return id
+}
+
+/**
+ * Bureaux de la wilaya de destination du colis d'origine, triés par commune
+ * puis par nom. Aucun : `OperationInputError`. Liste indisponible :
+ * `YalidineDeskListError` (identifiants refusés et quota gardent leur message).
+ */
+async function centersFor(auth: YalidineAuth, parcel: YalidineParcel): Promise<YalidineCenter[]> {
+  const carrier  = apiOf(auth).name
+  const wilayaId = await destinationWilaya(auth, parcel)
+  let centers: YalidineCenter[]
+  try {
+    centers = await listCenters(auth, wilayaId)
+  } catch (err) {
+    if (err instanceof YalidineError && err.code !== 'unauthorized' && err.code !== 'rate_limited') throw new YalidineDeskListError(err)
+    throw err
+  }
+  if (centers.length === 0) {
+    throw new OperationInputError(
+      `Aucun bureau ${carrier} dans la wilaya ${parcel.to_wilaya_name ?? wilayaId} : ce colis ne peut pas être créé en stop desk. Rien n’a été créé.`,
+    )
+  }
+  const compare = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '', 'fr')
+  return centers.sort((a, b) => compare(a.commune_name, b.commune_name) || compare(a.name, b.name))
+}
+
+const toDesk = (c: YalidineCenter): DeliveryDesk =>
+  ({ code: String(c.center_id), name: c.name ?? `Bureau ${c.center_id}`, commune: c.commune_name })
+
+/**
+ * Bureau du colis d'origine, s'il est encore proposé. `is_stopdesk` absent
+ * (Guepex) n'y change rien ; seul false (livré à domicile) l'écarte.
+ */
+function originalDesk(parcel: YalidineParcel, centers: readonly YalidineCenter[]): string | null {
+  if (parcel.is_stopdesk === false || parcel.stopdesk_id === null) return null
+  return centers.some((c) => c.center_id === parcel.stopdesk_id) ? String(parcel.stopdesk_id) : null
+}
+
+/**
+ * Bureau choisi, revérifié dans la liste relue : il existe et appartient à la
+ * wilaya du client. Rend ce que la création exige. L'adresse est obligatoire
+ * même en stop desk (doc §3.1) et celle du destinataire est masquée en GET :
+ * celle du bureau (à défaut son nom) la remplace. À confirmer en test réel :
+ * que le transporteur accepte une adresse de bureau dans ce champ.
+ */
+async function checkedDesk(auth: YalidineAuth, parcel: YalidineParcel, code: string) {
+  const carrier = apiOf(auth).name
+  const center  = (await centersFor(auth, parcel)).find((c) => String(c.center_id) === code)
+  if (!center || center.center_id === null) {
+    throw new OperationInputError(`Bureau ${carrier} inconnu ou hors de la wilaya du client : choisissez-en un dans la liste.`)
+  }
+  const address = center.address ?? center.name
+  if (!address || !center.commune_name || !center.wilaya_name) {
+    throw new OperationInputError(`Adresse, commune ou wilaya de ce bureau inconnue chez ${carrier} : choisissez-en un autre.`)
+  }
+  return { id: center.center_id, address: address.slice(0, 255), commune: center.commune_name, wilaya: center.wilaya_name }
+}
+
+/**
+ * Bureau où le client retirera le colis créé : `stopdesk_id` relu sur le colis,
+ * puis son adresse (GET /centers). Adresse illisible : nom et commune portés
+ * par le colis. `null` : bureau inconnu. Lève si le colis lui-même est illisible.
+ */
+export async function fetchYalidinePickupDesk(
+  auth:     YalidineAuth,
+  tracking: string,
+  options:  { signal?: AbortSignal } = {},
+): Promise<PickupDesk | null> {
+  const parcel = await getParcel(auth, tracking, options)
+  if (parcel.stopdesk_id === null) return null
+  const center = await findCenter(auth, parcel.stopdesk_id, options).catch(() => null)
+  const name   = center?.name ?? parcel.stopdesk_name
+  if (!name) return null
+  return { name, address: center?.address ?? null, commune: center?.commune_name ?? parcel.to_commune_name }
 }
 
 const unavailable = (carrier: string) => `Cette opération n’est pas disponible chez ${carrier}.`
@@ -100,8 +187,10 @@ const automatic = (type: DeliveryOperationType): type is 'EXCHANGE' | 'REPAIR_RE
   type === 'EXCHANGE' || type === 'REPAIR_RESEND'
 
 /**
- * Fenêtre de confirmation : relit le colis. Nom et téléphone à vérifier ;
- * l'adresse n'est pas demandée (celle du point relais). N'écrit rien.
+ * Fenêtre de confirmation : relit le colis et les bureaux de sa wilaya de
+ * destination. Nom et téléphone à vérifier ; l'adresse n'est pas demandée
+ * (celle du bureau choisi). N'écrit rien. Aucun bureau ou liste indisponible :
+ * lève, la fenêtre affiche le motif et rien ne peut être confirmé.
  */
 export async function previewYalidineOperation(
   auth:    YalidineAuth,
@@ -111,7 +200,8 @@ export async function previewYalidineOperation(
   const carrier = apiOf(auth).name
   if (!automatic(type)) throw new OperationInputError(unavailable(carrier))
   const parcel   = await getParcel(auth, target.externalParcelId)
-  stopdeskOf(parcel, carrier)
+  const centers  = await centersFor(auth, parcel)
+  const desk     = originalDesk(parcel, centers)
   const products = parcel.product_list ? [{ productId: parcel.tracking, name: parcel.product_list, sku: null }] : []
   return {
     products,
@@ -119,6 +209,17 @@ export async function previewYalidineOperation(
     estimatedFees:        null,
     recipientRequired:    true,
     recipientAddress:     false,
+    deliveryMode: {
+      value:        'STOP_DESK',
+      detected:     true,
+      stopDeskOnly: true,
+      fees:         { HOME: null, STOP_DESK: null },
+      desks:        centers.map(toDesk),
+      desk,
+      note: desk
+        ? 'Bureau du colis d’origine présélectionné. Vous pouvez en choisir un autre dans la même wilaya.'
+        : 'Choisissez le bureau où le client retirera son colis, dans la wilaya de sa commande.',
+    },
   }
 }
 
@@ -137,42 +238,22 @@ export const YALIDINE_MAX_AMOUNT = 150_000
 const toUint = (n: number | null): number | null =>
   n !== null && Number.isFinite(n) && n >= 0 ? Math.round(n) : null
 
-async function placeName(
-  name:   string | null,
-  id:     number | null,
-  load:   () => Promise<YalidinePlace[]>,
-): Promise<string | null> {
-  if (name) return name
-  if (id === null) return null
-  return (await load()).find((p) => p.id === id)?.name ?? null
+/** Entier ≥ 1, ou null si la valeur est absente, à 0 ou invalide (0,4 kg → 1, jamais 0). */
+const toPositiveInt = (n: number | null): number | null =>
+  n !== null && Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n)) : null
+
+/** Dimensions du colis d'origine si les trois sont connues, sinon les valeurs par défaut. */
+function dimensionsOf(parcel: YalidineParcel): YalidineDimensions {
+  const [length, width, height] = [parcel.length, parcel.width, parcel.height].map(toPositiveInt)
+  return length !== null && width !== null && height !== null ? { length, width, height } : defaultYalidineDimensions()
 }
 
-/** Noms de wilayas et de commune exigés à la création, depuis le colis d'origine. */
-async function placeNames(auth: YalidineAuth, parcel: YalidineParcel) {
-  let wilayas: Promise<YalidinePlace[]> | null = null
-  const loadWilayas = () => (wilayas ??= listWilayas(auth))
-  const from    = await placeName(parcel.from_wilaya_name, parcel.from_wilaya_id, loadWilayas)
-  const wilaya  = await placeName(parcel.to_wilaya_name, parcel.to_wilaya_id, loadWilayas)
-  const commune = await placeName(parcel.to_commune_name, parcel.to_commune_id, () =>
-    parcel.to_wilaya_id !== null ? listCommunes(auth, parcel.to_wilaya_id) : Promise.resolve([]))
-  if (!from || !wilaya || !commune) {
-    throw new OperationInputError(`Wilaya ou commune du colis d’origine introuvable chez ${apiOf(auth).name}.`)
-  }
-  return { from, wilaya, commune }
-}
-
-/**
- * Adresse exigée par Yalidine à la création, même en stop desk (doc §3.1 :
- * « Adresse du destinataire », obligatoire sans condition). Celle du
- * destinataire est masquée en GET : celle du centre (GET /centers/:id, champ
- * `address` documenté au §7) la remplace. À confirmer en test réel : que
- * Yalidine accepte une adresse de centre dans ce champ.
- */
-async function centerAddress(auth: YalidineAuth, centerId: number): Promise<string> {
-  const center  = await getCenter(auth, centerId)
-  const address = center.address ?? center.name
-  if (!address) throw new OperationInputError(`Adresse du point relais introuvable chez ${apiOf(auth).name}.`)
-  return address.slice(0, 255)
+/** Nom de la wilaya de l'expéditeur, exigé à la création : celle du colis d'origine. */
+async function originWilaya(auth: YalidineAuth, parcel: YalidineParcel): Promise<string> {
+  const name = parcel.from_wilaya_name
+    ?? (parcel.from_wilaya_id !== null ? (await listWilayas(auth)).find((w) => w.id === parcel.from_wilaya_id)?.name ?? null : null)
+  if (!name) throw new OperationInputError(`Wilaya d’expédition du colis d’origine introuvable chez ${apiOf(auth).name}.`)
+  return name
 }
 
 /** Construit la référence déterministe propre à la réclamation (ex. FLW-CLM123-ECH). */
@@ -181,7 +262,7 @@ function claimReference(claimId: string, type: DeliveryOperationType): string {
   return `FLW-${claimId.toUpperCase()}-${suffix}`
 }
 
-/** Relit le colis d'origine et construit le colis à créer, sans rien créer. */
+/** Relit le colis d'origine, revérifie le bureau choisi et construit le colis à créer, sans rien créer. */
 export async function buildYalidineOperation(
   auth:  YalidineAuth,
   type:  DeliveryOperationType,
@@ -197,13 +278,12 @@ export async function buildYalidineOperation(
   const phone = normalizeAlgerianPhone(r.phone)
   if (!phone) throw new OperationInputError('Téléphone du destinataire invalide.')
 
-  const parcel     = await getParcel(auth, input.externalParcelId)
-  const stopdeskId = stopdeskOf(parcel, carrier)
+  // Bureau absent : refus immédiat, sans aucun appel.
+  const stationCode = input.stationCode?.trim() ?? ''
+  if (!stationCode) throw new OperationInputError(`Choisissez le bureau ${carrier} où le client retirera son colis.`)
+
+  const parcel = await getParcel(auth, input.externalParcelId)
   if (!parcel.product_list) throw new OperationInputError(`Produit du colis d'origine inconnu chez ${carrier}.`)
-  const [length, width, height, weight] = [parcel.length, parcel.width, parcel.height, parcel.weight].map(toUint)
-  if (length === null || width === null || height === null || weight === null) {
-    throw new OperationInputError(`Dimensions ou poids du colis d'origine inconnus chez ${carrier}.`)
-  }
   const declared = toUint(input.flowmercePrice ?? parcel.declared_value)
   if (declared === null) throw new OperationInputError('Valeur déclarée du produit inconnue.')
   if (declared > YALIDINE_MAX_AMOUNT) {
@@ -214,29 +294,30 @@ export async function buildYalidineOperation(
   if (price > YALIDINE_MAX_AMOUNT) {
     throw new OperationInputError(`Montant à encaisser trop élevé : ${carrier} accepte ${YALIDINE_MAX_AMOUNT} DA au plus.`)
   }
-  const places  = await placeNames(auth, parcel)
-  const address = await centerAddress(auth, stopdeskId)
+  const desk = await checkedDesk(auth, parcel, stationCode)
+  const from = await originWilaya(auth, parcel)
 
   // Référence déterministe par réclamation (pas par commande d'origine) pour éviter
   // qu'une deuxième réclamation sur la même commande ne récupère le colis de la première.
   const orderId = claimReference(input.claimId, type)
   return {
     order_id:         orderId,
-    from_wilaya_name: places.from,
+    from_wilaya_name: from,
     firstname:        r.firstName,
     familyname:       r.lastName,
     contact_phone:    phone,
-    address,
-    to_wilaya_name:   places.wilaya,
-    to_commune_name:  places.commune,
+    address:          desk.address,
+    to_wilaya_name:   desk.wilaya,
+    to_commune_name:  desk.commune,
     product_list:     parcel.product_list,
     price,
     do_insurance:     parcel.do_insurance ?? false,
     declared_value:   declared,
-    length, width, height, weight,
+    ...dimensionsOf(parcel),
+    weight:           toPositiveInt(parcel.weight) ?? defaultYalidineWeightKg(),
     freeshipping:     input.feePayer === 'VENDOR',
     is_stopdesk:      true,
-    stopdesk_id:      stopdeskId,
+    stopdesk_id:      desk.id,
     has_exchange:     type === 'EXCHANGE',
     ...(type === 'EXCHANGE' ? { product_to_collect: parcel.product_list } : {}),
   }
