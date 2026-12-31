@@ -254,6 +254,13 @@ export interface DeliveryModeChoice {
   desks?:   DeliveryDesk[]
   /** Bureau présélectionné (`DeliveryDesk.code`) ; null : à choisir. */
   desk?:    string | null
+  /**
+   * Communes livrables de la wilaya du colis d'origine, quand le transporteur
+   * ne communique pas celle du colis (Ecotrack) : le marchand doit en choisir
+   * une, dans les deux modes. En stop desk, seulement celles qui ont un bureau
+   * (`communesForMode`). Absent : commune reprise du colis, rien n'est demandé.
+   */
+  communes?: DeliveryCommune[]
   /** Texte propre au transporteur, à la place de « prérempli / non détecté ». */
   note?:    string
   /**
@@ -271,6 +278,17 @@ export interface DeliveryDesk {
   commune: string | null
   /** Frais de livraison estimés vers ce bureau ; null ou absent : inconnus. */
   fee?:    number | null
+}
+
+/** Commune livrable proposée au marchand. `name` : nom exact chez le transporteur, envoyé tel quel. */
+export interface DeliveryCommune {
+  name:        string
+  hasStopDesk: boolean
+}
+
+/** Communes à proposer dans ce mode : à domicile toutes, en stop desk celles qui ont un bureau. */
+export function communesForMode(communes: readonly DeliveryCommune[], mode: DeliveryMode): DeliveryCommune[] {
+  return communes.filter((c) => mode === 'HOME' || c.hasStopDesk)
 }
 
 /** Bureau (stop desk) où le client retire un colis créé, pour le lui indiquer. */
@@ -351,6 +369,12 @@ export interface OperationInput extends OperationTarget {
    * propose une liste. Revérifié par l'adaptateur ; null : aucun.
    */
   stationCode?:   string | null
+  /**
+   * Commune choisie (`DeliveryCommune.name`), quand le transporteur propose
+   * une liste (`DeliveryModeChoice.communes`). Revérifiée par l'adaptateur ;
+   * null : aucune.
+   */
+  commune?:       string | null
 }
 
 /** Colis créé par une opération. */

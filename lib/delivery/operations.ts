@@ -490,6 +490,8 @@ export interface CreateOperationInput {
   deliveryMode?: DeliveryMode | null
   /** Bureau choisi en stop desk, quand le transporteur propose une liste (revérifié par l'adaptateur). */
   stationCode?:  string | null
+  /** Commune choisie, quand le transporteur en propose une liste (`deliveryMode.communes`). */
+  commune?:      string | null
 }
 
 export type CreateOperationResult =
@@ -666,6 +668,12 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
   if (stationCode !== null && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(stationCode)) {
     return { ok: false, code: 'invalid', error: 'Bureau invalide.' }
   }
+  // Un nom, avec espaces, accents ou apostrophes : l'adaptateur le revérifie
+  // dans la liste du transporteur et envoie celui de la liste.
+  const commune = input.commune?.trim() || null
+  if (commune !== null && (commune.length > 255 || /\p{Cc}/u.test(commune))) {
+    return { ok: false, code: 'invalid', error: 'Commune invalide.' }
+  }
 
   const ctx = await context(vendorId, claimId, type)
   if (!ctx.ok) return { ok: false, code: ctx.uncertain ? 'uncertain' : 'not_allowed', error: ctx.error }
@@ -693,6 +701,7 @@ export async function createOperation(input: CreateOperationInput): Promise<Crea
       recipient,
       deliveryMode,
       stationCode,
+      commune,
     })
   } catch (err) {
     if (err instanceof OperationInputError) return { ok: false, code: 'invalid', error: err.message }

@@ -19,7 +19,8 @@
 // Transporteur qui laisse choisir le bureau (NOEST, `deliveryMode.desks`) : le
 // stop desk demande un bureau de la wilaya du colis d'origine ; le serveur
 // revérifie le code. Yalidine et Guepex (`deliveryMode.stopDeskOnly`) : même
-// choix, sans « à domicile ». Colis créé mais pas encore validé chez le transporteur :
+// choix, sans « à domicile ». Ecotrack sans commune du colis d'origine
+// (`deliveryMode.communes`) : commune à choisir, dans les deux modes. Colis créé mais pas encore validé chez le transporteur :
 // bouton « Relancer la validation » (la création n'est jamais rejouée).
 
 import { useEffect, useRef, useState } from "react";
@@ -31,7 +32,8 @@ import type { ClaimLogistics } from "@/lib/delivery/logistic-status";
 import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics-view";
 import type { OperationDraft, OperationRecipient } from "@/lib/delivery/operations";
 import { DeliveryModeField } from "@/components/claims/DeliveryModeField";
-import type { CatalogProduct } from "@/lib/delivery/types";
+import { CommuneField } from "@/components/claims/CommuneField";
+import { communesForMode, type CatalogProduct } from "@/lib/delivery/types";
 import {
   confirmManualStepAction,
   createLogisticsAction,
@@ -418,6 +420,8 @@ function ConfirmDialog({
   const [mode, setMode] = useState<"HOME" | "STOP_DESK" | null>(null);
   /** Bureau choisi (code transporteur), quand le transporteur propose ses bureaux. */
   const [station, setStation] = useState("");
+  /** Commune choisie, quand le transporteur ne donne pas celle du colis. */
+  const [commune, setCommune] = useState("");
   const [choice, setChoice] = useState<ProductChoice | null>(null);
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<CatalogProduct[] | null>(null);
@@ -452,6 +456,8 @@ function ConfirmDialog({
       .finally(() => setLoading(false));
   }, [claimId, type]);
 
+  const communes = draft?.deliveryMode?.communes;
+
   // Frais estimés selon le mode choisi, quand le transporteur le propose.
   const feesFor = (m: "HOME" | "STOP_DESK" | null) =>
     draft?.deliveryMode && m ? draft.deliveryMode.fees[m] : draft?.estimatedFees ?? null;
@@ -469,6 +475,8 @@ function ConfirmDialog({
 
   const changeMode = (next: "HOME" | "STOP_DESK") => {
     setMode(next);
+    // Commune sans bureau : le choix ne vaut plus en stop desk.
+    if (communes && !communesForMode(communes, next).some((c) => c.name === commune)) setCommune("");
     if (type === "EXCHANGE" && feePayer === "CUSTOMER" && draft?.amountEditable) setAmount(String(feesFor(next) ?? 0));
   };
 
@@ -495,9 +503,11 @@ function ConfirmDialog({
   const desks = draft?.deliveryMode?.desks;
   const deskChoice = !manual && !!desks && mode === "STOP_DESK";
   const stationOk = !deskChoice || station !== "";
+  const communeChoice = !manual && !!communes;
+  const communeOk = !communeChoice || commune !== "";
   const recipientOk = !recipient || Object.values(recipient).every((v) => typeof v === "string" && v.trim() !== "");
   const canSubmit =
-    !!draft && !submitting && productOk && recipientOk && stationOk && Number.isFinite(amountValue) && amountValue >= 0
+    !!draft && !submitting && productOk && recipientOk && stationOk && communeOk && Number.isFinite(amountValue) && amountValue >= 0
     && (type !== "EXCHANGE" || (Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= 20));
 
   const submit = async () => {
@@ -515,6 +525,7 @@ function ConfirmDialog({
       recipient:      manual ? null : recipient,
       deliveryMode:   manual ? null : mode,
       stationCode:    deskChoice ? station : null,
+      commune:        communeChoice ? commune : null,
     }).catch(() => ({ ok: false as const, error: "Une erreur est survenue. Réessayez." }));
     setSubmitting(false);
     inFlight.current = false;
@@ -728,6 +739,10 @@ function ConfirmDialog({
                   onMode={changeMode}
                   onStation={setStation}
                 />
+              )}
+
+              {communes && mode && !manual && (
+                <CommuneField communes={communes} provider={provider} mode={mode} commune={commune} onCommune={setCommune} />
               )}
 
               {!manual && (

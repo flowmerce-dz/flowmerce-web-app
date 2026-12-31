@@ -28,11 +28,17 @@
 // `commune` (nom), `wilaya_id`. Ils ne font que transiter ; rien n'est
 // journalisé.
 //
-// Mode de livraison (`stop_desk`) : get/orders ne le renvoie pas. Il est lu
-// par get/orders/status (champs `desk_commune`, `desk_address`, `desk_phone`,
+// Commune : reprise du colis si get/orders la renvoie. Sinon (Anderson :
+// `commune_id` seulement, intraduisible car get/communes n'a pas
+// d'identifiant), le marchand la choisit parmi les communes actives de la
+// wilaya ; en stop desk, celles qui ont un bureau. Le choix est revérifié
+// avant la création. Jamais déduite de `commune_id` ni de l'adresse.
+//
+// Mode de livraison (`stop_desk`) : lu dans get/orders quand la société le
+// renvoie (Anderson ; non documenté). Sinon, il est lu par get/orders/status (champs `desk_commune`, `desk_address`, `desk_phone`,
 // `desk_map_link` : renseignés → stop desk (1), sinon domicile (0)). La
 // fenêtre de confirmation le propose prérempli ; le marchand peut le changer
-// (domicile / stop desk) et son choix est envoyé tel quel. Lecture en échec :
+// (domicile / stop desk) et son choix est envoyé tel quel. Lectures en échec :
 // « domicile » prérempli, avec l'avertissement « mode non détecté, vérifiez ».
 // Le bureau n'est pas choisi : aucun identifiant de bureau n'est documenté à
 // la création, la société le déduit de `commune` / `code_wilaya`.
@@ -43,16 +49,25 @@
 import type { DeliveryOperationType, DeliveryParcelRole } from '@prisma/client'
 import { OperationInputError } from '@/lib/delivery/errors'
 import { log } from '@/lib/logger'
-import type { CreatedOperation, DeliveryMode, OperationInput, OperationPreview, OperationTarget } from '@/lib/delivery/types'
+import {
+  communesForMode,
+  type CreatedOperation,
+  type DeliveryMode,
+  type OperationInput,
+  type OperationPreview,
+  type OperationTarget,
+} from '@/lib/delivery/types'
 import {
   createOrder,
   ECOTRACK_ORDER_TYPE,
   EcotrackError,
+  getCommunes,
   getFees,
   getOrderByTracking,
   getOrderStopDesk,
   validateOrder,
   type EcotrackAuth,
+  type EcotrackCommune,
   type EcotrackFeeKind,
   type EcotrackOrder,
   type EcotrackOrderInput,
@@ -100,12 +115,17 @@ const PLAN: Readonly<Record<DeliveryOperationType, { type: 1 | 2 | 3; role: Deli
 }
 
 /**
- * Mode du colis d'origine lu par get/orders/status : 1 stop desk, 0 domicile,
- * null s'il n'a pas pu être lu (erreur, réponse sans ce colis). Ne lève pas.
+ * Mode du colis d'origine : `stop_desk` de get/orders, à défaut
+ * get/orders/status. 1 stop desk, 0 domicile, null s'il n'a pas pu être lu
+ * (erreur, réponse sans ce colis). Ne lève pas.
  */
-export async function detectOriginalStopDesk(auth: EcotrackAuth, tracking: string): Promise<0 | 1 | null> {
+export async function detectOriginalStopDesk(
+  auth:  EcotrackAuth,
+  order: Pick<EcotrackOrder, 'tracking' | 'stop_desk'>,
+): Promise<0 | 1 | null> {
+  if (order.stop_desk !== null) return order.stop_desk
   try {
-    return await getOrderStopDesk(auth, tracking)
+    return await getOrderStopDesk(auth, order.tracking)
   } catch (err) {
     log.warn('delivery.ecotrack_mode_undetected', {
       company: auth.company.key,
@@ -150,7 +170,6 @@ function originalFields(auth: EcotrackAuth, order: EcotrackOrder) {
   const telephone = ecotrackPhone(order.phone)
   if (!telephone) throw missing('Téléphone du client du colis d’origine inconnu ou invalide')
   if (!order.adresse) throw missing('Adresse du colis d’origine inconnue')
-  if (!order.commune) throw missing('Commune du colis d’origine inconnue')
   const wilaya = order.wilaya_id
   if (wilaya === null || !Number.isInteger(wilaya) || wilaya < 1 || wilaya > 58) throw missing('Wilaya du colis d’origine inconnue')
   const telephone2 = ecotrackPhone(order.phone_2)
@@ -159,9 +178,58 @@ function originalFields(auth: EcotrackAuth, order: EcotrackOrder) {
     telephone,
     ...(telephone2 && telephone2 !== telephone ? { telephone_2: telephone2 } : {}),
     adresse:     clip(order.adresse),
-    commune:     clip(order.commune),
     code_wilaya: wilaya,
   }
+}
+
+/**
+ * Communes actives de la wilaya, quand get/orders ne donne pas celle du colis.
+ * Liste indisponible ou vide : refus expliqué, rien n'est créé.
+ */
+async function wilayaCommunes(auth: EcotrackAuth, wilaya: number): Promise<EcotrackCommune[]> {
+  const carrier = auth.company.name
+  let communes: EcotrackCommune[]
+  try {
+    communes = await getCommunes(auth, wilaya)
+  } catch (err) {
+    // Token refusé : message et état « à reconnecter » habituels.
+    if (err instanceof EcotrackError && err.code === 'unauthorized') throw err
+    log.warn('delivery.ecotrack_communes_unavailable', {
+      company: auth.company.key,
+      err:     err instanceof EcotrackError ? err.code : 'internal',
+      status:  err instanceof EcotrackError ? err.status ?? null : null,
+    })
+    throw new OperationInputError(
+      `${carrier} n’indique pas la commune du colis d’origine, et sa liste des communes est indisponible. Rien n’a été créé. Réessayez dans quelques minutes.`,
+    )
+  }
+  if (communes.length === 0) {
+    throw new OperationInputError(
+      `${carrier} n’indique pas la commune du colis d’origine et ne propose aucune commune livrable dans la wilaya ${wilaya}. Rien n’a été créé. Créez cette opération depuis votre espace ${carrier}.`,
+    )
+  }
+  return communes
+}
+
+/** Commune choisie, revérifiée chez la société ; renvoie le nom exact de sa liste. */
+async function checkedCommune(
+  auth:   EcotrackAuth,
+  wilaya: number,
+  mode:   DeliveryMode,
+  choice: string | null | undefined,
+): Promise<string> {
+  const wanted = choice?.trim().normalize('NFC')
+  if (!wanted) throw new OperationInputError('Choisissez la commune du client.')
+  const communes = await wilayaCommunes(auth, wilaya)
+  const isWanted = (c: { name: string }) => c.name.trim().normalize('NFC') === wanted
+  const commune = communes.find(isWanted)
+  if (!commune) {
+    throw new OperationInputError(`${auth.company.name} ne livre pas la commune choisie dans la wilaya ${wilaya}. Choisissez-en une autre.`)
+  }
+  if (!communesForMode(communes, mode).some(isWanted)) {
+    throw new OperationInputError(`${auth.company.name} n’a pas de bureau à ${wanted}. Choisissez une autre commune ou la livraison à domicile.`)
+  }
+  return commune.name
 }
 
 /** Désignation du produit : `products` de la commande, à défaut sa référence. */
@@ -176,7 +244,8 @@ export async function previewEcotrackOperation(
 ): Promise<OperationPreview> {
   const order = await originalOrder(auth, target.externalParcelId)
   const fields = originalFields(auth, order)
-  const detected = await detectOriginalStopDesk(auth, order.tracking)
+  const communes = order.commune ? null : await wilayaCommunes(auth, fields.code_wilaya)
+  const detected = await detectOriginalStopDesk(auth, order)
   const value = modeOf(detected ?? 0)
   let fees: Record<DeliveryMode, number | null> = { HOME: null, STOP_DESK: null }
   try {
@@ -191,7 +260,7 @@ export async function previewEcotrackOperation(
     products,
     preselectedProductId: order.tracking,
     estimatedFees:        fees[value],
-    deliveryMode:         { value, detected: detected !== null, fees },
+    deliveryMode:         { value, detected: detected !== null, fees, ...(communes ? { communes } : {}) },
   }
 }
 
@@ -232,7 +301,11 @@ export async function buildEcotrackOperation(
   // d'origine, domicile s'il n'a pas pu être lu.
   const stopDesk = input.deliveryMode
     ? stopDeskOf(input.deliveryMode)
-    : (await detectOriginalStopDesk(auth, order.tracking)) ?? 0
+    : (await detectOriginalStopDesk(auth, order)) ?? 0
+  // Commune du colis si la société la donne (un choix reçu est alors ignoré).
+  const commune = order.commune
+    ? clip(order.commune)
+    : await checkedCommune(auth, fields.code_wilaya, modeOf(stopDesk), input.commune)
   const product = clip(input.catalogProduct?.name ?? productLabel(order))
   const ref = input.claimId.slice(-10).toUpperCase()
 
@@ -248,6 +321,7 @@ export async function buildEcotrackOperation(
     order: {
       reference: clip(reference),
       ...fields,
+      commune,
       stop_desk: stopDesk,
       montant,
       type:      plan.type,
