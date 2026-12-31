@@ -18,7 +18,7 @@
 | Délai côté Flowmerce | 10 s par requête, redirections refusées, aucun cache |
 | Où le marchand trouve ses identifiants | dashboard ZR : *API Rest > Jetons API*, générer un jeton à durée de validité maximale, copier la `secretKey` et le `tenantId` |
 
-**Erreurs.** `401` / `403` : clé refusée. `429` : limite atteinte. `5xx` : transporteur injoignable. Sur `400`, `409` et `422`, le corps suit le format *ProblemDetails* (`title`, `detail`, `errors`) : Flowmerce en tire un motif lisible, nettoyé de la clé et tronqué à 400 caractères, affiché au marchand mais jamais journalisé.
+**Erreurs.** `401` / `403` : clé refusée. `429` : limite atteinte. `5xx` : transporteur injoignable. Sur `400`, `409` et `422`, le corps suit le format *ProblemDetails* (`title`, `detail`, `errors`) : Flowmerce en tire un motif lisible, nettoyé de la clé et tronqué à 400 caractères, affiché au marchand mais jamais journalisé. `errors` est lu sous deux formes : `{ champ: ["message"] }`, ou un tableau de chaînes ou d'objets (`code` / `propertyName` / `field` / `name`, puis `description` / `message` / `errorMessage` / `detail`). D'un objet sans aucun de ces champs, seuls les noms de ses clés sont affichés.
 
 ---
 
