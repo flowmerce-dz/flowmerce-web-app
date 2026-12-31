@@ -269,6 +269,8 @@ export interface DeliveryDesk {
   code:    string
   name:    string
   commune: string | null
+  /** Frais de livraison estimés vers ce bureau ; null ou absent : inconnus. */
+  fee?:    number | null
 }
 
 /** Bureau (stop desk) où le client retire un colis créé, pour le lui indiquer. */

@@ -506,6 +506,8 @@ Calcul du surpoids d'après la doc :
 - **Liste** : `GET /centers?wilaya_id=<to_wilaya_id du colis d'origine>`, toutes les pages. Un centre d'une autre wilaya est écarté.
 - **Présélection** : le `stopdesk_id` du colis d'origine s'il est dans la liste, sauf si `is_stopdesk` vaut explicitement `false`.
 - **Création** : la liste est relue et le bureau revérifié. `stopdesk_id`, `to_wilaya_name`, `to_commune_name` et `address` viennent du bureau choisi. Aucun bureau, ou liste indisponible : rien n'est créé.
+- **Frais estimés** : `GET /fees/`, tarif `express_desk` de la commune du bureau, plus le surpoids au-delà de 5 kg. Indicatifs : la doc ne dit pas si un échange coûte plus cher. Tarif illisible : « estimation indisponible », sans bloquer. Ils ne préremplissent jamais `price` : avec `freeshipping: false`, le transporteur les facture déjà au destinataire.
+- **Livraison gratuite (`freeshipping: true`)** : refusée par Guepex si le solde du compte ne couvre pas les frais (« Vous ne pouvez pas utiliser la livraison gratuite… », vu le 31/12/2026).
 - **Message au client** (e-mail, Telegram) : le bureau est relu sur le colis créé (`GET /parcels/:tracking`, puis `GET /centers?center_id=`). Illisible : le message invite à le demander à la boutique.
 - **Dimensions ou poids absents ou à 0** sur le colis d'origine : `YALIDINE_DEFAULT_PARCEL_DIMENSIONS_CM` (30x20x10 par défaut) et `YALIDINE_DEFAULT_PARCEL_WEIGHT_KG` (1 par défaut).
 
