@@ -9,6 +9,9 @@
 // transporteur, séparés par un trait. Le détail et le formulaire s'ouvrent
 // dans la ligne, alignés sous le nom (après la vignette du logo).
 //
+// Transporteur masqué du catalogue (`available: false`) : la page ne rend sa
+// ligne que s'il est encore connecté, et « Déconnecter » est la seule action.
+//
 // Les identifiants saisis partent vers l'action serveur et ne reviennent
 // jamais : la réponse ne contient qu'un succès ou un message d'erreur.
 
@@ -71,6 +74,7 @@ export function DeliveryProviderCard({
 
   const connected = integration !== null;
   const needsReconnect = connected && (integration.needsReconnect || integration.unreadable);
+  const retired = !info.available;
   const Fields = DELIVERY_FORM_FIELDS[provider];
   const idPrefix = `delivery-${provider.toLowerCase()}`;
   const formId = `${idPrefix}-form`;
@@ -117,7 +121,9 @@ export function DeliveryProviderCard({
   const onDisconnect = () => {
     if (
       !confirm(
-        `Déconnecter ${info.label} ? Les identifiants enregistrés seront supprimés de Flowmerce.`,
+        `Déconnecter ${info.label} ? Les identifiants enregistrés seront supprimés de Flowmerce.${
+          retired ? " Ses colis ne seront plus suivis et vous ne pourrez pas le reconnecter." : ""
+        }`,
       )
     )
       return;
@@ -149,12 +155,18 @@ export function DeliveryProviderCard({
             <span
               className={needsReconnect ? BADGE_WARNING : connected ? BADGE_SUCCESS : BADGE_NEUTRAL}
             >
-              {needsReconnect ? "À reconnecter" : connected ? "Connecté" : "Non connecté"}
+              {needsReconnect ? (retired ? "Accès refusé" : "À reconnecter") : connected ? "Connecté" : "Non connecté"}
             </span>
           </div>
-          <p className="mt-1 text-[13px] leading-snug text-body">{info.description}</p>
+          <p className="mt-1 text-[13px] leading-snug text-body">
+            {!retired
+              ? info.description
+              : needsReconnect
+                ? "N'est plus proposé à la connexion."
+                : "N'est plus proposé à la connexion. Vos colis restent suivis tant que vous ne le déconnectez pas."}
+          </p>
         </div>
-        {!connected && !formOpen && (
+        {!connected && !retired && !formOpen && (
           <button
             type="button"
             onClick={openForm}
@@ -172,8 +184,8 @@ export function DeliveryProviderCard({
           {integration.unreadable ? (
             <p role="alert" className="flex items-start gap-2 text-[13px] text-warning">
               <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
-              Les identifiants enregistrés ne peuvent plus être lus. Saisissez-les de nouveau avec
-              « Modifier ».
+              Les identifiants enregistrés ne peuvent plus être lus.
+              {!retired && " Saisissez-les de nouveau avec « Modifier »."}
             </p>
           ) : (
             <>
@@ -184,9 +196,10 @@ export function DeliveryProviderCard({
                 >
                   <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0" />
                   <span>
-                    Reconnectez {info.label} : la clé API a été refusée lors de la vérification
-                    d&apos;une réclamation. Les nouvelles réclamations ne sont plus vérifiées.
-                    Saisissez une nouvelle clé avec « Modifier ».
+                    {retired ? `${info.label} : la` : `Reconnectez ${info.label} : la`} clé API a été
+                    refusée lors de la vérification d&apos;une réclamation. Les nouvelles réclamations
+                    ne sont plus vérifiées.
+                    {!retired && " Saisissez une nouvelle clé avec « Modifier »."}
                   </span>
                 </p>
               )}
@@ -233,7 +246,7 @@ export function DeliveryProviderCard({
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">
-            {!integration.unreadable &&
+            {!retired && !integration.unreadable &&
               (integration.tracking === "unavailable" || integration.tracking === "outdated") && (
                 <button
                   type="button"
@@ -245,9 +258,11 @@ export function DeliveryProviderCard({
                   Activer le suivi automatique
                 </button>
               )}
-            <button type="button" onClick={openForm} disabled={pending} className={BTN_GHOST}>
-              Modifier
-            </button>
+            {!retired && (
+              <button type="button" onClick={openForm} disabled={pending} className={BTN_GHOST}>
+                Modifier
+              </button>
+            )}
             <button type="button" onClick={onDisconnect} disabled={pending} className={BTN_GHOST}>
               {pending && <Loader2 size={14} className={SPIN} aria-hidden />}
               Déconnecter
