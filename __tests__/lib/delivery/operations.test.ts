@@ -18,6 +18,7 @@ vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: h.mockRateLimit }))
 
 import {
   availableActions,
+  confirmManualStep,
   createOperation,
   defaultFeePayer,
   prepareOperation,
@@ -254,10 +255,66 @@ describe('création, idempotente', () => {
     expect(h.db.t.parcels).toEqual([expect.objectContaining({ role: 'RETURN', trackingNumber: expect.stringMatching(/^RFD-/) })])
   })
 
-  it('réparation, étape 1 : montant forcé à 0', async () => {
+  it('remboursement à 0 : message clair, rien d’enregistré ni de demandé à ZR', async () => {
+    seed({ aiDecision: 'Refund' })
+    expect(await create({ type: 'REFUND', amount: 0 })).toEqual({
+      ok: false, code: 'invalid', error: 'Indiquez le montant à rendre au client : ZR Express refuse un remboursement à 0 DA.',
+    })
+    expect(zr.callsTo('refund')).toHaveLength(0)
+    expect(h.db.businessWrites()).toBe(0)
+  })
+
+  it.each([
+    ['errors en tableau',  { title: 'Conflict', errors: [{ code: 'InsufficientFunds', description: 'Balance 120 is too low' }] }],
+    ['errors en objet',    { errors: { InsufficientFunds: ['x'] } }],
+    ['titre avec espaces', { title: 'Insufficient funds' }],
+  ])('solde ZR insuffisant (409, %s) : message en français, puis nouvelle tentative possible', async (_label, body) => {
+    seed({ aiDecision: 'Refund' })
+    zr.fail({ kind: 'status', status: 409, on: 'refund', body })
+    const error = 'Votre solde ZR Express est insuffisant pour cette opération. Rechargez votre compte ZR, puis réessayez.'
+    expect(await create({ type: 'REFUND', amount: 8900 })).toEqual({ ok: false, code: 'zr', error })
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'FAILED', errorMessage: error })
+    zr.fail(null)
+    expect((await create({ type: 'REFUND', amount: 8900 })).ok).toBe(true)
+    expect(h.db.t.operations).toHaveLength(1)
+  })
+
+  it('autre refus 409 : motif de ZR affiché tel quel', async () => {
+    seed({ aiDecision: 'Refund' })
+    zr.fail({ kind: 'status', status: 409, on: 'refund', body: { detail: 'Parcel already refunded' } })
+    expect(await create({ type: 'REFUND', amount: 8900 }))
+      .toMatchObject({ ok: false, error: 'ZR a refusé la demande (HTTP 409) : Parcel already refunded' })
+  })
+
+  it('réparation : étape 1 manuelle sans aucun appel à ZR, « Produit reçu », puis renvoi créé chez ZR', async () => {
     seed({ aiDecision: 'Repair' })
-    expect((await create({ type: 'REPAIR_PICKUP', amount: 5000 })).ok).toBe(true)
-    expect(zr.callsTo('refund')[0].body).toMatchObject({ isReturned: true, amount: 0 })
+    const draft = await prepareOperation(VENDOR, CLAIM, 'REPAIR_PICKUP')
+    expect(draft).toMatchObject({ ok: true, draft: { manualStep: 'PRODUCT_RECEIVED', amounts: { VENDOR: 0, CUSTOMER: 0 }, amountEditable: false } })
+    const res = await create({ type: 'REPAIR_PICKUP', amount: 5000 })
+    // Pas de `notifyCustomer` : aucun message n'annonce un livreur au client.
+    expect(res).toEqual({ ok: true, operationId: expect.any(String), manual: true })
+    expect(zr.calls).toHaveLength(0)
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'CREATED', logisticStatus: 'CREATED', manualStep: 'PRODUCT_RECEIVED', amount: 0 })
+    expect(await create({ type: 'REPAIR_RESEND', amount: 0 })).toMatchObject({ ok: false, code: 'not_allowed' })
+
+    const operationId = (res as { operationId: string }).operationId
+    expect((await confirmManualStep({ vendorId: VENDOR, userId: 'u1', claimId: CLAIM, operationId })).ok).toBe(true)
+    expect((await create({ type: 'REPAIR_RESEND', amount: 0 })).ok).toBe(true)
+    expect(zr.callsTo('create')).toHaveLength(1)
+    expect(zr.callsTo('refund')).toHaveLength(0)
+  })
+
+  it('réparation déjà refusée par ZR (montant 0, avant cette correction) : reprise en étape manuelle', async () => {
+    seed({ aiDecision: 'Repair' })
+    h.db.t.operations.push({
+      id: 'op-pickup', claimId: CLAIM, provider: 'ZR_EXPRESS', type: 'REPAIR_PICKUP', requestStatus: 'FAILED',
+      logisticStatus: null, amount: 0, feePayer: 'VENDOR', updatedAt: new Date(), createdAt: new Date(),
+      errorMessage: 'ZR a refusé la demande (HTTP 400) : Amount must be greater to zero', externalReference: `FLW-${CLAIM}-PCK`,
+    })
+    expect(await create({ type: 'REPAIR_PICKUP' })).toMatchObject({ ok: true, operationId: 'op-pickup', manual: true })
+    expect(h.db.t.operations).toHaveLength(1)
+    expect(h.db.t.operations[0]).toMatchObject({ requestStatus: 'CREATED', manualStep: 'PRODUCT_RECEIVED', errorMessage: null })
+    expect(zr.calls).toHaveLength(0)
   })
 
   it('réparation, étape 2 : POST /parcels, sans contrôle canBeReturned', async () => {

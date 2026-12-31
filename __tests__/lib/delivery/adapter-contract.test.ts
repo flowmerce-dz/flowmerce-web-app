@@ -68,11 +68,12 @@ describe('adaptateurs réels — cohérence du contrat', () => {
     }
   })
 
-  it('ZR Express : toutes les capacités, webhook automatique', async () => {
+  it('ZR Express : toutes les capacités sauf la récupération à réparer (étape manuelle), webhook automatique', async () => {
     const { DELIVERY_ADAPTERS } = await vi.importActual<{
       DELIVERY_ADAPTERS: Record<string, DeliveryProviderAdapter<unknown>>
     }>('@/lib/delivery/adapters')
-    expect(DELIVERY_ADAPTERS.ZR_EXPRESS.capabilities).toEqual(ALL)
+    expect(DELIVERY_ADAPTERS.ZR_EXPRESS.capabilities).toEqual({ ...ALL, repairPickup: false })
+    expect(DELIVERY_ADAPTERS.ZR_EXPRESS.manualSteps).toEqual({ REPAIR_PICKUP: 'PRODUCT_RECEIVED' })
     expect(DELIVERY_ADAPTERS.ZR_EXPRESS.webhook?.mode).toBe('auto')
     expect(DELIVERY_ADAPTERS.ZR_EXPRESS.parcelPhase('livre')).toBe('DELIVERED')
   })

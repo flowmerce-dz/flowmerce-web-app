@@ -214,9 +214,11 @@ describe('remboursement et récupération (POST /parcels/refund)', () => {
       originalParcelId: 'a1b2c3d4-0000-4000-8000-000000000001',
     })
   })
-  it('récupération seule (réparation) : montant 0 conservé', async () => {
+  it('montant à 0, même après arrondi : refusé avant l’appel (ZR exige plus de 0)', async () => {
     const p = await loaded()
-    expect(buildRefundBody(p, { amount: 0, description: 'd', externalId: 'FLW-x-PCK' })).toMatchObject({ amount: 0, isReturned: true })
+    for (const amount of [0, 0.004]) {
+      expect(() => buildRefundBody(p, { amount, description: 'd', externalId: 'FLW-x-RMB' })).toThrow('Indiquez le montant à rendre au client')
+    }
   })
   it('montant négatif refusé', async () => {
     const p = await loaded()

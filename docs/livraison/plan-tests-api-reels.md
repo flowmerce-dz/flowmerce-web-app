@@ -238,7 +238,7 @@ Pour chaque transporteur dont tu as un compte :
 
 | Transporteur | Colis nécessaire | Tests à faire |
 |---|---|---|
-| ZR Express | 1 colis livré | Échange réel, puis recherche par `externalId` qui retrouve les 2 colis. Événements webhook réels. Remboursement de **100 DA** : un seul débit. Réparation (récupération puis renvoi). |
+| ZR Express | 1 colis livré | Échange réel, puis recherche par `externalId` qui retrouve les 2 colis. Événements webhook réels. Remboursement de **100 DA** : un seul débit. Réparation (étape manuelle « Produit reçu », puis renvoi). |
 | Yalidine / Guepex | 1 colis livré **en point relais** | Échange : `order_id` accepté en entier, colis retour retrouvé. État final du colis retour. Renvoi après réparation. Refus clair pour un colis livré à domicile. |
 | Ecotrack (vraie société) | 1 colis livré, hôte confirmé | Mêmes tests que D1 à D8, sur la vraie société. |
 | NOEST | 1 colis livré | Échange (création puis validation). Même `reference` envoyée deux fois : refusée ? Validation en double. Remboursement. |
