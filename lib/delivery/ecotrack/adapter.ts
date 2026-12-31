@@ -136,6 +136,8 @@ export function createEcotrackAdapter(
       const messages = {
         invalid_key:  `Token API refusé par ${carrier}. Vérifiez la société choisie et le token.`,
         not_allowed:  `Ce token n’a pas accès à l’API ${carrier} (« API STANDARD » non activée ?).`,
+        // Adresse fausse ou changée dans notre liste : réessayer ne sert à rien.
+        api_not_found: `L’API ${carrier} est introuvable à l’adresse connue de Flowmerce. Contactez le support Flowmerce.`,
         unreachable:  `${carrier} injoignable, réessayez`,
         rate_limited: `Quota de requêtes ${carrier} atteint. Réessayez dans une minute.`,
         unexpected:   `Réponse inattendue de ${carrier}. Réessayez.`,

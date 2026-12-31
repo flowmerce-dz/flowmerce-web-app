@@ -215,13 +215,13 @@ export type ClaimShipmentDecision =
   | { kind: 'retained'; rule: 'tracking_match' | 'single_delivered'; provider: DeliveryProvider; shipment: OriginalShipment }
   /** Règles 4 et 5 : soumission refusée, rien n'est créé. */
   | { kind: 'blocked'; code: 'PARCEL_NOT_DELIVERED' | 'PARCEL_RETURNED'; provider: DeliveryProvider }
-  /** Règles 3 et 5 : UNVERIFIED sans identifiant de colis. */
-  | { kind: 'ambiguous'; reason: 'multiple_delivered' | 'returned_uncertain'; provider: DeliveryProvider }
+  /** Règles 3, 5 et 8 : UNVERIFIED sans identifiant de colis. */
+  | { kind: 'ambiguous'; reason: 'multiple_delivered' | 'returned_uncertain' | 'search_truncated'; provider: DeliveryProvider }
   /** Règles 6 et 7 (`tracking_missing`) : enregistrement d'un colis non vérifiable. */
   | { kind: 'unverified'; provider: DeliveryProvider; lookup: UnverifiedLookup }
   /** Règle 7 : transporteur en erreur. */
   | { kind: 'error'; provider: DeliveryProvider; lookup: ErrorLookup; reason: string }
-  /** Règle 8 : introuvable partout. */
+  /** Règle 9 : introuvable partout. */
   | { kind: 'not_found'; provider: DeliveryProvider; reason: 'not_found' | 'multiple' }
 
 /** Colis remis au client : livré, et pas revenu ni marqué en retour. */
@@ -240,12 +240,14 @@ const isDelivered = (s: OriginalShipment) => s.delivered && !s.returned
  *   3. plusieurs colis livrés → UNVERIFIED, sans identifiant de colis ;
  *   4. un colis en cours de livraison → refus PARCEL_NOT_DELIVERED ;
  *   5. un colis retourné → refus PARCEL_RETURNED si tous les autres ont
- *      répondu avec certitude ; si un autre est en erreur ou `unverified`,
- *      UNVERIFIED (le produit a pu partir chez cet autre transporteur) ;
+ *      répondu avec certitude ; si un autre est en erreur, `unverified` ou
+ *      `incomplete`, UNVERIFIED (le produit a pu partir chez cet autre transporteur) ;
  *   6. un `unverified` avec un colis lu (`reference_mismatch`,
  *      `returned_after_delivery`) → enregistré comme tel, avec ses écarts ;
  *   7. un transporteur en erreur, ou `tracking_missing` → UNVERIFIED ;
- *   8. sinon → PARCEL_NOT_FOUND.
+ *   8. une recherche `incomplete` (Ecotrack, pages non lues) → UNVERIFIED :
+ *      l'absence du colis n'est pas prouvée ;
+ *   9. sinon → PARCEL_NOT_FOUND.
  *
  * Transporteur enregistré : celui du colis retenu (ou dont les identifiants
  * sont enregistrés) ; sans colis, la société indiquée, sinon celui qui a
@@ -286,7 +288,7 @@ export function decideClaimShipment(
   // 5. Colis retourné : certain seulement si tous les autres ont répondu.
   const returned = lookups.find((l) => l.lookup.status === 'found' && l.lookup.shipment.returned)
   if (returned) {
-    const uncertain = lookups.some((l) => l.lookup.status === 'error' || l.lookup.status === 'unverified')
+    const uncertain = lookups.some((l) => ['error', 'unverified', 'incomplete'].includes(l.lookup.status))
     return uncertain
       ? { kind: 'ambiguous', reason: 'returned_uncertain', provider: withoutParcel(returned.provider) }
       : { kind: 'blocked', code: 'PARCEL_RETURNED', provider: returned.provider }
@@ -314,7 +316,11 @@ export function decideClaimShipment(
     }
   }
 
-  // 8. Introuvable partout (`not_found` ou `multiple`).
+  // 8. Recherche tronquée : le colis est peut-être dans les pages non lues.
+  const incomplete = lookups.find((l) => l.lookup.status === 'incomplete')
+  if (incomplete) return { kind: 'ambiguous', reason: 'search_truncated', provider: withoutParcel(incomplete.provider) }
+
+  // 9. Introuvable partout (`not_found` ou `multiple`).
   const cause = lookups.find((l) => l.lookup.status === 'multiple') ?? lookups[0]
   return {
     kind:     'not_found',

@@ -118,7 +118,7 @@ beforeEach(() => {
   resetMdmLimiter()
   yalA  = createFakeYalidine()
   yalB  = createFakeYalidine()
-  eco   = createFakeEcotrack({ 'anderson.ecotrack.dz': FAKE_ECOTRACK_TOKEN })
+  eco   = createFakeEcotrack({ 'anderson-ecommerce.ecotrack.dz': FAKE_ECOTRACK_TOKEN })
   noest = createFakeNoest()
   mdm   = createFakeMdm()
   vi.stubGlobal('fetch', vi.fn(routedFetch))

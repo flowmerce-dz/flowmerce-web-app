@@ -172,13 +172,13 @@ describe('connexion Ecotrack (faux serveur, aucun appel réel)', () => {
 
   it('token valide sur l’hôte de la société : carrierKey et identifiants chiffrés enregistrés', async () => {
     const { createFakeEcotrack } = await import('./fake-ecotrack')
-    const fake = createFakeEcotrack({ 'dhd.ecotrack.dz': ECO_TOKEN })
+    const fake = createFakeEcotrack({ 'platform.dhd-dz.com': ECO_TOKEN })
     vi.stubGlobal('fetch', vi.fn(fake.fetch))
 
     const form = { company: 'dhd', apiToken: ECO_TOKEN, selfValidate: 'on', host: 'evil.example' }
     expect(await connectDeliveryIntegration('vendorA', 'ECOTRACK', form)).toEqual({ ok: true })
 
-    expect(fake.state.requests.map((r) => r.url.host)).toEqual(['dhd.ecotrack.dz'])
+    expect(fake.state.requests.map((r) => r.url.host)).toEqual(['platform.dhd-dz.com'])
     const arg = mockPrisma.deliveryIntegration.upsert.mock.calls[0][0]
     expect(arg.create.carrierKey).toBe('dhd')
     expect(arg.update.carrierKey).toBe('dhd')

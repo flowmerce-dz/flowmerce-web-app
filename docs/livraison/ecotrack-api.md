@@ -1,7 +1,8 @@
 # Rapport technique — Ecotrack (compte DEMO) & API publique
 
 > Sources : dashboard `https://mono2.ecotrack.dz` (compte « DEMO », exploré en lecture seule le 2026-12-13) et documentation officielle liée depuis *Configuration API* : `https://documenter.getpostman.com/view/14517169/Tz5je15g` (collection « ECOTRACK API »).
-> Aucun appel d'API n'a été effectué. Aucun token n'a été affiché.
+> Aucun appel d'API n'a été effectué pour ce rapport. Aucun token n'a été affiché.
+> Complété le 2026-12-31 : adresses des sociétés contrôlées sans token (§2).
 
 ---
 
@@ -47,7 +48,31 @@ Types visibles dans le dashboard :
 - **Pagination :**
   - `GET /get/orders` : paramètre `page`, 40 commandes par page selon la doc. La réponse suit le format Laravel (`current_page`, `data`, `last_page`, `next_page_url`, `per_page`, `total`…).
   - `GET /get/products/list` : objet `pagination` (`current_page`, `last_page`, `per_page`, `total`, `from`, `to`).
-- **Même API pour tous les transporteurs Ecotrack (Anderson, DHD, World Express…) ?** **Non documenté.** La doc ne cite aucun transporteur. Seul indice : l'hôte est une variable `{{url}}`.
+- **Même API pour tous les transporteurs Ecotrack (Anderson, DHD, World Express…) ?** **Non documenté.** La doc ne cite aucun transporteur. Seul indice : l'hôte est une variable `{{url}}`. En pratique, les hôtes contrôlés le 31/12/2026 répondent de la même façon (ci-dessous).
+
+### Adresses des sociétés (contrôle du 31/12/2026)
+
+`node scripts/check-ecotrack-hosts.ts` : un `GET /api/v1/validate/token` par hôte, sans token. Une vraie API répond `401` JSON « Unauthenticated. ». Une société inventée (`<n'importe quoi>.ecotrack.dz`) répond `404` `{"message": ""}` : cette réponse veut dire « aucune société à cette adresse ».
+
+| Société | Adresse dans Flowmerce | Réponse | Conclusion |
+|---|---|---|---|
+| Anderson Delivery | `anderson-ecommerce.ecotrack.dz` | `401` | **Corrigée le 31/12/2026.** Vérifiée avec un vrai compte (`VALID_TOKEN`). L'ancienne, `anderson.ecotrack.dz`, répond `404` sur toute l'API. |
+| DHD | `platform.dhd-dz.com` | `401` | **Corrigée le 31/12/2026.** L'ancienne, `dhd.ecotrack.dz`, redirige (`301`) vers celle-ci ; Flowmerce ne suit pas les redirections. À confirmer avec un vrai compte. |
+| WorldExpress | `world-express.ecotrack.dz` | `401` | **Remplacée le 31/12/2026, non confirmée avec un vrai compte.** L'ancienne, `worldexpress.ecotrack.dz`, répond `404` `{"message": ""}`. |
+| Les 17 autres et la démo | voir `lib/delivery/ecotrack/companies.ts` | `401` | API Ecotrack présente. Un `401` ne prouve pas que l'hôte appartient bien à la société nommée. |
+
+**`404` à la vérification du token** : le marchand lit « L'API <société> est introuvable à l'adresse connue de Flowmerce. Contactez le support Flowmerce. »
+
+### Sociétés retirées de la liste (31/12/2026)
+
+À cette date, aucune des deux ne peut être connectée : la vérification du token répond `404`.
+
+| Société (clé) | Pourquoi | Pour la remettre |
+|---|---|---|
+| Mono Hub (`mono_hub`) | `mono.ecotrack.dz` répond `404` `{"message": ""}` : aucune société à cette adresse. Nouvelle adresse inconnue. | 1. Obtenir l'adresse de la plateforme auprès de Mono Hub. 2. La contrôler sans token : `401` JSON attendu. 3. Connecter un vrai compte (`VALID_TOKEN`). |
+| Conexlog (`conexlog`) | `app.conexlog-dz.com` est une API Ecotrack (`get/orders` et `get/wilayas` répondent `401`), mais sans `validate/token` : `404` « The route api/v1/validate/token could not be found. » | 1. Demander à Conexlog si `validate/token` peut être activé, ou adapter la vérification du token à un autre endpoint (ex. `get/wilayas`). 2. Connecter un vrai compte. 3. Vérifier aussi les autres endpoints utilisés : il en manque peut-être d'autres. |
+
+Remettre une société : une ligne dans `lib/delivery/ecotrack/companies.ts`, avec **la même clé** qu'avant.
 
 ---
 
@@ -243,7 +268,7 @@ Types visibles dans le dashboard :
 
 | Besoin | Possible | Comment | Limites |
 |---|---|---|---|
-| Vérifier le colis d'origine d'une commande | Partiel | `get/orders?tracking=…`, `get/tracking/info` | Aucune recherche par `reference` ; il faut stocker le `tracking` de ton côté. Commandes archivées exclues de `get/orders`. |
+| Vérifier le colis d'origine d'une commande | Partiel | `get/orders?tracking=…`, `get/tracking/info` | Aucune recherche par `reference` ; il faut stocker le `tracking` de ton côté. Commandes archivées exclues de `get/orders`. Flowmerce parcourt au plus 10 pages ; s'il en reste sans correspondance, la réclamation est « non vérifiée » (`UNVERIFIED`), jamais « introuvable ». |
 | Suivre un colis | Oui | `get/tracking/info`, `get/trackings/info` (100 max), `get/orders/status`, `get/maj` | Polling uniquement, pas de webhook. Rate limit 50/min. |
 | Créer un échange | Oui | `create/order` avec `type=2` + `produit_a_recuperer` | Suivi du produit récupéré non documenté. |
 | Créer un remboursement avec enlèvement | Non documenté | — | Aucun champ de remboursement. `type=4` (Recouvrement) n'est pas défini. À confirmer avec Ecotrack. |
