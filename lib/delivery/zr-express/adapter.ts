@@ -49,13 +49,18 @@ export const zrExpressAdapter: DeliveryProviderAdapter<ZrExpressCredentials, ZrO
     verifyShipment: true,
     exchange:       true,
     refund:         true,
-    repairPickup:   true,
+    repairPickup:   false,
     resend:         true,
     autoWebhook:    true,
     polling:        true,
   },
 
   credentialsSchema: ZrExpressCredentialsSchema,
+
+  // Réparation, étape 1 : ZR n'a pas de récupération sans argent rendu
+  // (POST /parcels/refund refuse un montant à 0). Le marchand fait revenir le
+  // produit lui-même, puis confirme sa réception.
+  manualSteps: { REPAIR_PICKUP: 'PRODUCT_RECEIVED' },
 
   async verify({ secretKey, tenantId }) {
     const res = await verifyCredentials(secretKey, tenantId)

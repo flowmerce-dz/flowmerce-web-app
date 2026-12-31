@@ -6,14 +6,15 @@
 //
 //   Exchange → EXCHANGE        POST /parcels/exchange
 //   Refund   → REFUND          POST /parcels/refund  (isReturned, montant rendu)
-//   Repair   → REPAIR_PICKUP   POST /parcels/refund  (isReturned, montant 0)
+//   Repair   → REPAIR_PICKUP   aucun appel : étape manuelle
+//                              (adapter.manualSteps), ZR refusant un montant à 0
 //              REPAIR_RESEND   POST /parcels, une fois le produit revenu chez
-//                              le marchand (étape 1 terminée)
+//                              le marchand (étape 1 confirmée)
 //
 // Sens de `amount` :
 //   EXCHANGE, REPAIR_RESEND : encaissé par le livreur auprès du client ;
 //   REFUND                  : rendu au client, déduit du solde ZR du marchand ;
-//   REPAIR_PICKUP           : toujours 0.
+//                             supérieur à 0.
 //
 // Données client : le client, l'adresse et les téléphones du colis d'origine
 // ne font que transiter vers ZR. Rien n'est journalisé hormis des codes.
@@ -60,6 +61,9 @@ export interface ZrOperationRequest {
   externalId: string
 }
 
+/** Solde ZR du marchand trop bas : HTTP 409 « InsufficientFunds » (vu sur un remboursement réel). */
+const INSUFFICIENT_FUNDS = /insufficient[\s_.-]*(funds|balance)/i
+
 /** Message affichable pour une erreur ZR (jamais la clé, jamais de donnée client journalisée). */
 export function zrErrorMessage(err: unknown, phase: 'read' | 'create'): string {
   if (err instanceof OperationBodyError) return err.message
@@ -76,6 +80,9 @@ export function zrErrorMessage(err: unknown, phase: 'read' | 'create'): string {
       return `ZR Express n’a pas pu terminer la recherche anti-doublon. Statut incertain.`
     case 'unexpected':
       if (err.status === 400 || err.status === 409 || err.status === 422) {
+        if (err.detail && INSUFFICIENT_FUNDS.test(err.detail)) {
+          return 'Votre solde ZR Express est insuffisant pour cette opération. Rechargez votre compte ZR, puis réessayez.'
+        }
         return `ZR a refusé la demande (HTTP ${err.status})${err.detail ? ` : ${err.detail}` : '.'}`
       }
       return 'Réponse inattendue de ZR Express. Réessayez.'
@@ -129,6 +136,9 @@ export async function buildZrOperation(
   type:  DeliveryOperationType,
   input: OperationInput,
 ): Promise<ZrOperationRequest> {
+  // Étape manuelle (adapter.manualSteps) : jamais demandée à ZR.
+  if (type === 'REPAIR_PICKUP') throw new OperationInputError('ZR Express ne récupère pas un produit à réparer.')
+
   // Colis d'origine, rechargé : données fraîches et contrôle du retour.
   const parcel      = await getParcelForOperation(auth, input.externalParcelId)
   const description = operationDescription(input.claimId)
@@ -180,7 +190,7 @@ export async function createZrOperation(auth: Required<ZrAuth>, request: ZrOpera
 /**
  * Opération déjà créée chez ZR sous cet `externalId` (`operationExternalId`) :
  * POST /parcels/search. Rôle des colis trouvés : remboursement et
- * récupération → colis retour ; renvoi → nouveau colis ; échange → selon
+ * récupération (créée avant l'étape manuelle) → colis retour ; renvoi → nouveau colis ; échange → selon
  * `isReturn`. `null` : aucun colis. Plus d'un colis par rôle, ou résultats
  * non lus : `OperationInputError` (le marchand vérifie dans son espace ZR).
  * Tarifs inconnus (non renvoyés par la recherche). Lève un `ZrExpressError`.

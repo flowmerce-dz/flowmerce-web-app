@@ -250,17 +250,21 @@ export interface RefundBodyInput {
 
 /**
  * POST /parcels/refund, avec récupération du produit (`isReturned: true`).
- * `amount` : rendu au client par le livreur, déduit du solde ZR du marchand ;
- * 0 = récupération seule (réparation, étape 1).
+ * `amount` : rendu au client par le livreur, déduit du solde ZR du marchand.
+ * Supérieur à 0, exigé par ZR (400 « Amount must be greater to zero »).
  */
 export function buildRefundBody(parcel: ZrOperationParcel, input: RefundBodyInput) {
+  const amount = checkAmount(input.amount)
+  if (amount === 0) {
+    throw new OperationBodyError('Indiquez le montant à rendre au client : ZR Express refuse un remboursement à 0 DA.')
+  }
   return compact({
     customer:         customerOf(parcel),
     deliveryAddress:  addressOf(parcel, false),
     hubId:            hubOf(parcel),
     deliveryType:     parcel.deliveryType,
     description:      input.description,
-    amount:           checkAmount(input.amount),
+    amount,
     externalId:       input.externalId,
     isReturned:       true,
     originalParcelId: parcel.id,

@@ -84,6 +84,12 @@ Les trois corps sont construits à partir du colis d'origine et des choix du mar
 | Retour (remboursement) | `POST /parcels/refund` | idem | lue défensivement : l'objet ou `parcel` / `data` / `result` ; identifiant `returnParcelId`, `id`, `parcelId` ou `newParcelId` |
 | Renvoi après réparation | `POST /parcels` | idem, sans `originalParcelId` | `id`, `trackingNumber`, `deliveryPrice`, `returnPrice` |
 
+**Montant d'un retour** (`amount`) : rendu au client et déduit du solde ZR du marchand.
+
+- **Il doit être supérieur à 0** : `400` « Amount must be greater to zero » sinon (vu sur un compte réel). Flowmerce arrête un remboursement à 0 avant l'appel, avec un message clair.
+- **Solde insuffisant** : `409` « InsufficientFunds » (vu sur un compte réel). Le marchand lit « Votre solde ZR Express est insuffisant… » ; il peut réessayer après avoir rechargé.
+- **Récupération d'un produit à réparer** : impossible par cet endpoint, puisqu'aucun argent n'est rendu. C'est une étape manuelle : le marchand fait revenir le produit, clique sur « Produit reçu », puis le renvoi est créé chez ZR.
+
 Jamais envoyés : `stateId`, `hubStockId`. Description posée sur chaque opération : `Flowmerce – réclamation <10 derniers caractères de l'id>`. Poids par défaut quand le colis n'en porte pas : `ZR_DEFAULT_PARCEL_WEIGHT_KG` (1 kg).
 
 `productName` est obligatoire sur chaque produit d'un échange (`400` « ProductName is required » sinon, vu sur un compte réel) : sans nom chez ZR, la construction s'arrête avec un message clair.
@@ -161,5 +167,5 @@ Workflow unique. Traduction des états bruts (`state.name`, casse ignorée) en �
 ## 8. Synthèse
 
 - **Seul transporteur intégré avec des webhooks déclarés par l'API** : le suivi est automatique dès la connexion, sans polling.
-- Échange, retour et renvoi sont créés directement chez ZR à partir du colis d'origine.
+- Échange, retour et renvoi sont créés directement chez ZR à partir du colis d'origine ; la récupération d'un produit à réparer est une étape manuelle.
 - Points à vérifier contre la doc officielle ZR : la forme des réponses de `/parcels/refund`, `/products/search`, `/delivery-pricing/rates/{territoryId}` et `/webhooks/endpoints` (lues défensivement aujourd'hui).
