@@ -86,6 +86,8 @@ Les trois corps sont construits à partir du colis d'origine et des choix du mar
 
 Jamais envoyés : `stateId`, `hubStockId`. Description posée sur chaque opération : `Flowmerce – réclamation <10 derniers caractères de l'id>`. Poids par défaut quand le colis n'en porte pas : `ZR_DEFAULT_PARCEL_WEIGHT_KG` (1 kg).
 
+`productName` est obligatoire sur chaque produit d'un échange (`400` « ProductName is required » sinon, vu sur un compte réel) : sans nom chez ZR, la construction s'arrête avec un message clair.
+
 Dimensions du produit (échange et renvoi), première source qui porte les trois valeurs, toutes supérieures à 0 :
 
 - produit choisi au catalogue : catalogue ZR, puis colis d'origine, puis défaut ;

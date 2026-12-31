@@ -207,9 +207,17 @@ export interface ExchangeBodyInput {
   weightKg:    number
 }
 
-/** POST /parcels/exchange. `amount` : encaissé auprès du client à la livraison du nouveau produit. */
+/**
+ * POST /parcels/exchange. `amount` : encaissé auprès du client à la livraison
+ * du nouveau produit. `productName` est obligatoire (400 « ProductName is
+ * required » sinon, vu sur un compte réel).
+ */
 export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBodyInput) {
   const p = input.product
+  const productName = p.productName?.trim()
+  if (!productName) {
+    throw new OperationBodyError('Nom du produit manquant chez ZR : complétez-le dans votre catalogue ZR, ou choisissez un autre produit.')
+  }
   return compact({
     customer:         customerOf(parcel),
     deliveryAddress:  addressOf(parcel, true),
@@ -221,13 +229,14 @@ export function buildExchangeBody(parcel: ZrOperationParcel, input: ExchangeBody
     amount:           checkAmount(input.amount),
     weight:           { weight: input.weightKg },
     orderedProducts:  [{
-      productId: p.productId,
-      unitPrice: p.unitPrice,
-      quantity:  p.quantity,
-      length:    p.length,
-      width:     p.width,
-      height:    p.height,
-      stockType: p.stockType,
+      productId:   p.productId,
+      productName,
+      unitPrice:   p.unitPrice,
+      quantity:    p.quantity,
+      length:      p.length,
+      width:       p.width,
+      height:      p.height,
+      stockType:   p.stockType,
     }],
   })
 }

@@ -94,7 +94,7 @@ describe('échange', () => {
       amount:           400,
       weight:           { weight: 1.5 },
       // unitPrice à 0 chez ZR : prix enregistré dans Flowmerce.
-      orderedProducts:  [{ productId: 'p-nike', unitPrice: 8900, quantity: 1, length: 30, width: 20, height: 12, stockType: 'local' }],
+      orderedProducts:  [{ productId: 'p-nike', productName: 'Nike Air Max', unitPrice: 8900, quantity: 1, length: 30, width: 20, height: 12, stockType: 'local' }],
     })
     // Aucun null envoyé (un champ fictif provoque un 400).
     expect(JSON.stringify(body)).not.toContain('null')
@@ -113,6 +113,14 @@ describe('échange', () => {
       catalog: { productId: 'p-new', name: 'Nike 43', sku: null, price: null, length: null, width: null, height: null, weight: null },
     })
     expect(noDims).toMatchObject({ productId: 'p-new', length: 30, width: 20, height: 12, unitPrice: 0 })
+  })
+
+  it.each([null, '  '])('nom du produit manquant (%j), obligatoire chez ZR : erreur claire, avant tout appel', async (productName) => {
+    const p = await loaded()
+    const product = resolveOperationProduct({
+      original: { ...p.orderedProducts[0], productName }, quantity: 1, flowmercePrice: null, defaultDimensions: DEFAULT_DIMS,
+    })
+    expect(() => buildExchangeBody(p, { product, amount: 0, description: 'd', weightKg: 1, externalId: 'FLW-x-ECH' })).toThrow(/Nom du produit manquant/)
   })
 
   it('adresse incomplète : erreur claire, avant tout appel', async () => {
