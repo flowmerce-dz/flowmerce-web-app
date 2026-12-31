@@ -29,7 +29,11 @@ import { ecotrackCompany } from './ecotrack/companies'
 export interface DeliveryProviderInfo {
   label:       string
   description: string
-  /** false : intégration pas encore prête, transporteur masqué et connexion refusée. */
+  /**
+   * false : transporteur pas encore prêt ou mis de côté. Connexion refusée et
+   * ligne masquée, sauf au marchand déjà connecté, qui peut encore se
+   * déconnecter. Ses réclamations et ses colis restent suivis.
+   */
   available:   boolean
   /**
    * Logo du transporteur (public/logos/carriers). `bleed` : le logo a son
@@ -62,7 +66,8 @@ export const DELIVERY_PROVIDERS = {
   ZIMOU: {
     label:       'Zimou Express',
     description: 'Société de livraison en Algérie. Connexion par token API.',
-    available:   true,
+    // Reporté : jamais testé avec un vrai colis livré.
+    available:   false,
     logo:        { src: '/logos/carriers/zimou.png' },
   },
   ECOTRACK: {
@@ -81,7 +86,9 @@ export const DELIVERY_PROVIDERS = {
   MDM: {
     label:       'MDM Express',
     description: 'Société de livraison en Algérie. Connexion par clé API et ID de boutique.',
-    available:   true,
+    // Mis de côté le 31/12/2026 : gestionnaire pour e-commerçants plutôt que
+    // société de livraison classique.
+    available:   false,
     // Logo horizontal (marque + « EXPRESS ») : marges réduites pour qu'il reste lisible.
     logo:        { src: '/logos/carriers/mdm.svg', tight: true },
   },

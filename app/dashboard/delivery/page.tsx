@@ -10,7 +10,7 @@ import { DeliveryProviderCard } from "@/components/delivery/DeliveryProviderCard
 import { getSessionServer } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { checkVendorAccess } from "@/lib/vendorGuard";
-import { AVAILABLE_DELIVERY_PROVIDER_KEYS, DELIVERY_PROVIDERS } from "@/lib/delivery/providers";
+import { DELIVERY_PROVIDER_KEYS, DELIVERY_PROVIDERS } from "@/lib/delivery/providers";
 import { listDeliveryIntegrations } from "@/lib/delivery/integrations";
 import { selectableEcotrackCompanies } from "@/lib/delivery/ecotrack/companies";
 import { connectDeliveryAction, disconnectDeliveryAction, enableTrackingAction } from "./actions";
@@ -25,6 +25,11 @@ export default async function DeliveryIntegrationPage() {
     ? await prisma.vendor.findUnique({ where: { userId: session.user.id }, select: { id: true } })
     : null;
   const integrations = vendor ? await listDeliveryIntegrations(vendor.id) : [];
+  // Transporteur masqué (`available: false`) : gardé seulement s'il est encore
+  // connecté, pour que le marchand puisse le déconnecter.
+  const rows = DELIVERY_PROVIDER_KEYS
+    .map((provider) => ({ provider, integration: integrations.find((i) => i.provider === provider) ?? null }))
+    .filter(({ provider, integration }) => DELIVERY_PROVIDERS[provider].available || integration !== null);
   // Sociétés Ecotrack proposées : calculées ici (la démo, hors production seulement).
   const ecotrackChoices = selectableEcotrackCompanies().map((c) => ({ value: c.key, label: c.name }));
 
@@ -38,12 +43,12 @@ export default async function DeliveryIntegrationPage() {
       {/* Une liste de réglages : une ligne par transporteur, ordre fixe (une
           connexion ne déplace pas la ligne ni son message de confirmation). */}
       <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-card border border-line bg-surface p-0">
-        {AVAILABLE_DELIVERY_PROVIDER_KEYS.map((provider) => (
+        {rows.map(({ provider, integration }) => (
           <li key={provider}>
             <DeliveryProviderCard
               provider={provider}
               info={DELIVERY_PROVIDERS[provider]}
-              integration={integrations.find((i) => i.provider === provider) ?? null}
+              integration={integration}
               connectAction={connectDeliveryAction}
               disconnectAction={disconnectDeliveryAction}
               enableTrackingAction={enableTrackingAction}

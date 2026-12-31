@@ -84,9 +84,9 @@ afterEach(() => {
 // ── Enregistrement ───────────────────────────────────────────────────────────
 
 describe('enregistrement', () => {
-  it('catalogue : « Zimou Express », proposé au marchand', () => {
-    expect(DELIVERY_PROVIDERS.ZIMOU).toMatchObject({ label: 'Zimou Express', available: true })
-    expect(AVAILABLE_DELIVERY_PROVIDER_KEYS).toContain('ZIMOU')
+  it('catalogue : « Zimou Express », masqué (reporté)', () => {
+    expect(DELIVERY_PROVIDERS.ZIMOU).toMatchObject({ label: 'Zimou Express', available: false })
+    expect(AVAILABLE_DELIVERY_PROVIDER_KEYS).not.toContain('ZIMOU')
   })
 
   it('registre : capacités validées, étapes manuelles existantes, pas de webhook', () => {

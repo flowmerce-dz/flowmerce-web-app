@@ -44,7 +44,7 @@ export async function connectDeliveryAction(
   provider: string,
   formData: FormData,
 ): Promise<DeliveryActionResult> {
-  // Transporteur pas encore prêt (catalogue `available: false`) : connexion refusée.
+  // Transporteur pas encore prêt ou mis de côté (catalogue `available: false`) : connexion refusée.
   if (!isAvailableDeliveryProvider(provider)) return { ok: false, error: GENERIC_ERROR };
   try {
     const vendorId = await currentVendorId();

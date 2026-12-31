@@ -105,10 +105,10 @@ afterEach(() => {
 // ── Enregistrement ───────────────────────────────────────────────────────────
 
 describe('enregistrement', () => {
-  it('catalogue : MDM Express proposé, avec son logo, documentation liée', () => {
-    expect(DELIVERY_PROVIDERS.MDM).toMatchObject({ label: 'MDM Express', available: true })
+  it('catalogue : MDM Express masqué (mis de côté), logo et documentation gardés', () => {
+    expect(DELIVERY_PROVIDERS.MDM).toMatchObject({ label: 'MDM Express', available: false })
     expect(DELIVERY_PROVIDERS.MDM).toMatchObject({ logo: { src: '/logos/carriers/mdm.svg', tight: true } })
-    expect(AVAILABLE_DELIVERY_PROVIDER_KEYS).toContain('MDM')
+    expect(AVAILABLE_DELIVERY_PROVIDER_KEYS).not.toContain('MDM')
     expect(CARRIER_API_SUMMARIES.MDM).toMatchObject({ baseUrl: MDM_API_BASE, tracking: 'polling', docs: ['mdm-api'] })
     expect(DELIVERY_DOCS['mdm-api']).toMatchObject({ file: 'mdm-api.md' })
   })
