@@ -18,6 +18,10 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
  *                            désigne à elle seule un client identifiable.
  *   · /mes-retours/lien/<jeton>  lien WhatsApp « Détails » : il ouvre
  *                            l'historique des retours d'un client.
+ *   · /auth/nouveau-mot-de-passe/<jeton>  lien « mot de passe oublié » : il
+ *                            permet de changer le mot de passe d'un compte.
+ *   · /invite/<jeton>        lien d'invitation : il permet d'activer un compte
+ *                            marchand et d'en choisir le mot de passe.
  *   · /dashboard/claims/<id> et /admin/clients/<id> — identifiants internes
  *                            de réclamation et de vendeur.
  *
@@ -36,6 +40,8 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
 const REDACTED: { pattern: RegExp; replacement: string }[] = [
   { pattern: /^\/return\/[^/]+/,                replacement: '/return/[token]' },
   { pattern: /^\/mes-retours\/lien\/[^/]+/,     replacement: '/mes-retours/lien/[token]' },
+  { pattern: /^\/auth\/nouveau-mot-de-passe\/[^/]+/, replacement: '/auth/nouveau-mot-de-passe/[token]' },
+  { pattern: /^\/invite\/[^/]+/,                replacement: '/invite/[token]' },
   { pattern: /^\/dashboard\/claims\/[^/]+/,     replacement: '/dashboard/claims/[claimId]' },
   { pattern: /^\/admin\/clients\/[^/]+/,        replacement: '/admin/clients/[vendorId]' },
 ]

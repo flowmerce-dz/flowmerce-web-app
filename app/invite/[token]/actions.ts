@@ -2,21 +2,18 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { newPasswordSchema, PASSWORD_MISMATCH_MESSAGE } from "@/lib/password-rules";
 import { acceptInvitation } from "@/lib/services/invitation";
 import { vendorCategoriesSchema } from "@/lib/vendor-categories";
 
 const ActivationSchema = z
   .object({
-    password: z
-      .string()
-      .min(8, "8 caractères minimum.")
-      // Au-delà, bcrypt ignore les octets suivants.
-      .max(72, "72 caractères maximum."),
+    password: newPasswordSchema,
     confirm: z.string(),
     categories: vendorCategoriesSchema,
   })
   .refine((d) => d.password === d.confirm, {
-    message: "Les deux mots de passe ne correspondent pas.",
+    message: PASSWORD_MISMATCH_MESSAGE,
     path: ["confirm"],
   });
 

@@ -69,6 +69,8 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
+  // Retour de /auth/nouveau-mot-de-passe après un changement réussi.
+  const passwordReset = searchParams.get("reset") === "1";
   // Retour demandé avant la connexion : une demande d'autorisation partenaire
   // (lien relatif posé par /connect/authorize) ou une page du tableau de bord
   // (URL absolue posée par le proxy). Calculé à l'envoi, revalidé par loginAction.
@@ -123,6 +125,13 @@ function LoginForm() {
         </p>
       )}
 
+      {passwordReset && !error && (
+        <p role="status" className={`mb-6 ${AUTH_NOTICE_OK}`}>
+          <CheckCircle2 size={16} className="mt-px shrink-0" aria-hidden />
+          Mot de passe modifié. Connectez-vous avec le nouveau.
+        </p>
+      )}
+
       {error && (
         <p role="alert" className={`mb-6 ${AUTH_NOTICE_ERROR}`}>
           <AlertCircle size={16} className="mt-px shrink-0" aria-hidden />
@@ -174,6 +183,11 @@ function LoginForm() {
               {showPassword ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
             </button>
           </div>
+          <p className="mt-2 text-right text-[13px]">
+            <Link href="/auth/mot-de-passe-oublie" className={AUTH_LINK}>
+              Mot de passe oublié ?
+            </Link>
+          </p>
         </div>
 
         <button type="submit" disabled={loading} className={`${AUTH_BTN_PRIMARY} mt-1 w-full`}>

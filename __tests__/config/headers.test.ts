@@ -14,11 +14,12 @@ const PRIVATE_HEADERS = [
 ]
 
 describe('next.config headers()', () => {
-  it('ajoute les règles de /mes-retours puis des partenaires après la règle générale, inchangée', async () => {
+  it('ajoute les règles de /mes-retours, du mot de passe oublié, des invitations puis des partenaires après la règle générale, inchangée', async () => {
     const rules = await nextConfig.headers!()
     expect(rules.map((r) => r.source)).toEqual([
       '/:path*', '/(.*)',
       '/mes-retours', '/mes-retours/:path*',
+      '/auth/nouveau-mot-de-passe/:path*', '/invite/:path*',
       '/connect/:path*', '/api/partners/:path*',
     ])
 

@@ -31,6 +31,10 @@ model User {
   passwordSetupCodeExpiresAt DateTime?
   passwordSetupCodeAttempts  Int       @default(0)
 
+  // Dernier changement par « Mot de passe oublié ». Copié dans le JWT à la
+  // connexion : une session dont la date diffère est fermée (lib/auth-callbacks.ts).
+  passwordChangedAt DateTime?
+
   @@index([role])
 }
 

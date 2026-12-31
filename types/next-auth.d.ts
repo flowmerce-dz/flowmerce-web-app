@@ -13,6 +13,8 @@ declare module "next-auth" {
     authMethod?: AuthMethod;
     partnerAppId?: string | null;
     partnerLinkId?: string | null;
+    /** `User.passwordChangedAt` lu à la connexion (ms, epoch). */
+    passwordChangedAt?: number;
   }
 
   interface Session {
@@ -42,5 +44,10 @@ declare module "next-auth/jwt" {
     partnerCheckedAt?: number | null;
     /** Ouverture d'une session partenaire (ms, epoch) : elle dure 12 heures au plus. */
     partnerOpenedAt?: number | null;
+    /**
+     * `User.passwordChangedAt` connu à la connexion (ms, epoch). Absent (jeton
+     * d'avant ce champ) vaut null : le mot de passe n'avait jamais changé.
+     */
+    passwordChangedAt?: number | null;
   }
 }

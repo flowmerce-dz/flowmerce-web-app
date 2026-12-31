@@ -76,6 +76,11 @@ export interface SendEmailInput {
    * les envois au client final sont soumis à lib/notifications-switch.ts.
    */
   audience:     NotificationAudience
+  /**
+   * Échec journalisé sans adresse ni message d'erreur (le SMTP y cite le
+   * destinataire). Toujours le cas de l'adresse d'un client final.
+   */
+  privateLog?:  boolean
 }
 
 /**
@@ -91,6 +96,7 @@ export async function sendEmail({
   replyTo = DEFAULT_REPLY_TO,
   attachments,
   audience,
+  privateLog = false,
 }: SendEmailInput): Promise<void> {
   // Envoi au client final coupé (lib/notifications-switch.ts) : rien ne part.
   // L'erreur est levée, et non avalée, pour qu'aucun appelant ne croie
@@ -112,9 +118,20 @@ export async function sendEmail({
     })
   } catch (err) {
     // Adresse d'un client final jamais journalisée (donnée personnelle).
-    log.error('email.send_error', { ...(audience === 'customer' ? {} : { to }), audience, subject, err: String(err) })
+    log.error('email.send_error', {
+      ...(audience === 'customer' || privateLog ? {} : { to }),
+      audience,
+      subject,
+      err: privateLog ? smtpErrorCode(err) : String(err),
+    })
     throw err
   }
+}
+
+/** Code nodemailer (ex. EAUTH) ou nom de l'erreur, jamais son message. */
+function smtpErrorCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : err instanceof Error ? err.name : 'unknown'
 }
 
 /** Échappe une valeur avant de l'insérer dans du HTML. */

@@ -15,7 +15,10 @@ export type LoginTicketRejection = 'invalid' | 'expired' | 'used' | 'revoked'
 export type ConsumeLoginTicketResult =
   | {
       ok: true
-      user: { id: string; email: string; name: string; role: Role; vendorId: string; vendorStatus: VendorStatus }
+      user: {
+        id: string; email: string; name: string; role: Role; vendorId: string; vendorStatus: VendorStatus
+        passwordChangedAt: Date | null
+      }
       partnerAppId: string
       linkId: string
     }
@@ -127,6 +130,7 @@ export async function consumeLoginTicket(rawTicket: string): Promise<ConsumeLogi
       role:         vendor.user.role,
       vendorId:     vendor.id,
       vendorStatus: vendor.status,
+      passwordChangedAt: vendor.user.passwordChangedAt,
     },
     partnerAppId: link.partnerAppId,
     linkId:       link.id,

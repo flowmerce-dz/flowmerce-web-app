@@ -55,6 +55,15 @@ describe('sendEmail', () => {
   })
 })
 
+describe('privateLog', () => {
+  it('échec : ni adresse ni message du serveur dans le journal, l’erreur est relancée', async () => {
+    sendMail.mockRejectedValue(Object.assign(new Error('550 <amina@example.com> rejected'), { code: 'EENVELOPE' }))
+    const { sendEmail } = await import('@/lib/email')
+    await expect(sendEmail({ ...message, to: 'amina@example.com', audience: 'vendor', privateLog: true })).rejects.toThrow()
+    expect(mockLog.error).toHaveBeenCalledWith('email.send_error', { audience: 'vendor', subject: 'Sujet', err: 'EENVELOPE' })
+  })
+})
+
 describe('withNoReplyFooter', () => {
   it('ajoute la mention « envoi seul » et l’adresse de contact à la version texte', async () => {
     const { withNoReplyFooter } = await import('@/lib/email')
