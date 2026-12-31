@@ -97,7 +97,7 @@ beforeEach(() => {
   zr    = createFakeZr()
   yal   = createFakeYalidine()
   zimou = createFakeZimou()
-  eco   = createFakeEcotrack({ 'anderson.ecotrack.dz': FAKE_ECOTRACK_TOKEN })
+  eco   = createFakeEcotrack({ 'anderson-ecommerce.ecotrack.dz': FAKE_ECOTRACK_TOKEN })
   noest = createFakeNoest()
   vi.stubGlobal('fetch', vi.fn(routedFetch))
   h.ingest.mockResolvedValue({

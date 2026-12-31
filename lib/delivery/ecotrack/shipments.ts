@@ -18,7 +18,8 @@
 //      not_found ; plusieurs : multiple (PARCEL_NOT_FOUND dans les deux cas).
 //      Commande trouvée : son historique est lu (get/tracking/info) pour la
 //      date de livraison. Commandes archivées : exclues de get/orders (doc) ;
-//      au-delà des pages lues ou de la fenêtre, la commande est introuvable.
+//      hors de la fenêtre, la commande est introuvable. Pages restées non lues
+//      sans correspondance : `incomplete`, donc UNVERIFIED (absence non prouvée).
 //   3. Retourné : statut `retour_*`.
 //      Livré : activité `livred` dans l'historique, ou statut
 //      livre_non_encaisse / encaisse_non_paye / paiements_prets /

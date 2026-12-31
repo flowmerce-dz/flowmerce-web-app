@@ -66,6 +66,7 @@ const multiple:  OriginalShipmentLookup = { status: 'multiple', count: 2 }
 const failed  = (code: 'unreachable' | 'unauthorized' | 'timeout' = 'unreachable'): OriginalShipmentLookup =>
   ({ status: 'error', code, parcel: null })
 const trackingMissing: OriginalShipmentLookup = { status: 'unverified', reason: 'tracking_missing', parcel: null, customerPhones: null }
+const incomplete: OriginalShipmentLookup = { status: 'incomplete', code: 'search_truncated', parcel: null }
 const refMismatch: OriginalShipmentLookup = {
   status: 'unverified', reason: 'reference_mismatch',
   parcel: { externalParcelId: 'NST-9', trackingNumber: 'NST-9' }, customerPhones: ['0661000000'],
@@ -161,6 +162,7 @@ describe('decideClaimShipment', () => {
   it.each([
     ['en erreur', failed()],
     ['`unverified`', trackingMissing],
+    ['`incomplete`', incomplete],
   ])('5. retourné, un autre %s : UNVERIFIED (le produit a pu partir ailleurs)', (_l, other) => {
     expect(decideClaimShipment([l('YALIDINE', returned()), l('MDM', other)]))
       .toEqual({ kind: 'ambiguous', reason: 'returned_uncertain', provider: 'YALIDINE' })
@@ -194,7 +196,23 @@ describe('decideClaimShipment', () => {
     expect(decideClaimShipment(lookups)).toMatchObject({ kind: 'error', reason: 'credentials_unreadable' })
   })
 
-  it('8. introuvable partout : PARCEL_NOT_FOUND ; `multiple` seul reste introuvable', () => {
+  it('8. recherche tronquée, sans colis ailleurs : ambigu (UNVERIFIED), jamais introuvable', () => {
+    const truncated = { kind: 'ambiguous', reason: 'search_truncated', provider: 'ECOTRACK' }
+    expect(decideClaimShipment([l('ECOTRACK', incomplete)])).toEqual(truncated)
+    expect(decideClaimShipment([l('YALIDINE', notFound), l('ECOTRACK', incomplete), l('ZR_EXPRESS', multiple)])).toEqual(truncated)
+    expect(decideClaimShipment([l('ECOTRACK', incomplete), l('YALIDINE', notFound)], { hint: 'YALIDINE' }))
+      .toEqual({ ...truncated, provider: 'YALIDINE' })
+  })
+
+  it('8. recherche tronquée chez l’un : un colis livré ou en cours, ou une erreur, chez l’autre prime', () => {
+    expect(decideClaimShipment([l('ECOTRACK', incomplete), l('MDM', delivered())]))
+      .toMatchObject({ kind: 'retained', rule: 'single_delivered', provider: 'MDM' })
+    expect(decideClaimShipment([l('ECOTRACK', incomplete), l('MDM', inTransit())]))
+      .toMatchObject({ kind: 'blocked', code: 'PARCEL_NOT_DELIVERED' })
+    expect(decideClaimShipment([l('ECOTRACK', incomplete), l('MDM', failed())])).toMatchObject({ kind: 'error', provider: 'MDM' })
+  })
+
+  it('9. introuvable partout : PARCEL_NOT_FOUND ; `multiple` seul reste introuvable', () => {
     expect(decideClaimShipment([l('YALIDINE', notFound), l('MDM', notFound)]))
       .toEqual({ kind: 'not_found', provider: 'YALIDINE', reason: 'not_found' })
     expect(decideClaimShipment([l('YALIDINE', notFound), l('ZR_EXPRESS', multiple)], { hint: 'YALIDINE' }))
@@ -297,6 +315,21 @@ describe('verifyClaimShipment, plusieurs transporteurs', () => {
     connect({ YALIDINE: notFound, MDM: notFound })
     expect(await verifyClaimShipment(input())).toMatchObject({
       shipment: { verificationStatus: 'PARCEL_NOT_FOUND', provider: 'YALIDINE', verifiedAt: expect.any(Date) },
+    })
+  })
+
+  it('recherche tronquée seule : UNVERIFIED, réclamation créée sans colis', async () => {
+    connect({ ECOTRACK: incomplete })
+    expect(await verifyClaimShipment(input())).toMatchObject({
+      outcome: 'recorded',
+      shipment: { provider: 'ECOTRACK', verificationStatus: 'UNVERIFIED', externalParcelId: null, trackingNumber: null, verifiedAt: null },
+    })
+  })
+
+  it('recherche tronquée chez l’un, colis livré chez l’autre : le colis livré est retenu', async () => {
+    connect({ ECOTRACK: incomplete, MDM: delivered() })
+    expect(await verifyClaimShipment(input())).toMatchObject({
+      shipment: { provider: 'MDM', verificationStatus: 'VERIFIED', externalParcelId: 'PCL-1' },
     })
   })
 

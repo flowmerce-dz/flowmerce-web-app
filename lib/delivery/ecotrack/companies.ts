@@ -9,7 +9,8 @@
 // ⚠️ ADRESSES À VÉRIFIER : liste de départ issue d'une source NON officielle
 // (Ecotrack ne publie pas la liste de ses sociétés clientes). Vérifier chaque
 // hôte avec scripts/check-ecotrack-hosts.ts avant la mise en production, et
-// confirmer auprès de chaque société.
+// confirmer auprès de chaque société. Dernier contrôle : 31/12/2026, résultats
+// et sociétés retirées dans docs/livraison/ecotrack-api.md §2.
 //
 // Données publiques, sans secret ni import serveur : importable côté client.
 //
@@ -29,18 +30,16 @@ export interface EcotrackCompany {
 }
 
 export const ECOTRACK_COMPANIES = [
-  { key: 'anderson',       name: 'Anderson Delivery', host: 'anderson.ecotrack.dz' },
+  { key: 'anderson',       name: 'Anderson Delivery', host: 'anderson-ecommerce.ecotrack.dz' },
   { key: 'areex',          name: 'Areex',             host: 'areex.ecotrack.dz' },
   { key: 'ba_consult',     name: 'BA Consult',        host: 'bacexpress.ecotrack.dz' },
-  { key: 'conexlog',       name: 'Conexlog',          host: 'app.conexlog-dz.com' },
   { key: 'coyote_express', name: 'Coyote Express',    host: 'coyoteexpressdz.ecotrack.dz' },
-  // ⚠️ Une autre source donne platform.dhd-dz.com : à vérifier en priorité.
-  { key: 'dhd',            name: 'DHD',               host: 'dhd.ecotrack.dz' },
+  // L'ancienne adresse, dhd.ecotrack.dz, redirige (301) vers celle-ci.
+  { key: 'dhd',            name: 'DHD',               host: 'platform.dhd-dz.com' },
   { key: 'distazero',      name: 'Distazero',         host: 'distazero.ecotrack.dz' },
   { key: '48hr',           name: '48Hr Livraison',    host: '48hr.ecotrack.dz' },
   { key: 'fret_direct',    name: 'FRET.Direct',       host: 'fret.ecotrack.dz' },
   { key: 'golivri',        name: 'GOLIVRI',           host: 'golivri.ecotrack.dz' },
-  { key: 'mono_hub',       name: 'Mono Hub',          host: 'mono.ecotrack.dz' },
   { key: 'msm_go',         name: 'MSM Go',            host: 'msmgo.ecotrack.dz' },
   { key: 'negmar_express', name: 'Negmar Express',    host: 'negmar.ecotrack.dz' },
   { key: 'packers',        name: 'Packers',           host: 'packers.ecotrack.dz' },
@@ -51,7 +50,8 @@ export const ECOTRACK_COMPANIES = [
   { key: 'salva',          name: 'Salva Delivery',    host: 'salvadelivery.ecotrack.dz' },
   { key: 'speed_delivery', name: 'Speed Delivery',    host: 'speeddelivery.ecotrack.dz' },
   { key: 'tsl_express',    name: 'TSL Express',       host: 'tsl.ecotrack.dz' },
-  { key: 'worldexpress',   name: 'WorldExpress',      host: 'worldexpress.ecotrack.dz' },
+  // ⚠️ Non confirmé avec un vrai compte (l'ancienne, worldexpress.ecotrack.dz, répond 404).
+  { key: 'worldexpress',   name: 'WorldExpress',      host: 'world-express.ecotrack.dz' },
   // Compte de démonstration (docs/livraison/ecotrack-api.md §1) : jamais en production.
   { key: 'ecotrack_demo',  name: 'Ecotrack DEMO',     host: 'mono2.ecotrack.dz', demo: true },
 ] as const satisfies readonly EcotrackCompany[]

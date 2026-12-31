@@ -292,12 +292,13 @@ export function readTokenCheck(raw: unknown): TokenCheck | null {
 
 export type VerifyCredentialsResult =
   | { ok: true; accountName: null }
-  | { ok: false; reason: 'invalid_key' | 'not_allowed' | 'rate_limited' | 'unreachable' | 'unexpected' }
+  | { ok: false; reason: 'invalid_key' | 'not_allowed' | 'api_not_found' | 'rate_limited' | 'unreachable' | 'unexpected' }
 
 /**
  * GET validate/token?api_token= sur l'hôte de la société (doc §2), Bearer
  * aussi envoyé. VALID_TOKEN : accepté ; INVALID_TOKEN ou 401/403 : refusé ;
- * TOKEN_NOT_ALLOWED : token sans accès API. Aucun nom de compte n'est
+ * TOKEN_NOT_ALLOWED : token sans accès API ; 404 : pas d'API à l'adresse de la
+ * liste (companies.ts), que le marchand ne peut pas corriger. Aucun nom de compte n'est
  * documenté : aucun n'est lu. Ne lève jamais.
  */
 export async function verifyEcotrackToken(auth: EcotrackAuth): Promise<VerifyCredentialsResult> {
@@ -311,6 +312,7 @@ export async function verifyEcotrackToken(auth: EcotrackAuth): Promise<VerifyCre
     }
   } catch (err) {
     if (!(err instanceof EcotrackError)) return { ok: false, reason: 'unexpected' }
+    if (err.status === 404) return { ok: false, reason: 'api_not_found' }
     switch (err.code) {
       case 'unauthorized': return { ok: false, reason: 'invalid_key' }
       case 'rate_limited': return { ok: false, reason: 'rate_limited' }

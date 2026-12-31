@@ -54,8 +54,8 @@ import { customerLogisticsText } from '@/lib/services/logistics-notification'
 import { customerLogisticsMessage } from '@/lib/telegram/messages'
 import type { OperationInput } from '@/lib/delivery/types'
 
-const ANDERSON  = 'anderson.ecotrack.dz'
-const DHD       = 'dhd.ecotrack.dz'
+const ANDERSON  = 'anderson-ecommerce.ecotrack.dz'
+const DHD       = 'platform.dhd-dz.com'
 const DHD_TOKEN = 'dhd_token_' + 'd'.repeat(40)
 const CREDS     = { company: 'anderson', apiToken: FAKE_ECOTRACK_TOKEN, selfValidate: false }
 const SELF      = { ...CREDS, selfValidate: true }
@@ -123,14 +123,13 @@ describe('enregistrement', () => {
     expect(ecotrackAdapter.stopdeskOnly).toBeFalsy()
   })
 
-  it('liste : 22 sociétés + DEMO, clés uniques, hôtes nus, API https://<hôte>/api/v1/', () => {
-    expect(ECOTRACK_COMPANIES).toHaveLength(23)
-    expect(new Set(ECOTRACK_COMPANIES.map((c) => c.key)).size).toBe(23)
+  it('liste : 20 sociétés + DEMO, clés uniques, hôtes nus, API https://<hôte>/api/v1/', () => {
+    expect(ECOTRACK_COMPANIES).toHaveLength(21)
+    expect(new Set(ECOTRACK_COMPANIES.map((c) => c.key)).size).toBe(21)
     for (const c of ECOTRACK_COMPANIES) expect(c.host).toMatch(/^[a-z0-9.-]+\.[a-z]{2,}$/)
     expect(ecotrackCompany('anderson')).toMatchObject({ name: 'Anderson Delivery', host: ANDERSON })
     expect(ecotrackCompany('dhd')).toMatchObject({ name: 'DHD', host: DHD })
-    expect(ecotrackCompany('conexlog')?.host).toBe('app.conexlog-dz.com')
-    expect(ecotrackApiBaseUrl(ecotrackCompany('worldexpress')!)).toBe('https://worldexpress.ecotrack.dz/api/v1/')
+    expect(ecotrackApiBaseUrl(ecotrackCompany('worldexpress')!)).toBe('https://world-express.ecotrack.dz/api/v1/')
     expect(ecotrackCompany('inconnue')).toBeUndefined()
   })
 
@@ -139,7 +138,7 @@ describe('enregistrement', () => {
     expect(selectableEcotrackCompanies().map((c) => c.key)).toContain('ecotrack_demo')
     vi.stubEnv('VERCEL_ENV', 'production')
     expect(selectableEcotrackCompanies().map((c) => c.key)).not.toContain('ecotrack_demo')
-    expect(selectableEcotrackCompanies()).toHaveLength(22)
+    expect(selectableEcotrackCompanies()).toHaveLength(20)
     vi.stubEnv('VERCEL_ENV', '')
     vi.stubEnv('NODE_ENV', 'production')
     expect(selectableEcotrackCompanies().map((c) => c.key)).not.toContain('ecotrack_demo')
@@ -193,7 +192,7 @@ describe('identifiants', () => {
 
   it('URL résolue toujours sous https://<hôte de la liste>/api/v1/', () => {
     const company = ecotrackCompany('anderson')!
-    expect(resolveEcotrackUrl(company, 'get/orders')?.toString()).toBe('https://anderson.ecotrack.dz/api/v1/get/orders')
+    expect(resolveEcotrackUrl(company, 'get/orders')?.toString()).toBe('https://anderson-ecommerce.ecotrack.dz/api/v1/get/orders')
     expect(resolveEcotrackUrl(company, 'https://evil.example/api/v1/get/orders')).toBeNull()
     // Chemin « //hôte » : relu comme un chemin relatif, jamais comme un autre hôte.
     expect(resolveEcotrackUrl(company, '//evil.example/x')?.host).toBe(ANDERSON)
@@ -203,7 +202,7 @@ describe('identifiants', () => {
   it('affichage : société et hôte, token masqué, mode de validation', () => {
     const shown = ecotrackAdapter.display(SELF)
     expect(shown).toEqual([
-      { label: 'Société',    value: 'Anderson Delivery (anderson.ecotrack.dz)' },
+      { label: 'Société',    value: 'Anderson Delivery (anderson-ecommerce.ecotrack.dz)' },
       { label: 'Token API',  value: `••••••••${FAKE_ECOTRACK_TOKEN.slice(-4)}` },
       { label: 'Validation', value: 'Par vous, dans Ecotrack' },
     ])
@@ -219,13 +218,13 @@ describe('connexion : GET /api/v1/validate/token', () => {
     expect(await ecotrackAdapter.verify(CREDS)).toEqual({ ok: true, accountName: null })
     expect(fake.state.requests).toHaveLength(1)
     const [req] = fake.state.requests
-    expect(`${req.method} ${req.url.origin}${req.url.pathname}`).toBe('GET https://anderson.ecotrack.dz/api/v1/validate/token')
+    expect(`${req.method} ${req.url.origin}${req.url.pathname}`).toBe('GET https://anderson-ecommerce.ecotrack.dz/api/v1/validate/token')
     expect(req.url.searchParams.get('api_token')).toBe(FAKE_ECOTRACK_TOKEN)
     expect(req.headers.get('authorization')).toBe(`Bearer ${FAKE_ECOTRACK_TOKEN}`)
     expect(req.headers.get('accept')).toBe('application/json')
   })
 
-  it('choix de société : DHD appelle dhd.ecotrack.dz ; le token d’Anderson y est refusé', async () => {
+  it('choix de société : DHD appelle platform.dhd-dz.com ; le token d’Anderson y est refusé', async () => {
     expect(await ecotrackAdapter.verify({ ...CREDS, company: 'dhd', apiToken: DHD_TOKEN })).toEqual({ ok: true, accountName: null })
     expect(fake.state.requests[0].url.host).toBe(DHD)
     expect(await ecotrackAdapter.verify({ ...CREDS, company: 'dhd' })).toEqual({
@@ -251,6 +250,16 @@ describe('connexion : GET /api/v1/validate/token', () => {
     expect(readTokenCheck({ a: 'VALID_TOKEN', b: 'INVALID_TOKEN' })).toBeNull()
     fake.state.tokenCheck[ANDERSON] = { ok: true }
     expect(await ecotrackAdapter.verify(CREDS)).toMatchObject({ ok: false, reason: 'unexpected' })
+  })
+
+  it('404 (JSON ou HTML) : API introuvable à notre adresse, support Flowmerce, jamais « Réessayez »', async () => {
+    for (const body of [{ message: '' }, '<html>Not Found</html>']) {
+      fake.respond({ status: 404, body })
+      expect(await ecotrackAdapter.verify(CREDS)).toEqual({
+        ok: false, reason: 'api_not_found',
+        message: 'L’API Anderson Delivery est introuvable à l’adresse connue de Flowmerce. Contactez le support Flowmerce.',
+      })
+    }
   })
 
   it('injoignable, 5xx, lent : unreachable', async () => {
@@ -557,7 +566,7 @@ describe('vérification par parcours : get/orders paginé, correspondance exacte
 
   it('date de commande connue : même limite de 10 pages', async () => {
     fill(40 * 12)
-    expect(await verify({ orderDate: new Date('2026-11-20T10:00:00Z') })).toMatchObject({ shipment: { verificationStatus: 'PARCEL_NOT_FOUND' } })
+    expect(await verify({ orderDate: new Date('2026-11-20T10:00:00Z') })).toMatchObject({ shipment: { verificationStatus: 'UNVERIFIED' } })
     expect(fake.state.requests).toHaveLength(ECOTRACK_SEARCH_MAX_PAGES)
   })
 
@@ -606,10 +615,13 @@ describe('vérification par parcours : get/orders paginé, correspondance exacte
     expect(await verify()).toMatchObject({ shipment: { verificationStatus: 'PARCEL_NOT_FOUND', externalParcelId: null } })
   })
 
-  it('limite de pages : au plus 10 pages lues, la suite n’est pas parcourue', async () => {
+  it('limite de pages : 10 pages lues, colis au-delà → UNVERIFIED, jamais PARCEL_NOT_FOUND', async () => {
     fill(40 * 12)
     fake.state.orders.push(ecotrackOrder())
-    expect(await verify()).toMatchObject({ shipment: { verificationStatus: 'PARCEL_NOT_FOUND' } })
+    expect(await verify()).toMatchObject({
+      outcome: 'recorded', shipment: { verificationStatus: 'UNVERIFIED', externalParcelId: null, verifiedAt: null },
+    })
+    expect(h.mockLog.info).toHaveBeenCalledWith('delivery.claim_verification', expect.objectContaining({ reason: 'search_truncated' }))
     expect(fake.state.requests).toHaveLength(ECOTRACK_SEARCH_MAX_PAGES)
     expect(fake.state.requests.at(-1)!.url.searchParams.get('page')).toBe('10')
   })
