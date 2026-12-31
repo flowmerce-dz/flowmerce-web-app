@@ -76,7 +76,7 @@ Pour une opération logistique, la lecture est plus large : client, adresse de l
 
 ## 4. Échange, retour, renvoi
 
-Les trois corps sont construits à partir du colis d'origine et des choix du marchand. Règle : **aucun champ inventé** ; un champ facultatif sans valeur n'est pas envoyé (une valeur fictive provoque un `400`), un champ obligatoire manquant arrête la construction avant tout appel.
+Les trois corps sont construits à partir du colis d'origine et des choix du marchand. Règle : **aucun champ inventé**, sauf le poids et les dimensions (valeurs par défaut ci-dessous) ; un champ facultatif sans valeur n'est pas envoyé (une valeur fictive provoque un `400`), un champ obligatoire manquant arrête la construction avant tout appel.
 
 | Opération | Endpoint | Repris du colis d'origine | Réponse |
 |---|---|---|---|
@@ -85,6 +85,13 @@ Les trois corps sont construits à partir du colis d'origine et des choix du mar
 | Renvoi après réparation | `POST /parcels` | idem, sans `originalParcelId` | `id`, `trackingNumber`, `deliveryPrice`, `returnPrice` |
 
 Jamais envoyés : `stateId`, `hubStockId`. Description posée sur chaque opération : `Flowmerce – réclamation <10 derniers caractères de l'id>`. Poids par défaut quand le colis n'en porte pas : `ZR_DEFAULT_PARCEL_WEIGHT_KG` (1 kg).
+
+Dimensions du produit (échange et renvoi), première source qui porte les trois valeurs, toutes supérieures à 0 :
+
+- produit choisi au catalogue : catalogue ZR, puis colis d'origine, puis défaut ;
+- produit réclamé : colis d'origine, puis défaut.
+
+Défaut : `ZR_DEFAULT_PARCEL_DIMENSIONS_CM`, au format `longueurxlargeurxhauteur` en cm (`30x20x10` si la variable est absente ou invalide).
 
 ---
 
