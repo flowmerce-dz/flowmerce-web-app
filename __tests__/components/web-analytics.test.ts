@@ -14,6 +14,16 @@ describe('redact (Vercel Web Analytics)', () => {
     expect(out).toContain('/mes-retours/lien/[token]')
   })
 
+  it('masque le jeton du lien « mot de passe oublié »', () => {
+    expect(redact(ev('https://app.example.com/auth/nouveau-mot-de-passe/abc-DEF_123')).url)
+      .toBe('https://app.example.com/auth/nouveau-mot-de-passe/[token]')
+  })
+
+  it("masque le jeton du lien d'invitation", () => {
+    expect(redact(ev('https://app.example.com/invite/abc-DEF_123')).url)
+      .toBe('https://app.example.com/invite/[token]')
+  })
+
   it('laisse /mes-retours tel quel', () => {
     expect(redact(ev('https://app.example.com/mes-retours?lien=invalide')).url).toBe(
       'https://app.example.com/mes-retours?lien=invalide',

@@ -65,11 +65,16 @@ export function invitationUrl(token: string): string {
   return `${EMAIL_BASE_URL}/invite/${encodeURIComponent(token)}`
 }
 
-export async function sendInvitationEmail(to: { email: string; name: string }, token: string) {
+export async function sendInvitationEmail(
+  to: { email: string; name: string },
+  token: string,
+  { privateLog = false }: { privateLog?: boolean } = {},
+) {
   const url = invitationUrl(token)
   await sendEmail({
     to:      to.email,
     audience: 'vendor',
+    privateLog,
     subject: 'Votre compte Flowmerce est prêt',
     text: withNoReplyFooter([
       `Bonjour ${to.name},`,

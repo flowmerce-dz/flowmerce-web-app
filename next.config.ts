@@ -3,11 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Journal des requêtes de `next dev` (développement seulement) : il écrit l'URL
   // complète. Les URL qui portent un ticket, une demande de connexion, un jeton
-  // de retour ou celui du lien WhatsApp « Détails » en sont écartées ; les autres
-  // requêtes restent journalisées.
+  // de retour, celui du lien WhatsApp « Détails », du mot de passe oublié ou d'une
+  // invitation en sont écartées ; les autres requêtes restent journalisées.
   logging: {
     incomingRequests: {
-      ignore: [/^\/connect\/(authorize|entree)\?/, /^\/(api\/)?return\/ret_/, /^\/mes-retours\/lien\//],
+      ignore: [/^\/connect\/(authorize|entree)\?/, /^\/(api\/)?return\/ret_/, /^\/mes-retours\/lien\//, /^\/auth\/nouveau-mot-de-passe\//, /^\/invite\//],
     },
   },
 
@@ -72,6 +72,21 @@ const nextConfig: NextConfig = {
   },
   {
     source: '/mes-retours/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  // Mot de passe oublié et invitation : jeton du lien dans l'URL, mêmes règles.
+  {
+    source: '/auth/nouveau-mot-de-passe/:path*',
+    headers: [
+      { key: 'Cache-Control', value: 'no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ],
+  },
+  {
+    source: '/invite/:path*',
     headers: [
       { key: 'Cache-Control', value: 'no-store' },
       { key: 'Referrer-Policy', value: 'no-referrer' },

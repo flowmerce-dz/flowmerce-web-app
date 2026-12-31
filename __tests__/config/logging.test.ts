@@ -16,10 +16,12 @@ describe('next.config logging.incomingRequests', () => {
     expect(ignore('/connect/authorize?request=fmr_abcdefgh')).toBe(true)
     expect(ignore('/return/ret_abcdefgh')).toBe(true)
     expect(ignore('/api/return/ret_abcdefgh/vendor-info')).toBe(true)
+    expect(ignore('/auth/nouveau-mot-de-passe/abcdefgh')).toBe(true)
+    expect(ignore('/invite/abcdefgh')).toBe(true)
   })
 
   it('garde les autres requêtes dans le journal', () => {
-    for (const url of ['/dashboard', '/connect/erreur', '/connect/session-terminee', '/api/v1/returns', '/api/partners/token', '/auth/login']) {
+    for (const url of ['/dashboard', '/connect/erreur', '/connect/session-terminee', '/api/v1/returns', '/api/partners/token', '/auth/login', '/auth/mot-de-passe-oublie']) {
       expect(ignore(url)).toBe(false)
     }
   })

@@ -63,6 +63,8 @@ beforeEach(() => {
   vi.restoreAllMocks()
   h.linkFind.mockResolvedValue(activeLink())
   h.consume.mockResolvedValue(consumed)
+  // Mot de passe jamais changé : la date lue à chaque session est nulle.
+  h.userFind.mockResolvedValue({ passwordChangedAt: null })
 })
 
 describe('authorizePartnerTicket', () => {
@@ -163,6 +165,7 @@ describe('jwtCallback', () => {
         vi.spyOn(Date, 'now').mockReturnValue(now)
         expect(await jwtCallback({ token: { ...partnerToken(), partnerOpenedAt: OPENED, partnerCheckedAt: now } })).toBeNull()
         expect(h.linkFind).not.toHaveBeenCalled()
+        expect(h.userFind).not.toHaveBeenCalled()
       })
 
       it('jeton d’avant cette limite (sans date d’ouverture) → null : il faut rouvrir depuis la plateforme', async () => {
@@ -217,7 +220,7 @@ describe('jwtCallback', () => {
       })
     })
 
-    it('session mot de passe : aucun accès base', async () => {
+    it('session mot de passe : jamais de lecture du lien partenaire', async () => {
       const previous = baseToken({
         role: 'VENDOR', vendorId: 'v1', vendorStatus: 'APPROVED',
         authMethod: 'password', partnerAppId: null, partnerLinkId: null,
@@ -226,7 +229,7 @@ describe('jwtCallback', () => {
       expect(h.linkFind).not.toHaveBeenCalled()
     })
 
-    it('jeton antérieur aux plateformes (sans authMethod) : aucun accès base', async () => {
+    it('jeton antérieur aux plateformes (sans authMethod) : jamais de lecture du lien partenaire', async () => {
       const previous = baseToken({ role: 'VENDOR', vendorId: 'v1', vendorStatus: 'APPROVED' })
       expect(await jwtCallback({ token: { ...previous } })).toEqual(previous)
       expect(h.linkFind).not.toHaveBeenCalled()
@@ -237,6 +240,73 @@ describe('jwtCallback', () => {
       await jwtCallback({ token: baseToken(), user: user! })
       expect(h.linkFind).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('jwtCallback : mot de passe changé depuis l’ouverture de la session', () => {
+  const BEFORE = new Date('2026-12-01T10:00:00.000Z')
+  const AFTER  = new Date('2026-12-31T10:00:00.123Z')
+  const session = (over: Partial<JWT> = {}) => baseToken({
+    role: 'VENDOR', vendorId: 'v1', vendorStatus: 'APPROVED', authMethod: 'password',
+    partnerAppId: null, partnerLinkId: null, passwordChangedAt: null, ...over,
+  })
+  const partner = (over: Partial<JWT> = {}) => session({
+    authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'l1', partnerOpenedAt: Date.now(), ...over,
+  })
+
+  it('la connexion copie dans le jeton la date lue avec le mot de passe', async () => {
+    h.userFind.mockResolvedValue({
+      id: 'u1', email: 'a@b.dz', name: 'A', role: 'VENDOR', password: bcrypt.hashSync('bon-mot-de-passe', 4),
+      passwordChangedAt: AFTER, vendor: { id: 'v1', status: 'APPROVED' },
+    })
+    const user = await authorizePassword({ email: 'a@b.dz', password: 'bon-mot-de-passe' })
+    const token = await jwtCallback({ token: baseToken({ passwordChangedAt: BEFORE.getTime() }), user: user! })
+    expect(token!.passwordChangedAt).toBe(AFTER.getTime())
+    // Et la session ouverte après le changement est valable.
+    expect(await jwtCallback({ token: token! })).toEqual(token)
+  })
+
+  it('le ticket partenaire aussi', async () => {
+    h.consume.mockResolvedValue({ ...consumed, user: { ...consumed.user, passwordChangedAt: AFTER } })
+    const user = await authorizePartnerTicket({ ticket: 'fmt_abc' })
+    expect((await jwtCallback({ token: baseToken(), user: user! }))!.passwordChangedAt).toBe(AFTER.getTime())
+  })
+
+  it.each([
+    ['ouverte avant ce champ (jeton sans date)', undefined],
+    ['mot de passe jamais changé à la connexion', null],
+    ['mot de passe déjà changé une fois', BEFORE.getTime()],
+  ])('session %s → fermée après un changement', async (_n, known) => {
+    h.userFind.mockResolvedValue({ passwordChangedAt: AFTER })
+    expect(await jwtCallback({ token: session({ passwordChangedAt: known }) })).toBeNull()
+  })
+
+  it('session ouverte avant ce champ : valable tant que le mot de passe n’a pas changé', async () => {
+    const token = session({ passwordChangedAt: undefined })
+    expect(await jwtCallback({ token })).toEqual(token)
+  })
+
+  it('une seule lecture, par clé primaire', async () => {
+    await jwtCallback({ token: session() })
+    expect(h.userFind.mock.calls).toEqual([[{ where: { id: 'u1' }, select: { passwordChangedAt: true } }]])
+  })
+
+  it('session partenaire : fermée aussi, même avec un lien actif', async () => {
+    h.userFind.mockResolvedValue({ passwordChangedAt: AFTER })
+    expect(await jwtCallback({ token: partner() })).toBeNull()
+    expect(await jwtCallback({ token: partner({ passwordChangedAt: AFTER.getTime() }) })).not.toBeNull()
+  })
+
+  it('compte supprimé → session fermée', async () => {
+    h.userFind.mockResolvedValue(null)
+    expect(await jwtCallback({ token: session() })).toBeNull()
+  })
+
+  it('base indisponible → session gardée telle quelle, erreur journalisée sans email', async () => {
+    h.userFind.mockRejectedValue(new Error('db down vendeur@shop.dz'))
+    const token = session()
+    expect(await jwtCallback({ token })).toEqual(token)
+    expect(h.logError).toHaveBeenCalledWith('auth.password_check_error', { userId: 'u1', err: 'Error' })
   })
 })
 
