@@ -16,7 +16,7 @@ import { after } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { env } from '@/lib/env'
-import { findOrCreateFraudRecord, recomputeNetworkSignals } from '@/lib/fraud-score'
+import { recordClaim } from '@/lib/fraud-score'
 import { computeCustomerFraudScore } from '@/lib/services/customer-fraud-score'
 import { callMLPredict } from '@/lib/services/ml'
 import { applyMLDecision, returnReasonOf } from '@/lib/services/claim-decision'
@@ -206,18 +206,12 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   const orderLineKey      = orderLineKeyFor(shipment)
   const duplicateScope    = orderLineKey ? 'product' : 'order'
 
-  // 1. Fraud score
-  const { record: fraudRecord } = await findOrCreateFraudRecord(
-    customerEmailNorm,
-    customerPhoneNorm ?? undefined,
-  )
-
-  // 1 bis. Retours précédents expliqués par un problème collectif sur un
-  // produit : ils ne doivent pas pénaliser le client. Même calcul que
+  // 1. Fraud score, tel que le voit cette boutique. Les retours précédents
+  // expliqués par un problème collectif sur un produit ne doivent pas pénaliser
+  // le client. Même calcul que
   // /api/predict (computeCustomerFraudScore). Best-effort — un échec de
   // lecture retombe sur le score brut, exactement le comportement antérieur.
   const { adjusted, explanation } = await computeCustomerFraudScore(
-    fraudRecord,
     { email: customerEmailNorm, phone: customerPhoneNorm },
     { origin: 'ingestion', vendorId: input.vendor.id },
   )
@@ -225,7 +219,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
   const fraudScore  = adjusted.adjustedScore
   // Nombre RÉEL de retours (Customer_Past_Returns) : c'est un fait, il n'est
   // pas corrigé. Seuls le score et le drapeau « suspect » le sont.
-  const pastReturns = fraudRecord.totalClaims
+  const pastReturns = adjusted.pastReturns
 
   // Trace de l'ajustement, dans les logs (main n'a pas de colonne pour la
   // conserver sur la réclamation). Les retours d'autres boutiques n'y
@@ -356,10 +350,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         },
       })
 
-      await tx.customerFraudRecord.update({
-        where: { id: fraudRecord.id },
-        data:  { totalClaims: { increment: 1 }, lastClaimAt: new Date() },
-      })
+      await recordClaim(tx, { email: customerEmailNorm, phone: customerPhoneNorm })
 
       return created
     })
@@ -371,10 +362,7 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
     throw err
   }
 
-  // 4. Best-effort : recompute network signals + lastUsedAt apiKey
-  recomputeNetworkSignals(customerEmailNorm, customerPhoneNorm).catch((e) =>
-    log.error('claim_ingestion.recompute_network_error', { err: String(e) }),
-  )
+  // 4. Best-effort : lastUsedAt apiKey
   if (input.apiKeyId) {
     prisma.apiKey
       .update({ where: { id: input.apiKeyId }, data: { lastUsedAt: new Date() } })

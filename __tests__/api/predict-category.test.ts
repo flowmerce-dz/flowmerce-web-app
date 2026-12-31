@@ -21,9 +21,9 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/fraud-score', () => ({
-  findFraudRecord:         vi.fn(),
-  findOrCreateFraudRecord: vi.fn(),
-  computeFraudScore:       vi.fn(),
+  readCustomerActivity:      vi.fn(),
+  isKnownCustomer:           vi.fn(),
+  computeAdjustedFraudScore: vi.fn(),
 }))
 vi.mock('@/lib/services/ml', () => mockML)
 vi.mock('@/lib/api-key-auth', () => ({

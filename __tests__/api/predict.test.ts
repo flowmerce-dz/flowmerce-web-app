@@ -20,9 +20,10 @@ const mockPrisma = {
 }
 
 const mockFraud = {
-  findFraudRecord:         vi.fn(),
-  findOrCreateFraudRecord: vi.fn(),
-  computeFraudScore:       vi.fn(),
+  readCustomerActivity: vi.fn(),
+  isKnownCustomer:      vi.fn(),
+  recordClaim:          vi.fn(),
+  computeFraudScore:    vi.fn(),
   // Sans retour expliqué, score ajusté = score brut simulé. Avec remise : −5
   // par retour expliqué, comme la composante « nombre de retours ».
   computeAdjustedFraudScore: vi.fn((record: { totalClaims?: number }, discount: number) => {
@@ -94,6 +95,7 @@ function requete(body: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockFraud.isKnownCustomer.mockReturnValue(true)
   mockExplain.mockResolvedValue({ discount: 0, explained: [] })
   mockML.callMLPredict.mockResolvedValue({
     ok: true,
@@ -110,7 +112,7 @@ describe('POST /api/predict', () => {
     const { POST } = await import('@/app/api/predict/route')
     await POST(requete(corpsValide))
 
-    expect(mockFraud.findOrCreateFraudRecord).not.toHaveBeenCalled()
+    expect(mockFraud.recordClaim).not.toHaveBeenCalled()
     expect(mockPrisma.customerFraudRecord.create).not.toHaveBeenCalled()
   })
 
@@ -118,7 +120,7 @@ describe('POST /api/predict', () => {
     const { POST } = await import('@/app/api/predict/route')
     await POST(requete(corpsValide))
 
-    expect(mockFraud.findFraudRecord).not.toHaveBeenCalled()
+    expect(mockFraud.readCustomerActivity).not.toHaveBeenCalled()
   })
 
   // ── (b) Le Fraud_Score transmis n'est plus neutralisé ───────────────────
@@ -135,7 +137,7 @@ describe('POST /api/predict', () => {
   })
 
   it('remplace le score par celui du réseau quand le client est identifié', async () => {
-    mockFraud.findFraudRecord.mockResolvedValue({ id: 'fraud-1' })
+    mockFraud.readCustomerActivity.mockResolvedValue({ totalClaims: 1 })
     mockFraud.computeFraudScore.mockReturnValue(75)
 
     const { POST } = await import('@/app/api/predict/route')
@@ -143,15 +145,19 @@ describe('POST /api/predict', () => {
       requete({ ...corpsValide, customer_email: 'client@example.com' }),
     )).json()
 
-    expect(mockFraud.findFraudRecord).toHaveBeenCalledWith('client@example.com', undefined)
+    // Le score est celui que voit la boutique de la clé.
+    expect(mockFraud.readCustomerActivity).toHaveBeenCalledWith({ email: 'client@example.com', phone: null }, 'vendor-1')
     expect(body.fraud_score_applied).toEqual({ value: 75, source: 'flowmerce_network' })
   })
 
-  it('conserve le score transmis si le client est inconnu du réseau', async () => {
-    mockFraud.findFraudRecord.mockResolvedValue(null)
+  it('conserve le score transmis si le client est inconnu pour cette boutique', async () => {
+    mockFraud.readCustomerActivity.mockResolvedValue({ totalClaims: 0 })
+    mockFraud.isKnownCustomer.mockReturnValue(false)
+    mockFraud.computeFraudScore.mockReturnValue(0)
 
     const { POST } = await import('@/app/api/predict/route')
-    await POST(requete({ ...corpsValide, customer_email: 'inconnu@example.com' }))
+    const res = await POST(requete({ ...corpsValide, customer_email: 'inconnu@example.com' }))
+    expect((await res.json()).fraud_score_applied).toEqual({ value: 42, source: 'caller' })
 
     expect(mockML.callMLPredict).toHaveBeenCalledWith(
       expect.objectContaining({ Fraud_Score: 42 }),
@@ -161,7 +167,7 @@ describe('POST /api/predict', () => {
 
   // ── Ajustement par problème produit ─────────────────────────────────────
   it('applique le score ajusté par les retours expliqués, sans rien révéler de ces retours', async () => {
-    mockFraud.findFraudRecord.mockResolvedValue({ id: 'fraud-1', totalClaims: 4 })
+    mockFraud.readCustomerActivity.mockResolvedValue({ totalClaims: 4 })
     mockFraud.computeFraudScore.mockReturnValue(45)
     mockExplain.mockResolvedValue({
       discount: 2,
@@ -191,7 +197,7 @@ describe('POST /api/predict', () => {
   })
 
   it("retombe sur le score brut si la lecture des retours expliqués échoue", async () => {
-    mockFraud.findFraudRecord.mockResolvedValue({ id: 'fraud-1', totalClaims: 4 })
+    mockFraud.readCustomerActivity.mockResolvedValue({ totalClaims: 4 })
     mockFraud.computeFraudScore.mockReturnValue(45)
     mockExplain.mockRejectedValue(new Error('db down'))
 
@@ -210,7 +216,7 @@ describe('POST /api/predict', () => {
       expect.objectContaining({ origin: 'api_predict', vendorId: 'vendor-1' }),
     )
     // Toujours en lecture seule.
-    expect(mockFraud.findOrCreateFraudRecord).not.toHaveBeenCalled()
+    expect(mockFraud.recordClaim).not.toHaveBeenCalled()
     expect(mockPrisma.customerFraudRecord.create).not.toHaveBeenCalled()
   })
 

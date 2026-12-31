@@ -28,6 +28,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { findClaimIdsByPhone } from '@/lib/customer-lookup'
 import { hashApiKey } from '@/lib/utils'
 import { normalizeWhatsAppPhone } from '@/lib/whatsapp/client'
 import { extractReturnReason } from '@/lib/services/product-returns'
@@ -285,29 +286,6 @@ export type CustomerHistory = {
   claims:  CustomerClaim[]
 }
 
-/**
- * Variantes d'un numéro international, comparées aux numéros enregistrés
- * débarrassés de tout sauf les chiffres (« 0555 12 34 56 », « +213 555… »).
- */
-function phoneDigitVariants(phone: string): string[] {
-  const variants = new Set([phone, `00${phone}`])
-  if (phone.startsWith('213') && phone.length === 12) {
-    const national = phone.slice(3)
-    variants.add(`0${national}`).add(`2130${national}`).add(`002130${national}`)
-  }
-  return [...variants]
-}
-
-async function claimIdsForPhone(phone: string): Promise<string[]> {
-  const variants = phoneDigitVariants(phone)
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "Claim"
-    WHERE "customerPhone" IS NOT NULL
-      AND regexp_replace("customerPhone", '[^0-9]', '', 'g') IN (${Prisma.join(variants)})
-  `
-  return rows.map((r) => r.id)
-}
-
 function isDecided(status: string): boolean {
   return status === 'APPROVED' || status === 'REJECTED'
 }
@@ -316,7 +294,7 @@ export async function getCustomerHistory(c: CustomerContact): Promise<CustomerHi
   const where: Prisma.ClaimWhereInput =
     c.contactType === 'email'
       ? { customerEmail: emailFilter(c.contact) }
-      : { id: { in: await claimIdsForPhone(c.contact) } }
+      : { id: { in: await findClaimIdsByPhone(c.contact) } }
 
   const rows = await prisma.claim.findMany({
     where,

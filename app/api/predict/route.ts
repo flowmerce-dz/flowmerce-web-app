@@ -12,7 +12,6 @@ import { NextRequest, NextResponse }    from "next/server";
 import { Prisma }                        from "@prisma/client";
 import { prisma }                        from "@/lib/prisma";
 import { validateApiKey }                from "@/lib/api-key-auth";
-import { findFraudRecord }               from "@/lib/fraud-score";
 import { computeCustomerFraudScore }     from "@/lib/services/customer-fraud-score";
 import { callMLPredict }                 from "@/lib/services/ml";
 import { checkReturnPolicy }             from "@/lib/services/return-policy";
@@ -194,7 +193,9 @@ export async function POST(req: NextRequest) {
   // (une par appel, à email NULL) faisait grossir sans limite une table
   // interrogée par index sur email/téléphone (C-06).
   //
-  // Sans identification du client, le score fourni par l'appelant est conservé
+  // Sans identification du client, ou s'il est inconnu pour cette boutique (un
+  // refus d'une autre, non partagé, ne le rend pas connu : rien ici ne doit
+  // révéler qu'il existe), le score fourni par l'appelant est conservé
   // tel quel — il n'est plus écrasé par 0, ce qui neutralisait `Is_Suspicious`
   // et `fraud_score_bin` à chaque prédiction.
   //
@@ -205,13 +206,11 @@ export async function POST(req: NextRequest) {
   // appartenir à d'autres boutiques.
   let fraudScoreSource: "flowmerce_network" | "caller" | "default" = "caller";
   if (rawBody.customer_email || rawBody.customer_phone) {
-    const fraudRecord = await findFraudRecord(rawBody.customer_email, rawBody.customer_phone);
-    if (fraudRecord) {
-      const { adjusted } = await computeCustomerFraudScore(
-        fraudRecord,
-        { email: rawBody.customer_email, phone: rawBody.customer_phone },
-        { origin: "api_predict", vendorId: keyRecord.vendorId },
-      );
+    const { adjusted, known } = await computeCustomerFraudScore(
+      { email: rawBody.customer_email, phone: rawBody.customer_phone },
+      { origin: "api_predict", vendorId: keyRecord.vendorId },
+    );
+    if (known) {
       rawBody.Fraud_Score = adjusted.adjustedScore;
       fraudScoreSource = "flowmerce_network";
     }

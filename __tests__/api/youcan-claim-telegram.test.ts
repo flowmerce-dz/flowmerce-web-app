@@ -124,7 +124,6 @@ const h = vi.hoisted(() => {
           partnerApp:   k.partnerAppId ? { name: db.partnerApps.get(k.partnerAppId as string)!.name } : null,
         })),
     },
-    customerFraudRecord: { update: async () => ({}) },
     vendor: {
       findUnique: async ({ where, select }: { where: Row; select?: Row }) =>
         pick(db.vendors.find((v) => matches(v, where)), select),
@@ -220,10 +219,10 @@ vi.mock('@/lib/env', () => ({ env: h.env }))
 vi.mock('@/lib/logger', () => ({ log: h.log }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(async () => true) }))
 vi.mock('@/lib/fraud-score', () => ({
-  findOrCreateFraudRecord: vi.fn(async () => ({ record: { id: 'fraud-1', totalClaims: 0 }, matchedBy: 'email' })),
-  computeFraudScore:       vi.fn(() => 0),
+  readCustomerActivity:    vi.fn(async () => ({ totalClaims: 0, refusalPoints: 0, totalRefusals: 0, distinctVendors: 0 })),
+  isKnownCustomer:         vi.fn(() => false),
   computeAdjustedFraudScore: vi.fn(() => ({ rawScore: 0, adjustedScore: 0, pastReturns: 0, adjustedPastReturns: 0 })),
-  recomputeNetworkSignals: vi.fn(async () => undefined),
+  recordClaim:             vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/services/notification-log', () => ({ logNotification: h.logNotification }))
 vi.mock('@/lib/email', () => ({

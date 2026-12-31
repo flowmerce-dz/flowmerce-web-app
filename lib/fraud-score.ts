@@ -3,120 +3,115 @@
 // Réseau anti-fraude inter-vendeurs.
 //
 // Conception :
-//   - Chaque évènement (claim, refusal) est rattaché à un vendeur via vendorId.
-//   - Le score combine trois signaux pondérés :
+//   - Le score est calculé POUR une boutique, à partir des évènements
+//     enregistrés : /api/predict, l'ingestion d'une réclamation et report-refusal
+//     passent tous par `readCustomerActivity`.
+//   - Il combine trois signaux pondérés :
 //       • Quantité de claims  (signal local faible)
-//       • Quantité de refusals (signal local moyen)
+//       • Refus à la livraison visibles par cette boutique (signal local moyen,
+//         règles dans lib/refusal-rules.ts)
 //       • Diversité des vendeurs (signal cross-réseau le plus fort)
 //   - Un vendeur isolé ne peut pas pousser le score d'un client au-delà de ~70
 //     même en spammant : il faut la confirmation d'autres marchands pour atteindre 100.
-//   - Les refusals doivent être rattachés à une transaction réelle (cf.
-//     report-refusal/route.ts) ; on ne peut pas signaler un client jamais traité.
+//   - Un refus sans accord du client n'a aucun effet chez une autre boutique : il
+//     n'est jamais lu pour elle, et ne crée aucun dossier (un dossier relie un
+//     e-mail à un téléphone, ce qui se verrait dans son score).
 
+import type { Prisma, RefusalReport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import type { CustomerFraudRecord, Prisma, RefusalReport } from '@prisma/client'
+import { phoneIdentity } from '@/lib/phone'
+import {
+  contactOf,
+  findClaimRecords,
+  findClaimVendorIds,
+  findVisibleRefusals,
+  type CustomerIdentity,
+} from '@/lib/customer-lookup'
+import { summarizeRefusals, type RefusalReason } from '@/lib/refusal-rules'
 
-export type { CustomerFraudRecord }
+export type { CustomerIdentity }
 
 // ─────────────────────────────────────────────────────────────
-// findFraudRecord — lecture seule.
-//
-// Pour les appelants qui consultent un historique sans enregistrer d'évènement
-// (/api/predict). Créer une ligne à chaque consultation faisait croître sans
-// borne une table indexée sur email/téléphone, avec des lignes à email NULL
-// impossibles à rattacher à quiconque.
-//
-// Sans email ni téléphone, il n'y a rien à chercher : on retourne null plutôt
-// que de fabriquer un client vierge.
+// readCustomerActivity — lecture seule.
+// Ce que cette boutique peut savoir d'un client, à cette date.
 // ─────────────────────────────────────────────────────────────
-export async function findFraudRecord(
-  email?: string,
-  phone?: string,
-): Promise<CustomerFraudRecord | null> {
-  const normalizedEmail = email?.trim().toLowerCase() || undefined
-  const normalizedPhone = phone?.trim() || undefined
-
-  if (normalizedEmail) {
-    const byEmail = await prisma.customerFraudRecord.findFirst({
-      where: { customerEmail: normalizedEmail },
-    })
-    if (byEmail) return byEmail
-  }
-
-  if (normalizedPhone) {
-    return prisma.customerFraudRecord.findFirst({
-      where: { customerPhone: normalizedPhone },
-    })
-  }
-
-  return null
+export interface CustomerActivity {
+  totalClaims:     number
+  /** Points des refus visibles, avant plafond. */
+  refusalPoints:   number
+  /** Refus visibles qui rapportent des points. */
+  totalRefusals:   number
+  /** Boutiques avec une réclamation ou un refus ci-dessus. */
+  distinctVendors: number
 }
 
+export async function readCustomerActivity(
+  identity: CustomerIdentity,
+  vendorId: string,
+  now:      Date = new Date(),
+): Promise<CustomerActivity> {
+  const contact = contactOf(identity)
+  const records = await findClaimRecords(prisma, contact)
+
+  const [claimVendorIds, refusals] = await Promise.all([
+    // Contacts des dossiers seulement : un appel qui mêle l'e-mail d'un client au
+    // téléphone d'un autre ne lui donne pas les boutiques de ce dernier.
+    findClaimVendorIds(records),
+    findVisibleRefusals([contact, ...records], vendorId),
+  ])
+  const summary = summarizeRefusals(refusals, vendorId, now)
+
+  return {
+    totalClaims:     records.reduce((sum, r) => sum + r.totalClaims, 0),
+    refusalPoints:   summary.points,
+    totalRefusals:   summary.scoring,
+    distinctVendors: new Set([...claimVendorIds, ...summary.vendorIds]).size,
+  }
+}
+
+/**
+ * Le réseau sait-il quelque chose de ce client ? Sinon il est inconnu pour cette
+ * boutique, même si un refus qu'elle ne peut pas voir existe.
+ */
+export const isKnownCustomer = (activity: CustomerActivity): boolean =>
+  activity.totalClaims > 0 || activity.totalRefusals > 0
+
 // ─────────────────────────────────────────────────────────────
-// findOrCreateFraudRecord
-// Matching OR : email prioritaire, puis phone, puis création.
-// Réservé aux points d'entrée qui enregistrent un évènement réel (ingestion
-// d'une réclamation, signalement de refus).
+// recordClaim
+// Compte une réclamation dans le dossier du client, dans la transaction qui la
+// crée. Dossier le plus ancien s'il y en a plusieurs.
 //
-// La création est faite sous verrou, par contact : deux évènements simultanés
+// La création est faite sous verrou, par contact : deux réclamations simultanées
 // d'un client nouveau créaient deux dossiers, et son historique se partageait
 // entre les deux.
 // ─────────────────────────────────────────────────────────────
-export async function findOrCreateFraudRecord(
-  email?: string,
-  phone?: string,
-): Promise<{ record: CustomerFraudRecord; matchedBy: string }> {
-  const normalizedEmail = email?.trim().toLowerCase() || undefined
-  const normalizedPhone = phone?.trim() || undefined
+export async function recordClaim(tx: Prisma.TransactionClient, identity: CustomerIdentity): Promise<void> {
+  const contact = contactOf(identity)
+  const now     = new Date()
+  let [record]  = await findClaimRecords(tx, contact)
 
-  const found = await matchFraudRecord(prisma, normalizedEmail, normalizedPhone)
-  if (found) return found
-
-  // Toujours l'e-mail avant le téléphone : deux appels ne s'attendent pas l'un l'autre.
-  const locks = [
-    ...(normalizedEmail ? [`fraud-record:email:${normalizedEmail}`] : []),
-    ...(normalizedPhone ? [`fraud-record:phone:${normalizedPhone}`] : []),
-  ]
-
-  return prisma.$transaction(async (tx) => {
+  if (!record) {
+    const phone = phoneIdentity(contact.customerPhone)
+    // Toujours l'e-mail avant le téléphone : deux appels ne s'attendent pas l'un l'autre.
+    const locks = [
+      ...(contact.customerEmail ? [`fraud-record:email:${contact.customerEmail}`] : []),
+      ...(phone ? [`fraud-record:phone:${phone}`] : []),
+    ]
     for (const lock of locks) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`
     }
-
     // Relu sous le verrou : un autre appel a pu le créer entre-temps.
-    const created = await matchFraudRecord(tx, normalizedEmail, normalizedPhone)
-    if (created) return created
+    ;[record] = await findClaimRecords(tx, contact)
+  }
 
-    const record = await tx.customerFraudRecord.create({
-      data: {
-        customerEmail: normalizedEmail ?? null,
-        customerPhone: normalizedPhone ?? null,
-        matchedBy:     null,
-      },
+  if (record) {
+    await tx.customerFraudRecord.update({
+      where: { id: record.id },
+      data:  { totalClaims: { increment: 1 }, lastClaimAt: now },
     })
-    return { record, matchedBy: 'new' }
-  })
-}
-
-/** Dossier du client : par e-mail d'abord, puis par téléphone. Contacts déjà normalisés. */
-async function matchFraudRecord(
-  db: Prisma.TransactionClient,
-  email: string | undefined,
-  phone: string | undefined,
-): Promise<{ record: CustomerFraudRecord; matchedBy: string } | null> {
-  if (email) {
-    const byEmail = await db.customerFraudRecord.findFirst({ where: { customerEmail: email } })
-    if (byEmail) {
-      return { record: byEmail, matchedBy: phone && byEmail.customerPhone === phone ? 'both' : 'email' }
-    }
+  } else {
+    await tx.customerFraudRecord.create({ data: { ...contact, totalClaims: 1, lastClaimAt: now } })
   }
-
-  if (phone) {
-    const byPhone = await db.customerFraudRecord.findFirst({ where: { customerPhone: phone } })
-    if (byPhone) return { record: byPhone, matchedBy: 'phone' }
-  }
-
-  return null
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -124,24 +119,20 @@ async function matchFraudRecord(
 //
 // score = claims_local + refusals_local + cross_vendor_confirmation
 //   - claims_local       : min(totalClaims × 5, 30)
-//   - refusals_local     : min(totalRefusals × 10, 40)
+//   - refusals_local     : min(refusalPoints, 40)
 //   - cross_vendor       : min(max(distinctVendors - 1, 0) × 15, 30)
 //
-// Exemples :
+// Exemples (refus à 10 points) :
 //   • 1 vendeur,  1 claim                 →   5 / 100
-//   • 1 vendeur, 10 claims, 10 refusals   →  70 / 100  (plafond local)
-//   • 3 vendeurs, 1 claim + 1 refusal/ch  →  75 / 100  (cross-vendor)
-//   • 5+ vendeurs                         → 100 / 100  (max)
+//   • 1 vendeur, 10 claims, 10 refus      →  70 / 100  (plafond local)
+//   • 3 vendeurs, 1 claim + 1 refus/ch    →  75 / 100  (cross-vendor)
 // ─────────────────────────────────────────────────────────────
-export function computeFraudScore(record: CustomerFraudRecord | null): number {
-  if (!record) return 0
+type ScoredActivity = Pick<CustomerActivity, 'totalClaims' | 'refusalPoints' | 'distinctVendors'>
 
-  const claimComponent   = Math.min(record.totalClaims   * 5,  30)
-  const refusalComponent = Math.min(record.totalRefusals * 10, 40)
-  const networkComponent = Math.min(
-    Math.max((record.distinctVendors ?? 0) - 1, 0) * 15,
-    30,
-  )
+export function computeFraudScore(activity: ScoredActivity): number {
+  const claimComponent   = Math.min(activity.totalClaims * 5, 30)
+  const refusalComponent = Math.min(activity.refusalPoints, 40)
+  const networkComponent = Math.min(Math.max(activity.distinctVendors - 1, 0) * 15, 30)
 
   return Math.min(claimComponent + refusalComponent + networkComponent, 100)
 }
@@ -168,82 +159,31 @@ export interface AdjustedFraudScore {
 }
 
 export function computeAdjustedFraudScore(
-  record:   CustomerFraudRecord | null,
+  activity: ScoredActivity,
   discount: number,
 ): AdjustedFraudScore {
-  const rawScore    = computeFraudScore(record)
-  const pastReturns = record?.totalClaims ?? 0
+  const pastReturns  = activity.totalClaims
   const safeDiscount = Number.isFinite(discount) && discount > 0 ? discount : 0
   const adjustedPastReturns = Math.max(pastReturns - safeDiscount, 0)
 
-  if (!record || safeDiscount === 0) {
-    return { rawScore, adjustedScore: rawScore, pastReturns, adjustedPastReturns: pastReturns }
-  }
-
   return {
-    rawScore,
-    adjustedScore: computeFraudScore({ ...record, totalClaims: adjustedPastReturns }),
+    rawScore:      computeFraudScore(activity),
+    adjustedScore: computeFraudScore({ ...activity, totalClaims: adjustedPastReturns }),
     pastReturns,
     adjustedPastReturns,
   }
 }
 
 // ─────────────────────────────────────────────────────────────
-// refreshNetworkSignals
-// Recompte, pour UN dossier, les vendeurs uniques ayant interagi avec ce client
-// (réclamations + refus) et la date de son dernier refus.
-//
-// Compté depuis les contacts du dossier et les refus qui lui sont rattachés,
-// jamais depuis ceux de l'appel : un vendeur qui ne connaît que le téléphone du
-// client effacerait les vendeurs qui le connaissent par son e-mail, et un appel
-// qui mêle l'e-mail d'un client au téléphone d'un autre lui donnerait ses vendeurs.
-// ─────────────────────────────────────────────────────────────
-async function refreshNetworkSignals(
-  db: Prisma.TransactionClient,
-  record: Pick<CustomerFraudRecord, 'id' | 'customerEmail' | 'customerPhone'>,
-): Promise<CustomerFraudRecord> {
-  const contacts = [
-    ...(record.customerEmail ? [{ customerEmail: record.customerEmail }] : []),
-    ...(record.customerPhone ? [{ customerPhone: record.customerPhone }] : []),
-  ]
-
-  const claims = contacts.length > 0
-    ? await db.claim.findMany({
-        where:    { OR: contacts },
-        select:   { vendorId: true },
-        distinct: ['vendorId'],
-      })
-    : []
-  // Du plus récent au plus ancien : la première ligne est le dernier refus.
-  const refusals = await db.refusalReport.findMany({
-    where:    { OR: [{ fraudRecordId: record.id }, ...contacts] },
-    select:   { vendorId: true, createdAt: true },
-    orderBy:  { createdAt: 'desc' },
-    distinct: ['vendorId'],
-  })
-
-  return db.customerFraudRecord.update({
-    where: { id: record.id },
-    data:  {
-      distinctVendors: new Set([...claims, ...refusals].map((row) => row.vendorId)).size,
-      lastRefusalAt:   refusals[0]?.createdAt ?? null,
-    },
-  })
-}
-
-// ─────────────────────────────────────────────────────────────
 // reportRefusal
-// Enregistre un refusal traçable (vendeur signalant connu) et
-// met à jour le cache CustomerFraudRecord.
-//
-// Le signalement, son compteur et le recomptage des vendeurs sont écrits
-// ensemble : sans cela, un signalement enregistré mais jamais compté serait
-// décompté à son annulation.
+// Enregistre un refus traçable (vendeur signalant connu). Aucun compteur : le
+// score est recalculé depuis les refus enregistrés, à chaque lecture.
 //
 // Rejeu (commande déjà signalée) : le refus s'étend aux réclamations ouvertes
-// depuis le premier signalement, sans rien recompter, et le résultat est celui
-// du client signalé la première fois, jamais celui du contact envoyé cette
-// fois-ci. Sinon, un rejeu donnerait le score de n'importe quel client.
+// depuis le premier signalement. Son motif et son accord ne changent pas — il
+// faut annuler, puis signaler à nouveau — et le résultat est celui du client
+// signalé la première fois, jamais celui du contact envoyé cette fois-ci. Sinon,
+// un rejeu donnerait le score de n'importe quel client.
 //
 // Le caller est responsable de vérifier que la transaction
 // (orderId) appartient bien au vendeur signalant (cf. route.ts).
@@ -257,7 +197,9 @@ export interface ReportRefusalInput {
   claimId?:       string
   /** Toutes les réclamations de la commande, dans un ordre stable. */
   claimIds?:      string[]
-  reason?:        string
+  reasonCode:     RefusalReason
+  /** Ignoré pour un motif non précisé : ce refus n'est jamais partagé. */
+  sharingConsent: boolean
 }
 
 export interface ReportRefusalResult {
@@ -272,42 +214,24 @@ export interface ReportRefusalResult {
 export async function reportRefusal(
   input: ReportRefusalInput,
 ): Promise<ReportRefusalResult> {
-  const email = input.customerEmail?.trim().toLowerCase() || null
-  const phone = input.customerPhone?.trim() || null
   const where = { vendorId_orderId: { vendorId: input.vendorId, orderId: input.orderId } }
 
-  // 1. Commande déjà signalée : rejeu
   const existing = await prisma.refusalReport.findUnique({ where })
   if (existing) return replayedRefusal(existing, input)
 
-  // 2. findOrCreate du record (sert aussi de pivot pour le cache)
-  const { record } = await findOrCreateFraudRecord(email ?? undefined, phone ?? undefined)
-  const now = new Date()
-
-  // 3. Signalement (unique sur vendorId+orderId), compteur et vendeurs, ensemble.
-  //    Le compteur avant le recomptage : il verrouille le dossier, donc deux
-  //    signalements simultanés du même client recomptent l'un après l'autre.
-  let updated: CustomerFraudRecord
+  let report: RefusalReport
   try {
-    updated = await prisma.$transaction(async (tx) => {
-      await tx.refusalReport.create({
-        data: {
-          vendorId:      input.vendorId,
-          customerEmail: email,
-          customerPhone: phone,
-          orderId:       input.orderId,
-          claimId:       input.claimId ?? null,
-          claimIds:      input.claimIds ?? [],
-          reason:        input.reason ?? null,
-          fraudRecordId: record.id,
-          createdAt:     now,
-        },
-      })
-      await tx.customerFraudRecord.update({
-        where: { id: record.id },
-        data:  { totalRefusals: { increment: 1 } },
-      })
-      return refreshNetworkSignals(tx, record)
+    report = await prisma.refusalReport.create({
+      data: {
+        ...contactOf({ email: input.customerEmail, phone: input.customerPhone }),
+        vendorId:       input.vendorId,
+        orderId:        input.orderId,
+        claimId:        input.claimId ?? null,
+        claimIds:       input.claimIds ?? [],
+        reasonCode:     input.reasonCode,
+        sharingConsent: input.reasonCode !== 'UNSPECIFIED' && input.sharingConsent,
+        createdAt:      new Date(),
+      },
     })
   } catch (err) {
     if ((err as { code?: string })?.code !== 'P2002') throw err
@@ -315,22 +239,7 @@ export async function reportRefusal(
     return replayedRefusal(await prisma.refusalReport.findUniqueOrThrow({ where }), input)
   }
 
-  return {
-    alreadyReported: false,
-    reportedAt:      now,
-    newFraudScore:   computeFraudScore(updated),
-    distinctVendors: updated.distinctVendors,
-    totalRefusals:   updated.totalRefusals,
-  }
-}
-
-/** Dossier où un refus a été compté ; à défaut (ancien signalement), celui de son client. */
-async function recordOfRefusal(report: RefusalReport): Promise<CustomerFraudRecord | null> {
-  if (report.fraudRecordId) {
-    return prisma.customerFraudRecord.findUnique({ where: { id: report.fraudRecordId } })
-  }
-
-  return findFraudRecord(report.customerEmail ?? undefined, report.customerPhone ?? undefined)
+  return refusalResult(report, false)
 }
 
 async function replayedRefusal(
@@ -344,116 +253,33 @@ async function replayedRefusal(
     })
   }
 
-  const record = await recordOfRefusal(report)
+  return refusalResult(report, true)
+}
+
+/** Score du client signalé, tel que le voit la boutique qui signale. */
+async function refusalResult(report: RefusalReport, alreadyReported: boolean): Promise<ReportRefusalResult> {
+  const activity = await readCustomerActivity(
+    { email: report.customerEmail, phone: report.customerPhone },
+    report.vendorId,
+  )
 
   return {
-    alreadyReported: true,
+    alreadyReported,
     reportedAt:      report.createdAt,
-    newFraudScore:   computeFraudScore(record),
-    distinctVendors: record?.distinctVendors ?? 0,
-    totalRefusals:   record?.totalRefusals ?? 0,
+    newFraudScore:   computeFraudScore(activity),
+    distinctVendors: activity.distinctVendors,
+    totalRefusals:   activity.totalRefusals,
   }
 }
 
 // ─────────────────────────────────────────────────────────────
 // cancelRefusal
 // Annule le signalement d'une commande, fait par erreur : la ligne est
-// supprimée et le dossier du client recompté, ensemble. Un vendeur n'annule que
-// ses propres signalements. Rien à annuler : false, sans erreur (un double clic
-// ne décompte qu'une fois).
+// supprimée, donc le refus et la relance qu'il apportait ne comptent plus pour
+// personne. Un vendeur n'annule que ses propres signalements. Rien à annuler :
+// false, sans erreur.
 // ─────────────────────────────────────────────────────────────
 export async function cancelRefusal(vendorId: string, orderId: string): Promise<boolean> {
-  const report = await prisma.refusalReport.findUnique({
-    where: { vendorId_orderId: { vendorId, orderId } },
-  })
-  if (!report) return false
-
-  const record = await recordOfRefusal(report)
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      // Lève P2025 si un autre appel vient de l'annuler : rien n'est alors décompté.
-      await tx.refusalReport.delete({ where: { id: report.id } })
-      if (!record) return
-
-      await tx.customerFraudRecord.updateMany({
-        where: { id: record.id, totalRefusals: { gt: 0 } },
-        data:  { totalRefusals: { decrement: 1 } },
-      })
-      await refreshNetworkSignals(tx, record)
-    })
-  } catch (err) {
-    if ((err as { code?: string })?.code === 'P2025') return false
-    throw err
-  }
-
-  return true
-}
-
-// ─────────────────────────────────────────────────────────────
-// recomputeNetworkSignals
-// Recalcule uniquement la diversité des vendeurs pour un client.
-// À appeler après la création d'un Claim (en dehors de la transaction
-// principale, car la requête lit Claim qui vient d'être inséré).
-//
-// Best-effort : si la requête échoue, le score reste sur l'ancienne
-// valeur de distinctVendors — pas de quoi bloquer le flow utilisateur.
-// ─────────────────────────────────────────────────────────────
-export async function recomputeNetworkSignals(
-  customerEmail?: string | null,
-  customerPhone?: string | null,
-): Promise<void> {
-  const email = customerEmail?.trim().toLowerCase() || null
-  const phone = customerPhone?.trim() || null
-  if (!email && !phone) return
-
-  const orFilter: Array<Record<string, string>> = []
-  if (email) orFilter.push({ customerEmail: email })
-  if (phone) orFilter.push({ customerPhone: phone })
-
-  const records = await prisma.customerFraudRecord.findMany({ where: { OR: orFilter } })
-  for (const record of records) await refreshNetworkSignals(prisma, record)
-}
-
-// ─────────────────────────────────────────────────────────────
-// evaluateFraud
-// Combine la recherche du record, le calcul du score et
-// la génération du signal d'alerte en une seule opération.
-// ─────────────────────────────────────────────────────────────
-export interface FraudEvalResult {
-  record:             CustomerFraudRecord
-  score:              number
-  totalClaims:        number
-  distinctVendors:    number
-  isFraudAlert:       boolean
-  fraudSignalMessage: string | null
-}
-
-export async function evaluateFraud(
-  email: string,
-  phone: string | null,
-  thresholds?: { scoreThreshold?: number; returnThreshold?: number },
-): Promise<FraudEvalResult> {
-  const { record } = await findOrCreateFraudRecord(email, phone ?? undefined)
-  const score       = computeFraudScore(record)
-  const totalClaims = (record.totalClaims ?? 0) + 1   // +1 pour la demande en cours
-
-  const scoreThreshold  = thresholds?.scoreThreshold  ?? 70
-  const returnThreshold = thresholds?.returnThreshold ?? 4
-  const isFraudAlert    = score > scoreThreshold || totalClaims > returnThreshold
-
-  const fraudSignalMessage: string | null = isFraudAlert
-    ? score > scoreThreshold
-      ? `⚠️ Signal fraude : score de risque élevé (${score}/100, ${record.distinctVendors} marchands ont interagi). Cette demande est soumise à contrôle renforcé.`
-      : `⚠️ Signal fraude : ${totalClaims} retours enregistrés. Un nombre élevé de retours peut entraîner une restriction.`
-    : null
-
-  return {
-    record,
-    score,
-    totalClaims,
-    distinctVendors: record.distinctVendors,
-    isFraudAlert,
-    fraudSignalMessage,
-  }
+  const { count } = await prisma.refusalReport.deleteMany({ where: { vendorId, orderId } })
+  return count > 0
 }

@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { REFUSAL_REASONS } from '@/lib/refusal-rules'
 
 const mockPrisma = {
   claim:         { findMany: vi.fn() },
@@ -224,14 +225,62 @@ describe('POST /api/fraud/report-refusal', () => {
     expect(partner).toEqual(['refusal:vendor-1:app-1', 200, 24 * 60 * 60 * 1000])
   })
 
-  it('refuse un order_id trop long, coupe un motif trop long', async () => {
+  it('refuse un order_id trop long', async () => {
     const { POST } = await import('@/app/api/fraud/report-refusal/route')
 
     expect((await POST(requete({ ...corps, order_id: 'C'.repeat(201) }))).status).toBe(422)
     expect(mockFraud.reportRefusal).not.toHaveBeenCalled()
+  })
 
-    expect((await POST(requete({ ...corps, refusal_reason: 'x'.repeat(900) }))).status).toBe(200)
-    expect(mockFraud.reportRefusal.mock.calls[0][0].reason).toHaveLength(500)
+  describe('motif, colis confirmé, accord du client', () => {
+    const send = async (over: Record<string, unknown>) => {
+      const { POST } = await import('@/app/api/fraud/report-refusal/route')
+      return POST(requete({ ...corps, ...over }))
+    }
+    const recorded = () => mockFraud.reportRefusal.mock.calls[0][0]
+
+    it.each(REFUSAL_REASONS)('%s : accepté avec parcel_confirmed, refusé sans', async (code) => {
+      for (const parcel_confirmed of [undefined, false, 'true', 1]) {
+        const res = await send({ refusal_reason: code, parcel_confirmed })
+        expect(res.status).toBe(422)
+        expect((await res.json()).error).toContain('parcel_confirmed')
+      }
+      // Refusé avant le quota : corriger l'appel ne coûte rien.
+      expect(mockRateLimit.checkRateLimit).not.toHaveBeenCalled()
+      expect(mockFraud.reportRefusal).not.toHaveBeenCalled()
+
+      expect((await send({ refusal_reason: code, parcel_confirmed: true })).status).toBe(200)
+      expect(recorded()).toMatchObject({ reasonCode: code, sharingConsent: false })
+    })
+
+    it('UNREACHABLE : le message demande un colis revenu', async () => {
+      expect((await (await send({ refusal_reason: 'UNREACHABLE' })).json()).error).toContain('vous est revenu')
+    })
+
+    it.each([[true, true], ['true', false], [1, false], [false, false], [undefined, false], [null, false]])(
+      'sharing_consent %s : accord = %s', async (sharing_consent, expected) => {
+        await send({ refusal_reason: 'ORDER_DENIED', parcel_confirmed: true, sharing_consent })
+        expect(recorded().sharingConsent).toBe(expected)
+      })
+
+    it.each([undefined, null, '', 'Colis refusé par le client', 'Client absent ou injoignable', 'refused_no_reason', 'UNSPECIFIED', 12, {}])(
+      'ancien appel ou code inconnu (%s) : 200, non précisé, jamais partagé, texte non transmis', async (refusal_reason) => {
+        const res = await send({ refusal_reason, sharing_consent: true })
+        expect(res.status).toBe(200)
+        expect(Object.keys(await res.json()).sort()).toEqual([
+          'alreadyReported', 'distinctVendors', 'newFraudScore', 'ok', 'reportedAt', 'totalRefusals', 'verified',
+        ])
+        expect(recorded()).toEqual({
+          vendorId: 'vendor-1', orderId: 'CMD-1', customerEmail: 'client@example.com', customerPhone: '0555112233',
+          claimId: undefined, claimIds: [], reasonCode: 'UNSPECIFIED', sharingConsent: false,
+        })
+      })
+  })
+
+  it('téléphone écrit autrement que dans la commande : même client', async () => {
+    mockPrisma.claim.findMany.mockResolvedValue([{ id: 'c-1', customerEmail: null, customerPhone: '+213 555 11 22 33' }])
+    const { POST } = await import('@/app/api/fraud/report-refusal/route')
+    expect((await POST(requete(corps))).status).toBe(200)
   })
 })
 
@@ -241,7 +290,8 @@ describe('GET /api/fraud/report-refusal', () => {
 
   it('rend les seules commandes signalées par ce vendeur', async () => {
     mockPrisma.refusalReport.findMany.mockResolvedValue([
-      { orderId: 'CMD-1', reason: 'Client absent', createdAt: REPORTED_AT },
+      { orderId: 'CMD-1', reasonCode: 'ORDER_DENIED', createdAt: REPORTED_AT },
+      { orderId: 'CMD-2', reasonCode: 'UNSPECIFIED', createdAt: REPORTED_AT },
     ])
     const { GET } = await import('@/app/api/fraud/report-refusal/route')
     const res = await GET(lecture('?order_id=CMD-1&order_id=CMD-2&order_id=CMD-1'))
@@ -249,7 +299,10 @@ describe('GET /api/fraud/report-refusal', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
       ok:      true,
-      reports: [{ orderId: 'CMD-1', reportedAt: REPORTED_AT.toISOString(), refusalReason: 'Client absent' }],
+      reports: [
+        { orderId: 'CMD-1', reportedAt: REPORTED_AT.toISOString(), refusalReason: 'ORDER_DENIED' },
+        { orderId: 'CMD-2', reportedAt: REPORTED_AT.toISOString(), refusalReason: null },
+      ],
     })
     expect(mockPrisma.refusalReport.findMany.mock.calls[0][0].where).toEqual({
       vendorId: 'vendor-1', orderId: { in: ['CMD-1', 'CMD-2'] },

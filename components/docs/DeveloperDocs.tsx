@@ -373,6 +373,16 @@ $data = $response->json();
 
 type Scenario = 'A' | 'B'
 
+/** Codes de `refusal_reason` (lib/refusal-rules.ts). */
+const REFUSAL_REASON_DOCS = [
+  ['REFUSED_NO_REASON', 'refusé sans raison'],
+  ['ORDER_DENIED',      'le client dit ne pas avoir passé cette commande'],
+  ['UNREACHABLE',       'client absent ou injoignable, colis revenu au marchand'],
+  ['DAMAGED',           'colis abîmé'],
+  ['WRONG_PRODUCT',     'mauvais produit'],
+  ['LATE',              'livraison en retard'],
+] as const
+
 export function DeveloperDocs() {
   const [scenario, setScenario] = useState<Scenario>('A')
   const [activeLang, setActiveLang] = useState<Lang>('cURL')
@@ -1228,8 +1238,9 @@ if (![1].includes(form.version)) {
         <section>
           <h2 id="refus-livraison" className="text-xl font-bold text-ink mb-2">Signaler un refus à la livraison</h2>
           <p className="text-sm text-body leading-relaxed mb-4 max-w-2xl">
-            Quand un client refuse un colis à la livraison, signalez-le : ces refus alimentent le score de fraude partagé entre
-            les boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande, dans
+            Quand un colis n&apos;est pas remis au client, signalez-le avec son motif : selon ce motif, le refus compte dans le
+            score de fraude du client. Il ne compte que pour votre boutique, sauf si le client a accepté qu&apos;il soit partagé
+            avec les autres boutiques Flowmerce. Le signalement est accepté même sans réclamation ni lien de retour pour cette commande, dans
             la limite de 30 commandes par boutique et par 24 h. Un seul signalement par commande est compté (appel idempotent).
           </p>
           <div className="space-y-4">
@@ -1237,12 +1248,38 @@ if (![1].includes(form.version)) {
             <CodeBlock
               lang="JSON — requête"
               code={`{
-  "order_id":       "CMD-123",           // obligatoire
-  "customer_email": "client@ex.com",     // customer_email OU customer_phone obligatoire
-  "customer_phone": "0555123456",
-  "refusal_reason": "Client absent"      // facultatif
+  "order_id":         "CMD-123",            // obligatoire
+  "customer_email":   "client@ex.com",      // customer_email OU customer_phone obligatoire
+  "customer_phone":   "0555123456",
+  "refusal_reason":   "REFUSED_NO_REASON",  // un des codes ci-dessous
+  "parcel_confirmed": true,                 // obligatoire avec un de ces codes
+  "sharing_consent":  false                 // true : le client accepte le partage
 }`}
             />
+            <ul className="text-sm text-body leading-relaxed list-disc pl-5 space-y-1">
+              {REFUSAL_REASON_DOCS.map(([code, meaning]) => (
+                <li key={code}>
+                  <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">{code}</code> : {meaning}
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-body leading-relaxed">
+              <strong>refusal_reason</strong> : absent ou différent de ces codes, le signalement est accepté mais enregistré
+              comme « non précisé » : il ne compte pas dans le score, n&apos;est jamais partagé, et le texte reçu n&apos;est pas
+              conservé.
+            </p>
+            <p className="text-sm text-body leading-relaxed">
+              <strong>parcel_confirmed</strong> : le marchand déclare que le colis est arrivé au stop desk ou lui est revenu.
+              Pour UNREACHABLE, le colis doit lui être revenu.
+            </p>
+            <p className="text-sm text-body leading-relaxed">
+              <strong>sharing_consent</strong> : seul le booléen <code className="font-mono text-xs bg-brand-soft px-1 py-0.5 rounded">true</code> vaut
+              accord du client. Sans lui, aucune autre boutique ne voit d&apos;effet de ce refus.
+            </p>
+            <p className="text-sm text-body leading-relaxed">
+              Un refus compte pendant 12 mois. Un nouveau signalement REFUSED_NO_REASON, ORDER_DENIED ou UNREACHABLE du même
+              client relance cette durée.
+            </p>
             <CodeBlock
               lang="JSON — réponse 200"
               code={`{
@@ -1250,19 +1287,23 @@ if (![1].includes(form.version)) {
   "verified":        true,    // une réclamation ou un lien de retour existe pour cette commande
   "alreadyReported": false,   // true : commande déjà signalée, rien n'est compté deux fois
   "reportedAt":      "2026-12-23T10:00:00.000Z",
-  "newFraudScore":   35,
-  "distinctVendors": 1,
-  "totalRefusals":   1
+  "newFraudScore":   35,      // score du client pour votre boutique
+  "distinctVendors": 1,       // boutiques comptées dans ce score
+  "totalRefusals":   1        // refus comptés dans ce score
 }`}
             />
             <p className="text-sm text-body leading-relaxed">
+              Ces valeurs ne tiennent compte que de vos refus et de ceux que d&apos;autres boutiques ont signalés avec
+              l&apos;accord du client.
+            </p>
+            <p className="text-sm text-body leading-relaxed">
               Erreurs : <strong>400</strong> si le body n&apos;est pas du JSON ; <strong>401 / 403</strong> comme pour les retours ; <strong>422</strong> si order_id manque, si ni e-mail ni
-              téléphone n&apos;est fourni, si l&apos;e-mail est invalide, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
+              téléphone n&apos;est fourni, si l&apos;e-mail est invalide, si parcel_confirmed ne vaut pas true avec un code de motif, ou si l&apos;e-mail ou le téléphone ne correspond pas à la commande
               référencée ; <strong>429</strong> au-delà du quota de 24 h.
             </p>
             <p className="text-sm text-body leading-relaxed">
-              Envoyez le téléphone sous la même forme que dans vos demandes de retour (par exemple 0555123456) : c&apos;est
-              ainsi que le refus rejoint le bon client. Une app de plateforme connectée par Flowmerce (YouCan, Shopify…) a son
+              Le téléphone est reconnu sous toutes ses formes : 0555123456, +213555123456 ou 00213555123456, avec ou sans
+              espaces. Une app de plateforme connectée par Flowmerce (YouCan, Shopify…) a son
               propre quota : 200 commandes par boutique et par 24 h. Elle ajoute aussi un préfixe à elle dans order_id (par exemple
               YC-…), car les numéros sont communs à toutes les clés d&apos;une même boutique.
             </p>
@@ -1272,11 +1313,11 @@ if (![1].includes(form.version)) {
               code={`{
   "ok": true,
   "reports": [
-    { "orderId": "CMD-123", "reportedAt": "2026-12-23T10:00:00.000Z", "refusalReason": "Client absent" }
-  ]
+    { "orderId": "CMD-123", "reportedAt": "2026-12-23T10:00:00.000Z", "refusalReason": "UNREACHABLE" }
+  ]                          // refusalReason : null si non précisé
 }`}
             />
-            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://www.flowmerce-dz.com/api/fraud/report-refusal/cancel</code> — annule un signalement fait par erreur : le client est décompté.</p>
+            <p className="text-sm text-ink"><code className="font-mono text-sm">POST https://www.flowmerce-dz.com/api/fraud/report-refusal/cancel</code> — annule un signalement : le refus ne compte plus pour aucune boutique. La commande peut ensuite être signalée à nouveau, avec un autre motif ou un autre accord.</p>
             <CodeBlock
               lang="JSON — requête, puis réponse 200"
               code={`{ "order_id": "CMD-123" }

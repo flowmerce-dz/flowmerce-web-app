@@ -14,6 +14,7 @@
 // Les envois sont « au mieux » : `sendWhatsAppTemplate` ne lève jamais,
 // il renvoie un résultat que l'appelant peut ignorer.
 
+import { normalizeInternationalPhone } from '@/lib/phone'
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
 import {
@@ -48,26 +49,8 @@ export type WhatsAppSendResult =
   | { ok: true;  messageId: string }
   | { ok: false; error: string }
 
-/**
- * Numéro au format attendu par Meta : chiffres seuls, indicatif pays inclus.
- * Un numéro local à 10 chiffres commençant par 0 est considéré algérien.
- * Renvoie `null` si le résultat n'a pas la longueur d'un numéro international.
- */
-export function normalizeWhatsAppPhone(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  let digits = raw.replace(/[\s.\-()]/g, '')
-
-  if (digits.startsWith('+'))       digits = digits.slice(1)
-  else if (digits.startsWith('00')) digits = digits.slice(2)
-  else if (/^0\d{9}$/.test(digits)) digits = `213${digits.slice(1)}`
-
-  // « +213 0555… » : le 0 national saisi après l'indicatif n'existe pas en
-  // numérotation internationale — sans ce retrait, le numéro paraît valide
-  // (13 chiffres) mais n'atteint personne.
-  if (/^2130\d{9}$/.test(digits)) digits = `213${digits.slice(4)}`
-
-  return /^\d{10,15}$/.test(digits) ? digits : null
-}
+/** Numéro au format attendu par Meta : chiffres seuls, indicatif pays inclus. */
+export const normalizeWhatsAppPhone = normalizeInternationalPhone
 
 /**
  * Meta refuse dans un paramètre de modèle les sauts de ligne, les tabulations,
