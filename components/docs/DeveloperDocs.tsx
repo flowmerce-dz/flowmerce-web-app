@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { DocsTabs } from '@/components/docs/DocsTabs'
+import { StoreApps } from '@/components/docs/StoreApps'
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 
@@ -1346,34 +1347,12 @@ if (![1].includes(form.version)) {
         </section>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
-        {/* INTÉGRATIONS NATIVES (commun)                                       */}
+        {/* APPLICATIONS DE BOUTIQUE (commun)                                   */}
         {/* ═══════════════════════════════════════════════════════════════════ */}
 
         <section>
-          <h2 className="text-xl font-bold text-ink mb-4">Intégrations natives</h2>
-          <div className="bg-surface border border-line rounded-card p-8 flex flex-col sm:flex-row items-start sm:items-center gap-6">
-            <div className="w-14 h-14 bg-page rounded-card flex items-center justify-center shrink-0 text-2xl font-black text-faint">
-              S
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-3 mb-2 flex-wrap">
-                <h3 className="text-base font-semibold text-ink">Intégration Shopify native</h3>
-                <span className="bg-brand-soft text-brand-ink text-xs font-semibold px-2.5 py-1 rounded-full">
-                  Bientôt disponible
-                </span>
-              </div>
-              <p className="text-sm text-body leading-relaxed max-w-lg">
-                Un plugin Shopify officiel Flowmerce est en cours de développement.
-                Il permettra d'intégrer Flowmerce en un clic, sans écrire une seule ligne de code.
-              </p>
-            </div>
-            <button
-              disabled
-              className="shrink-0 px-5 py-2.5 rounded-control text-sm font-semibold bg-page text-faint cursor-not-allowed"
-            >
-              Disponible prochainement
-            </button>
-          </div>
+          <h2 className="text-xl font-bold text-ink mb-4">Applications pour votre boutique</h2>
+          <StoreApps />
         </section>
 
         {/* CTA final */}
