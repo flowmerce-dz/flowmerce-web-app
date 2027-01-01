@@ -170,3 +170,21 @@ describe('/docs/developpeurs', () => {
     }
   })
 })
+
+describe('applications de boutique', () => {
+  it.each([['/docs', merchantHtml], ['/docs/developpeurs', developerHtml]] as const)(
+    '%s : les trois applications et ce qu’elles font, plus « bientôt disponible »',
+    async (_path, render) => {
+      const text = textOf(await render())
+      expect(text).toContain('Votre boutique est sur Shopify, YouCan ou WooCommerce ?')
+      for (const f of ['Réclamations.', 'Refus à la livraison.', 'Accès direct.']) expect(text).toContain(f)
+      expect(text).not.toMatch(/bientôt disponible|disponible prochainement|en cours de développement/i)
+    },
+  )
+
+  it('/docs : clé API et développeur réservés aux autres sites', async () => {
+    const text = textOf(await merchantHtml())
+    expect(text).toContain('inutile avec une application')
+    expect(text).toContain('Sur un autre site : votre développeur')
+  })
+})

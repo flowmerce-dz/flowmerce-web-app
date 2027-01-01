@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { DocsTabs } from "@/components/docs/DocsTabs";
+import { StoreApps } from "@/components/docs/StoreApps";
 import {
   BadgeCheck,
   Bell,
@@ -68,8 +69,8 @@ const STEPS = [
   {
     icon: KeyRound,
     title: "Générez votre clé API",
-    time: "à transmettre à votre développeur",
-    body: "C’est elle qui relie vos commandes à Flowmerce. Cinq clés actives maximum, et la valeur complète ne s’affiche qu’une seule fois à la création : copiez-la tout de suite.",
+    time: "inutile avec une application",
+    body: "Sur Shopify, YouCan ou WooCommerce, l’application s’en charge. Sur un autre site, transmettez cette clé à votre développeur. C’est elle qui relie vos commandes à Flowmerce. Cinq clés actives maximum, et la valeur complète ne s’affiche qu’une seule fois à la création : copiez-la tout de suite.",
     link: { label: "Générer une clé", href: "/dashboard/api-keys" },
   },
   {
@@ -172,13 +173,21 @@ export default function DocsMerchantPage() {
           </h1>
           <p className="mt-5 text-[15px] text-body leading-relaxed max-w-xl">
             Tout ce que vous réglez vous-même depuis votre tableau de bord, et le
-            seul point où vous aurez besoin de votre développeur.
+            seul point où vous pouvez avoir besoin d’un développeur.
           </p>
         </div>
       </section>
 
       <main className="px-4 sm:px-6 pb-16 sm:pb-24">
         <div className="max-w-4xl mx-auto space-y-16">
+
+          {/* Applications Shopify, YouCan et WooCommerce : aucun développeur */}
+          <section>
+            <h2 className="text-2xl font-extrabold tracking-[-0.02em] text-ink mb-6">
+              Applications pour votre boutique
+            </h2>
+            <StoreApps />
+          </section>
 
           {/* Ce que vous faites seul, ce qui demande un développeur */}
           <section>
@@ -187,8 +196,9 @@ export default function DocsMerchantPage() {
             </h2>
             <p className="text-[15px] text-body leading-relaxed mb-6 max-w-2xl">
               Soyons clairs dès le départ : la configuration se fait entièrement sans
-              développeur, mais la connexion entre votre boutique et Flowmerce demande
-              un appel technique, une seule fois.
+              développeur. Avec l’application Shopify, YouCan ou WooCommerce, la connexion
+              aussi. Sur un autre site, relier votre boutique à Flowmerce demande un appel
+              technique, une seule fois.
             </p>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -199,7 +209,7 @@ export default function DocsMerchantPage() {
                     "Écrire la politique de retour",
                     "Choisir manuel ou automatique",
                     "Régler le seuil de fraude",
-                    "Générer la clé API",
+                    "Générer la clé API, si vous n’utilisez pas l’application",
                     "Recevoir les réclamations sur Telegram",
                     "Traiter les réclamations au quotidien",
                   ].map((t) => (
@@ -213,7 +223,7 @@ export default function DocsMerchantPage() {
 
               <Card className="bg-brand-soft border-brand/20">
                 <h3 className="text-sm font-bold text-ink mb-3">
-                  Votre développeur, une seule fois
+                  Sur un autre site : votre développeur, une seule fois
                 </h3>
                 <ul className="space-y-2 text-[13px] text-body list-none p-0">
                   {[

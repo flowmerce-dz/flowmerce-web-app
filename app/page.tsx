@@ -2,9 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
+import { CarrierLogo } from "@/components/delivery/CarrierLogo";
 import { whatsappUrl } from "@/lib/contact";
+import {
+  DELIVERY_PROVIDERS,
+  type DeliveryProvider,
+  type DeliveryProviderInfo,
+} from "@/lib/delivery/providers";
 import { HeroWaves } from "@/components/landing/HeroWaves";
 import { homeJsonLd, pageMetadata, SITE_NAME, SITE_TAGLINE } from "@/lib/seo";
+import { STORE_PLATFORMS } from "@/lib/store-platforms";
 import { Check, Mail, MessageCircle, Plus } from "lucide-react";
 
 // Icônes : lucide-react, déjà utilisé par le reste de l'app.
@@ -19,6 +26,28 @@ const BTN_PRIMARY = `inline-flex items-center justify-center h-12 bg-accent text
 const BTN_QUIET = `inline-flex items-center justify-center gap-2 h-12 bg-paper text-ink px-6 rounded-control text-md font-semibold whitespace-nowrap border border-rule hover:border-edge active:translate-y-px transition-[border-color,transform] duration-(--dur-short) ${FOCUS}`;
 
 // ── Données ───────────────────────────────────────────────────────────────────
+
+type CompatItem = { name: string; logo: DeliveryProviderInfo["logo"]; note?: string };
+
+// Ordre d’affichage. Noms, logos et disponibilité viennent du catalogue.
+const CARRIER_ORDER = ["YALIDINE", "ZR_EXPRESS", "NOEST", "GUEPEX"] as const satisfies readonly DeliveryProvider[];
+
+// Ecotrack est une plateforme, pas une société : seule Anderson est citée. Le
+// catalogue n’a pas de logo par société Ecotrack, le sien est donc indiqué ici.
+const ANDERSON: CompatItem = {
+  name: "Anderson",
+  logo: { src: "/logos/carriers/images.png", tight: true },
+  note: "via Ecotrack",
+};
+
+/** Transporteurs affichés : `available: false` dans le catalogue les retire. */
+function compatibleCarriers(): CompatItem[] {
+  const carriers: CompatItem[] = CARRIER_ORDER.map((p): DeliveryProviderInfo => DELIVERY_PROVIDERS[p])
+    .filter((info) => info.available)
+    .map((info) => ({ name: info.label, logo: info.logo }));
+  const ecotrack: DeliveryProviderInfo = DELIVERY_PROVIDERS.ECOTRACK;
+  return ecotrack.available ? [...carriers, ANDERSON] : carriers;
+}
 
 const SETUP_STEPS = [
   {
@@ -157,6 +186,19 @@ const MOCK_ROWS = [
 ];
 
 // ── Sous-composants ───────────────────────────────────────────────────────────
+
+// Logo et nom côte à côte. Le nom est écrit : le logo reste décoratif (alt="").
+function CompatRow({ item }: { item: CompatItem }) {
+  return (
+    <>
+      <CarrierLogo logo={item.logo} size={80} />
+      <span className="min-w-0">
+        <span className="block text-md font-semibold text-ink">{item.name}</span>
+        {item.note && <span className="block text-sm text-muted">{item.note}</span>}
+      </span>
+    </>
+  );
+}
 
 // Aperçu du tableau de bord, rétabli à la demande du propriétaire. Données
 // d’illustration. Construit en attendant une capture réelle, qui le remplace
@@ -458,6 +500,67 @@ export default function HomePage() {
                 </code>
               </pre>
             </div>
+          </div>
+        </section>
+
+        {/* ── BOUTIQUES · Split 5 / 6, une ligne par plateforme ── */}
+        <section id="boutiques" className="bg-paper-2 py-(--section-gap-s)">
+          <div className="frame grid grid-cols-1 gap-y-12 lg:grid-cols-12 lg:gap-x-8">
+            <div className="lg:col-span-5">
+              <h2>Compatible avec votre boutique</h2>
+              <p className="lead mt-6 text-ink-2">
+                Installez l’application Flowmerce sur votre plateforme et
+                reliez-la à votre compte.
+              </p>
+              {/* Inscription fermée : la liste d’attente est la seule entrée. */}
+              <Link href="/liste-attente" className={`mt-10 ${BTN_QUIET}`}>
+                Rejoindre la liste d’attente
+              </Link>
+            </div>
+
+            <div className="lg:col-span-6 lg:col-start-7">
+              <ul className="m-0 list-none border-t border-rule p-0">
+                {STORE_PLATFORMS.map((item) => (
+                  <li key={item.name} className="flex items-center gap-4 border-b border-rule py-4">
+                    <CompatRow item={item} />
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-6 text-ink-2">
+                Autre site ?{" "}
+                <Link
+                  href="/docs/developpeurs"
+                  className={`font-semibold text-accent underline decoration-1 underline-offset-4 hover:text-accent-hover rounded-control ${FOCUS}`}
+                >
+                  Connectez-le avec l’API.
+                </Link>
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ── TRANSPORTEURS · une rangée de cinq, 3 + 2 sur tablette ── */}
+        <section id="transporteurs" className="py-(--section-gap-s)">
+          <div className="frame">
+            <div className="grid grid-cols-1 gap-y-6 lg:grid-cols-12 lg:items-end lg:gap-x-8">
+              <h2 className="lg:col-span-6">Compatible avec vos transporteurs</h2>
+              <p className="lead text-ink-2 lg:col-span-5 lg:col-start-8">
+                Flowmerce retrouve le colis de votre client, puis crée l’échange
+                ou le renvoi chez votre transporteur, après votre confirmation.
+              </p>
+            </div>
+
+            <ul className="m-0 mt-12 grid list-none grid-cols-1 gap-x-8 gap-y-6 p-0 md:grid-cols-3 md:gap-y-10 xl:grid-cols-5">
+              {compatibleCarriers().map((item) => (
+                <li key={item.name} className="flex items-center gap-4">
+                  <CompatRow item={item} />
+                </li>
+              ))}
+            </ul>
+
+            <Link href="/contact" className={`mt-12 ${BTN_QUIET}`}>
+              Demander un autre transporteur
+            </Link>
           </div>
         </section>
 
