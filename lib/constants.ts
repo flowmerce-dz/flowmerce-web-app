@@ -3,6 +3,8 @@
 // Importer depuis ici — ne jamais redéfinir localement.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import type { RefusalReason } from '@/lib/refusal-rules'
+
 // ── Raisons de retour (français — page hébergée + politique avancée) ─────────
 export const RETURN_REASONS = [
   'Produit défectueux',
@@ -171,6 +173,17 @@ export const CLAIM_STATUS_LABELS: Record<ClaimStatusValue, string> = {
   APPROVED:    'Approuvée',
   REJECTED:    'Rejetée',
   IN_PROGRESS: 'En cours',
+}
+
+/** Motifs de refus à la livraison (lib/refusal-rules.ts). */
+export const REFUSAL_REASON_LABELS: Record<RefusalReason, string> = {
+  REFUSED_NO_REASON: 'Refusé sans raison',
+  ORDER_DENIED:      'Commande niée par le client',
+  UNREACHABLE:       'Absent ou injoignable',
+  DAMAGED:           'Colis abîmé',
+  WRONG_PRODUCT:     'Mauvais produit',
+  LATE:              'Livraison en retard',
+  UNSPECIFIED:       'Non précisé',
 }
 
 export const DOCUMENT_TYPE_LABELS: Record<DocumentTypeValue, string> = {

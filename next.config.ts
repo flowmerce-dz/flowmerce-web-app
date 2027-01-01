@@ -4,10 +4,11 @@ const nextConfig: NextConfig = {
   // Journal des requêtes de `next dev` (développement seulement) : il écrit l'URL
   // complète. Les URL qui portent un ticket, une demande de connexion, un jeton
   // de retour, celui du lien WhatsApp « Détails », du mot de passe oublié ou d'une
-  // invitation en sont écartées ; les autres requêtes restent journalisées.
+  // invitation, ou la recherche d'un client signalé (téléphone) en sont écartées ;
+  // les autres requêtes restent journalisées.
   logging: {
     incomingRequests: {
-      ignore: [/^\/connect\/(authorize|entree)\?/, /^\/(api\/)?return\/ret_/, /^\/mes-retours\/lien\//, /^\/auth\/nouveau-mot-de-passe\//, /^\/invite\//],
+      ignore: [/^\/connect\/(authorize|entree)\?/, /^\/(api\/)?return\/ret_/, /^\/mes-retours\/lien\//, /^\/auth\/nouveau-mot-de-passe\//, /^\/invite\//, /^\/dashboard\/refusals\?/],
     },
   },
 

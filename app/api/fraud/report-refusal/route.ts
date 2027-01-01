@@ -9,6 +9,9 @@
 // fabriquer une réclamation pour pouvoir signaler. La trace est désormais un
 // bonus de confiance, plus une condition d'accès.
 //
+// Les règles sont dans lib/services/refusal-report.ts, partagées avec la page
+// /dashboard/refusals. Ici : la clé, le corps JSON et la réponse de l'API.
+//
 // Sécurité anti-empoisonnement :
 //   1. Auth via clé API → on connaît le vendorId signalant ; un signalement
 //      est toujours imputable.
@@ -52,27 +55,25 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma }           from '@/lib/prisma'
 import { validateApiKey }   from '@/lib/api-key-auth'
-import { reportRefusal }    from '@/lib/fraud-score'
-import { phoneIdentity }    from '@/lib/phone'
 import { parseRefusalReason } from '@/lib/refusal-rules'
-import { isPublicPlatform } from '@/lib/partners/public-platform'
-import { checkRateLimit }   from '@/lib/rate-limit'
-import { log }              from '@/lib/logger'
+import { MAX_ORDER_ID, submitRefusal, type RefusalRejection } from '@/lib/services/refusal-report'
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-// Quota des nouveaux signalements, par vendeur. Dimensionné pour couvrir
-// largement les refus réels d'une boutique sur 24 h tout en rendant coûteuse
-// la fabrication en masse.
-const MAX_REPORTS         = 30
-const MAX_REPORTS_PUBLIC  = 100
-const MAX_REPORTS_PARTNER = 200
-const REPORTS_WINDOW      = 24 * 60 * 60 * 1000
-
-/** Longueur d'order_id acceptée, comme POST /api/return-sessions. */
-const MAX_ORDER_ID  = 200
 /** Commandes par lecture (GET) : une page de liste d'une app. */
 const MAX_ORDER_IDS = 50
+
+const REJECTIONS: Record<RefusalRejection, { status: number; error: string }> = {
+  ORDER_REQUIRED:       { status: 422, error: 'order_id requis' },
+  ORDER_TOO_LONG:       { status: 422, error: `order_id trop long (${MAX_ORDER_ID} caractères au plus)` },
+  CONTACT_REQUIRED:     { status: 422, error: 'customer_email ou customer_phone requis' },
+  EMAIL_INVALID:        { status: 422, error: 'Email invalide' },
+  PARCEL_NOT_CONFIRMED: { status: 422, error: 'parcel_confirmed doit valoir true : confirmez que le colis est arrivé au stop desk ou vous est revenu.' },
+  EMAIL_MISMATCH:       { status: 422, error: 'customer_email ne correspond pas à la commande référencée' },
+  PHONE_MISMATCH:       { status: 422, error: 'customer_phone ne correspond pas à la commande référencée' },
+  QUOTA_EXCEEDED:       { status: 429, error: 'Quota de signalements atteint. Réessayez plus tard.' },
+  // Jamais rendu ici : un rejeu est accepté (200, alreadyReported).
+  ALREADY_REPORTED:     { status: 409, error: 'Commande déjà signalée' },
+}
+const UNREACHABLE_NOT_CONFIRMED = 'parcel_confirmed doit valoir true : confirmez que le colis vous est revenu.'
 
 export async function POST(req: NextRequest) {
   // 1. Auth — on récupère le vendorId signalant
@@ -93,134 +94,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Body JSON invalide' }, { status: 400 })
   }
 
-  const customerEmail = body.customer_email
-    ? String(body.customer_email).trim().toLowerCase()
-    : undefined
-  const customerPhone = body.customer_phone
-    ? String(body.customer_phone).trim()
-    : undefined
-  const orderId       = body.order_id ? String(body.order_id).trim() : undefined
-  const reason        = parseRefusalReason(body.refusal_reason)
+  const reason = parseRefusalReason(body.refusal_reason)
 
-  // 3. Validation
-  if (!orderId) {
-    return NextResponse.json({ error: 'order_id requis' }, { status: 422 })
-  }
-  if (orderId.length > MAX_ORDER_ID) {
-    return NextResponse.json(
-      { error: `order_id trop long (${MAX_ORDER_ID} caractères au plus)` },
-      { status: 422 },
-    )
-  }
-  if (!customerEmail && !customerPhone) {
-    return NextResponse.json(
-      { error: 'customer_email ou customer_phone requis' },
-      { status: 422 },
-    )
-  }
-  if (customerEmail && !EMAIL_RE.test(customerEmail)) {
-    return NextResponse.json({ error: 'Email invalide' }, { status: 422 })
-  }
-  if (reason && body.parcel_confirmed !== true) {
-    return NextResponse.json(
-      {
-        error: reason === 'UNREACHABLE'
-          ? 'parcel_confirmed doit valoir true : confirmez que le colis vous est revenu.'
-          : 'parcel_confirmed doit valoir true : confirmez que le colis est arrivé au stop desk ou vous est revenu.',
-      },
-      { status: 422 },
-    )
-  }
-
-  // 4. Recherche d'une trace de la commande chez ce vendeur.
-  //    Sa présence ne conditionne plus l'acceptation : elle qualifie le
-  //    signalement (vérifié) et permet de contrôler l'identifiant client.
-  //    Une commande peut porter plusieurs réclamations (une par produit du
-  //    colis transporteur) : TOUTES sont lues, dans un ordre stable, et le
-  //    refus s'applique à chacune.
-  const [claims, returnSession] = await Promise.all([
-    prisma.claim.findMany({
-      where:   { vendorId, orderId },
-      select:  { id: true, customerEmail: true, customerPhone: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    }),
-    prisma.returnSession.findFirst({
-      where: {
-        orderId,
-        OR: [
-          { vendor: { vendorId } },  // ReturnSession.vendor → ApiKey → vendorId
-          { merchantId: vendorId },  // session du portail public, sans clé API
-        ],
-      },
-      select:  { id: true, customerEmail: true, customerPhone: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    }),
-  ])
-
-  const claim    = claims[0] ?? null
-  const verified = Boolean(claim || returnSession)
-
-  // 5. Trace présente : l'identifiant fourni doit correspondre à celui de
-  //    CHAQUE trace de la commande qui en porte un — toutes ses réclamations et
-  //    sa session de retour (anti-fishing par email arbitraire).
-  const traces = [...claims, ...(returnSession ? [returnSession] : [])]
-  const emailMismatch = !!customerEmail && traces.some(
-    (t) => !!t.customerEmail && t.customerEmail.toLowerCase() !== customerEmail,
+  // 3. Validation, contrôle de la commande, quota, enregistrement
+  const outcome = await submitRefusal(
+    { vendorId, partnerAppId, partnerApp },
+    {
+      orderId:         body.order_id ? String(body.order_id).trim() : undefined,
+      customerEmail:   body.customer_email ? String(body.customer_email).trim().toLowerCase() : undefined,
+      customerPhone:   body.customer_phone ? String(body.customer_phone).trim() : undefined,
+      reason,
+      parcelConfirmed: body.parcel_confirmed === true,
+      sharingConsent:  body.sharing_consent === true,
+    },
   )
-  const phoneMismatch = !!customerPhone && traces.some(
-    (t) => !!t.customerPhone && phoneIdentity(t.customerPhone) !== phoneIdentity(customerPhone),
-  )
-  const knownEmail = claim?.customerEmail ?? returnSession?.customerEmail ?? null
-  const knownPhone = claim?.customerPhone ?? returnSession?.customerPhone ?? null
 
-  if (emailMismatch) {
+  if (!outcome.ok) {
+    const { status, error } = REJECTIONS[outcome.code]
     return NextResponse.json(
-      { error: "customer_email ne correspond pas à la commande référencée" },
-      { status: 422 },
+      { error: outcome.code === 'PARCEL_NOT_CONFIRMED' && reason === 'UNREACHABLE' ? UNREACHABLE_NOT_CONFIRMED : error },
+      { status },
     )
   }
-  if (phoneMismatch) {
-    return NextResponse.json(
-      { error: "customer_phone ne correspond pas à la commande référencée" },
-      { status: 422 },
-    )
-  }
-
-  // 6. Quota par vendeur, pour toute commande pas encore signalée : une trace n'en
-  //    dispense pas (voir l'en-tête). Un rejeu à l'identique reste gratuit, sinon un
-  //    client qui reclique brûlerait le quota du vendeur.
-  const existing = await prisma.refusalReport.findUnique({
-    where:  { vendorId_orderId: { vendorId, orderId } },
-    select: { id: true },
-  })
-
-  if (!existing) {
-    const platformQuota = isPublicPlatform(partnerApp?.redirectUris) ? MAX_REPORTS_PUBLIC : MAX_REPORTS_PARTNER
-    const allowed = await checkRateLimit(
-      partnerAppId ? `refusal:${vendorId}:${partnerAppId}` : `refusal:${vendorId}`,
-      partnerAppId ? platformQuota : MAX_REPORTS,
-      REPORTS_WINDOW,
-    )
-    if (!allowed) {
-      log.warn('report-refusal.quota_exceeded', { vendorId, orderId })
-      return NextResponse.json(
-        { error: 'Quota de signalements atteint. Réessayez plus tard.' },
-        { status: 429 },
-      )
-    }
-  }
-
-  // 7. Insertion, puis score vu par ce vendeur (idempotent sur vendorId+orderId)
-  const result = await reportRefusal({
-    vendorId,
-    customerEmail: customerEmail ?? knownEmail ?? undefined,
-    customerPhone: customerPhone ?? knownPhone ?? undefined,
-    orderId,
-    claimId:  claim?.id,
-    claimIds: claims.map((c) => c.id),
-    reasonCode:     reason ?? 'UNSPECIFIED',
-    sharingConsent: reason !== null && body.sharing_consent === true,
-  })
+  const { verified, report: result } = outcome
 
   return NextResponse.json(
     {

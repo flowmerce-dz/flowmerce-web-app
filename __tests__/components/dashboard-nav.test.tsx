@@ -23,6 +23,13 @@ describe('DashboardNav', () => {
     expect(hrefs).not.toContain('/dashboard/applications')
   })
 
+  it('« Clients signalés » est dans « Activité », juste sous « Clients »', () => {
+    const html = renderToStaticMarkup(<DashboardNav isAdmin={false} integration={{ apiKeys: false, applications: false }} />)
+    const hrefs = links(html.slice(html.indexOf('nav-activite'), html.indexOf('nav-configuration')))
+    expect(hrefs.slice(1, 3)).toEqual(['/dashboard/customers', '/dashboard/refusals'])
+    expect(html).toContain('Clients signalés')
+  })
+
   it('les autres liens restent', () => {
     const hrefs = links(renderToStaticMarkup(<DashboardNav isAdmin={false} integration={{ apiKeys: false, applications: false }} />))
     expect(hrefs).toEqual(expect.arrayContaining(['/dashboard', '/dashboard/return-policy', '/dashboard/claims', '/dashboard/customers']))

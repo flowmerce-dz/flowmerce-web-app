@@ -131,6 +131,7 @@ flowmerce-web-app/
 │   ├── auth/                     # Pages login / register
 │   ├── dashboard/                # Interface vendeur
 │   │   ├── claims/               # Gestion des réclamations
+│   │   ├── refusals/             # Clients signalés (refus à la livraison)
 │   │   ├── api-keys/             # Gestion des clés API
 │   │   └── return-policy/        # Configuration politique de retour
 │   ├── admin/                    # Panel administrateur
@@ -361,7 +362,7 @@ Un vendeur, ou l'app de sa plateforme (YouCan, Shopify…) avec la clé de ce ve
 - N'est visible des autres boutiques qu'avec l'accord du client (`sharingConsent`) : sinon ni score, ni nombre de boutiques, ni durée ne changent chez elles
 - Compte **12 mois**, au jour près (heure d'Alger). Un nouveau `REFUSED_NO_REASON`, `ORDER_DENIED` ou `UNREACHABLE` relance cette durée : un refus partagé pour toutes les boutiques, un refus non partagé pour celle qui l'a signalé. Un refus sorti ne revient pas. `/api/cron/delivery-polling` supprime chaque jour ceux qui ne comptent plus pour personne (`lib/services/refusal-purge.ts`)
 - Est **idempotent** : un double signalement sur la même commande est ignoré, motif et accord compris. Pour les changer : annuler, puis signaler à nouveau
-- Est rattaché au vendeur signalant et limité à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait côté route avant l'appel au service
+- Est rattaché au vendeur signalant et limité à 30 commandes par 24 h (200 pour l'app d'une plateforme) — contrôle fait par `lib/services/refusal-report.ts`, commun à l'API et à la page `/dashboard/refusals`, qui partage le quota des clés du vendeur
 - S'annule (`cancelRefusal`) : la ligne est supprimée, il ne compte plus nulle part
 
 ---
