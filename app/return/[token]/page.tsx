@@ -19,11 +19,13 @@ import Image from 'next/image'
 import {
   Store, Package, Hash, Calendar, User, Mail, Phone, MapPin, CreditCard, Truck,
   Banknote, Fingerprint, AlertTriangle, XCircle, CheckCircle2, RotateCcw, Loader2,
-  ChevronDown, ShieldCheck, Cpu, Network,
+  ChevronDown,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { readRefusal, RefusedResult, SubmittedResult, type Refusal } from './submit-result'
+import { ConsentBlock } from './consent-block'
 import { CarrierSelect, type CarrierOption } from '@/components/delivery/CarrierSelect'
+import { CONSENT_FIELD_ID, TRAINING_CONSENT_FIELD_ID } from '@/lib/customer-consent'
 
 // ── Vocabulaire visuel partagé ──────────────────────────────────────────────
 const FOCUS =
@@ -121,12 +123,11 @@ type VendorInfo = {
 
 type FieldValue = string | boolean
 
-// Le consentement fait partie de la définition du formulaire (section
-// `consent`), pour que le formulaire embarqué chez la boutique l'obtienne sans
-// code dédié. Ici il serait rendu deux fois : une case générique perdue dans
-// une section, et le bloc explicatif ci-dessous. On retire la première et on
-// envoie l'accord à la racine du body.
-const CONSENT_FIELD_ID = 'data_consent'
+// Les deux accords font partie de la définition du formulaire (section
+// `consent`), pour que le formulaire embarqué chez la boutique les obtienne sans
+// code dédié. Ici ils ont leur propre bloc (`ConsentBlock`) : retirés du rendu
+// générique, ils sont envoyés à la racine du body.
+const CONSENT_FIELDS: ReadonlySet<string> = new Set([CONSENT_FIELD_ID, TRAINING_CONSENT_FIELD_ID])
 
 // Catégorie du produit (marchand à plusieurs catégories) et résolution
 // demandée : la première peut restreindre la seconde.
@@ -322,6 +323,7 @@ export default function ReturnPage() {
   const [loadingVendor, setLoadingVendor] = useState(true)
   const [answers, setAnswers]             = useState<Record<string, FieldValue>>({})
   const [consent, setConsent]             = useState(false)
+  const [trainingConsent, setTrainingConsent] = useState(false)
   // "" : « Je ne sais pas ». Gardé après une erreur d'envoi (l'état n'est pas remis à zéro).
   const [carrier, setCarrier]             = useState('')
   const [submitting, setSubmitting]       = useState(false)
@@ -351,7 +353,7 @@ export default function ReturnPage() {
     for (const section of form?.sections ?? []) {
       const fields: FormField[] = []
       for (const field of section.fields) {
-        if (field.id === CONSENT_FIELD_ID) continue
+        if (CONSENT_FIELDS.has(field.id)) continue
         const known = prefill[field.id]
         if (known) recap.push({ field, value: known })
         else       fields.push(field)
@@ -455,10 +457,10 @@ export default function ReturnPage() {
       // une clé API côté boutique. L'URL /return/<token> reste celle de la
       // page — les liens déjà distribués aux clients ne bougent pas.
       //
-      // `data_consent` voyage à la racine du body, hors `answers` : ce n'est pas
-      // une réponse au formulaire du vendeur mais un accord donné à Flowmerce.
-      // Le serveur refuse la soumission sans lui (400 CONSENT_REQUIRED) et
-      // horodate l'acceptation sur la réclamation.
+      // Les accords voyagent à la racine du body, hors `answers` : ce ne sont
+      // pas des réponses au formulaire du vendeur mais des accords donnés à
+      // Flowmerce. Le serveur refuse la soumission sans `data_consent` (400
+      // CONSENT_REQUIRED) ; `data_training_consent` est libre.
       const res  = await fetch('/api/v1/returns', {
         method:  'POST',
         headers: {
@@ -469,7 +471,8 @@ export default function ReturnPage() {
         // une réponse au formulaire du vendeur. Revalidé par le serveur.
         body:    JSON.stringify({
           answers:      payload,
-          data_consent: true,
+          [CONSENT_FIELD_ID]:          consent,
+          [TRAINING_CONSENT_FIELD_ID]: trainingConsent,
           ...(carrier ? { delivery_carrier: carrier } : {}),
         }),
       })
@@ -663,78 +666,13 @@ export default function ReturnPage() {
           </section>
         )}
 
-        {/* ── Consentement ──────────────────────────────────────────────────
-            Le client final n'a aucune relation contractuelle avec Flowmerce :
-            il connaît sa boutique, pas nous. L'usage de ses données doit donc
-            être énoncé ici, avant l'envoi, et accepté explicitement. Les trois
-            finalités listées sont celles que le code applique réellement —
-            décision, entraînement, score inter-boutiques (le dossier anti-fraude
-            est rapproché par email et téléphone, toutes boutiques confondues).
-            Le refus n'est pas un état d'erreur : le bouton reste simplement
-            inactif, et le serveur redemande le consentement de son côté. */}
-        <section className={`${CARD} border-brand/30`}>
-          <div className={`${CARD_HEAD} rounded-t-card`}>
-            <h2 className={CARD_TITLE}>Utilisation de vos données</h2>
-          </div>
-
-          <div className="p-5">
-            <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {[
-                {
-                  Icon: ShieldCheck,
-                  title: 'Décider de votre demande',
-                  text: 'Les informations de cette demande — commande, produit, motif, coordonnées — servent à analyser votre réclamation et à proposer une décision à la boutique.',
-                },
-                {
-                  Icon: Cpu,
-                  title: 'Entraîner notre modèle',
-                  text: 'Ces mêmes informations, ainsi que la décision finale, alimentent le modèle qui produit ces analyses, afin de le rendre plus juste au fil du temps.',
-                },
-                {
-                  Icon: Network,
-                  title: 'Historique des retours',
-                  text: 'Votre email et votre téléphone rapprochent cette demande de vos retours précédents chez les boutiques partenaires, pour distinguer un client régulier d’un usage abusif.',
-                },
-              ].map(({ Icon, title, text }) => (
-                <li key={title} className="flex items-start gap-3">
-                  <span
-                    aria-hidden
-                    className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-control bg-brand-soft"
-                  >
-                    <Icon size={14} className="text-brand-ink" />
-                  </span>
-                  <span>
-                    <span className="block text-[13px] font-semibold text-ink">{title}</span>
-                    <span className="mt-0.5 block text-[13px] leading-relaxed text-body">{text}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-
-            <p className="mt-4 text-[12px] leading-relaxed text-faint">
-              Ces données ne sont ni revendues, ni utilisées à des fins publicitaires, ni exploitées
-              pour un autre usage que le traitement des retours. Pour toute question les concernant,
-              contactez {vendor.companyName}.
-            </p>
-
-            <label
-              className={`mt-4 flex cursor-pointer items-start gap-3 rounded-control border p-3.5 transition-colors ${
-                consent ? 'border-brand bg-brand-soft' : 'border-line hover:border-brand/40'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={e => setConsent(e.target.checked)}
-                className={`mt-0.5 size-4 shrink-0 accent-brand ${FOCUS}`}
-              />
-              <span className="text-[13px] leading-relaxed text-ink">
-                J’accepte que Flowmerce utilise les informations de cette demande pour les usages
-                décrits ci-dessus, y compris l’entraînement de son modèle d’analyse.
-              </span>
-            </label>
-          </div>
-        </section>
+        <ConsentBlock
+          companyName={vendor.companyName}
+          consent={consent}
+          trainingConsent={trainingConsent}
+          onConsent={setConsent}
+          onTrainingConsent={setTrainingConsent}
+        />
 
         {/* Avertissement */}
         <div className="flex items-start gap-3 rounded-control border border-warning-line bg-warning-soft px-4 py-3">
@@ -782,7 +720,7 @@ export default function ReturnPage() {
             <p className="mt-2 text-center text-[12px] text-faint">
               {missingRequired
                 ? 'Complétez les champs obligatoires pour continuer.'
-                : 'Cochez l’accord d’utilisation des données pour continuer.'}
+                : 'Cochez l’accord requis ci-dessus pour continuer.'}
             </p>
           )}
         </div>

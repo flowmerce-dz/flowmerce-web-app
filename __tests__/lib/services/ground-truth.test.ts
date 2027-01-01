@@ -22,8 +22,7 @@ import {
 } from '@/lib/services/ml'
 
 const claimBase = {
-  orderId:     'CMD-1',
-  customerId:  'CUST-1',
+  id:          'claim-1',
   fraudScore:  12,
   productName: 'Nike Air Max',
   orderDate:   new Date('2026-07-01'),

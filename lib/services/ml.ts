@@ -411,13 +411,12 @@ export type MLSaveClaimResult =
 //
 // Exception : les colonnes reprises ci-dessous directement du
 // modèle Prisma `Claim` priment sur mlInput, la base faisant foi.
-//   - Order_ID    ← claim.orderId
-//   - Customer_ID ← claim.customerId
+//   - Order_ID    ← claim.id (jamais le n° de commande)
+//   - Customer_ID ← toujours vide
 //   - Fraud_Score ← claim.fraudScore
 // ─────────────────────────────────────────────────────────────
 export interface BuildReclamationInputFromClaimInput {
-  orderId: string
-  customerId?: string | null
+  id: string
   fraudScore?: number | null
   productName: string | null
   orderDate: Date | null
@@ -474,16 +473,13 @@ export function buildReclamationInputFromClaim(
         : 'Refund'
 
   return {
-    // Colonne DB `Claim.orderId` : seule source de vérité. Elle est validée et
-    // trimée au point d'entrée unique (/v1/returns, quel que soit le mode
-    // d'authentification) et sert de clé de déduplication (vendorId, orderId).
-    // `mlInput` n'est volontairement pas consulté : c'est un blob JSONB figé à
-    // la création, qui ne porte pas Order_ID et ne doit pas primer sur la base.
-    Order_ID:                 claim.orderId,
-    // Colonne DB `Claim.customerId` (identifiant client côté boutique) : elle
-    // fait foi ; `mlInput.Customer_ID` sert de repli pour les claims créées
-    // avant l'ajout de la colonne.
-    Customer_ID:               String(claim.customerId ?? mlv.Customer_ID ?? ''),
+    // Identifiant de la réclamation, clé d'idempotence de /save_claim. Le n° de
+    // commande n'y a pas sa place : il désigne le client chez la boutique, et
+    // deux boutiques qui ont le même passaient pour un doublon.
+    Order_ID:                 claim.id,
+    // Exigé par le contrat, mais vide : il ne sert pas au modèle (colonne retirée
+    // avant l'entraînement) et désigne le client.
+    Customer_ID:               '',
     Customer_Age:              toNum(mlv.Customer_Age, 0),
     Customer_Gender:           String(mlv.Customer_Gender ?? 'Unknown'),
     Customer_Wilaya:           String(mlv.Customer_Wilaya ?? 'Unknown'),

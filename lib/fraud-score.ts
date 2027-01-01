@@ -84,8 +84,10 @@ export const isKnownCustomer = (activity: CustomerActivity): boolean =>
 // La création est faite sous verrou, par contact : deux réclamations simultanées
 // d'un client nouveau créaient deux dossiers, et son historique se partageait
 // entre les deux.
+//
+// Renvoie l'identifiant du dossier, conservé sur la réclamation.
 // ─────────────────────────────────────────────────────────────
-export async function recordClaim(tx: Prisma.TransactionClient, identity: CustomerIdentity): Promise<void> {
+export async function recordClaim(tx: Prisma.TransactionClient, identity: CustomerIdentity): Promise<string> {
   const contact = contactOf(identity)
   const now     = new Date()
   let [record]  = await findClaimRecords(tx, contact)
@@ -109,9 +111,9 @@ export async function recordClaim(tx: Prisma.TransactionClient, identity: Custom
       where: { id: record.id },
       data:  { totalClaims: { increment: 1 }, lastClaimAt: now },
     })
-  } else {
-    await tx.customerFraudRecord.create({ data: { ...contact, totalClaims: 1, lastClaimAt: now } })
+    return record.id
   }
+  return (await tx.customerFraudRecord.create({ data: { ...contact, totalClaims: 1, lastClaimAt: now } })).id
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -32,9 +32,9 @@ import { checkRateLimit }            from '@/lib/rate-limit'
 import {
   buildReturnForm,
   merchantFieldIds,
-  CONSENT_FIELD_ID,
   PRODUCT_CATEGORY_FIELD_ID,
 }                                    from '@/lib/services/return-form-builder'
+import { CONSENT_FIELD_ID, TRAINING_CONSENT_FIELD_ID } from '@/lib/customer-consent'
 import { vendorCategoryList }        from '@/lib/vendor-categories'
 import {
   isPresent,
@@ -176,11 +176,10 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
       ? body.answers as Record<string, unknown>
       : body
 
-  // ── 1 bis. Consentement au traitement des données ────────────────────────
-  // Le client final accepte explicitement que les données de sa demande servent
-  // à trancher la réclamation, à entraîner le modèle et à être rapprochées de
-  // ses retours précédents. La case cochée dans un navigateur ne prouve rien :
-  // la garde est ici, et l'horodatage part en base avec la réclamation.
+  // ── 1 bis. Accords du client ─────────────────────────────────────────────
+  // `data_consent`, obligatoire : traiter la réclamation et calculer le score de
+  // risque. La case cochée dans un navigateur ne prouve rien : la garde est ici,
+  // et l'horodatage part en base avec la réclamation.
   //
   // Deux provenances, parce qu'il y a deux façons légitimes de le recueillir :
   //   · `answers.data_consent` — le champ de la section `consent` du formulaire,
@@ -191,9 +190,17 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   // La validation du formulaire ne suffit pas à l'exiger : `isPresent(false)`
   // est vrai, donc une case décochée passerait le contrôle « champ requis ».
   // Seule la comparaison stricte ci-dessous ferme la porte.
-  const consentGiven =
-    body.data_consent === true || rawAnswers[CONSENT_FIELD_ID] === true
-  const dataConsentAt = consentGiven ? new Date() : null
+  //
+  // `data_training_consent`, facultatif : améliorer le modèle. Mêmes provenances.
+  // Absent (ancien formulaire) ou toute autre valeur que `true` : pas d'accord,
+  // et la demande est traitée de la même façon.
+  const accepted = (fieldId: string) =>
+    body[fieldId] === true || rawAnswers[fieldId] === true
+  const now = new Date()
+  const consentGiven          = accepted(CONSENT_FIELD_ID)
+  const trainingConsentGiven  = accepted(TRAINING_CONSENT_FIELD_ID)
+  const dataConsentAt         = consentGiven ? now : null
+  const dataTrainingConsentAt = trainingConsentGiven ? now : null
 
   if (!consentGiven) {
     return NextResponse.json(
@@ -240,6 +247,8 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
   // validation le réclamerait dans `answers` alors qu'il a déjà été contrôlé.
   // À ce stade il est acquis — l'étape 1 bis a renvoyé 400 sinon.
   answers[CONSENT_FIELD_ID] = true
+  // Facultatif : une valeur mal formée vaut « non », jamais un refus d'envoi.
+  answers[TRAINING_CONSENT_FIELD_ID] = trainingConsentGiven
 
   for (const [fieldId, prefillKey] of PREFILL_ENTRIES) {
     const value = ctx.prefill[prefillKey]
@@ -530,6 +539,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     orderDate,
     deliveryDate,
     dataConsentAt,
+    dataTrainingConsentAt,
     customerPhoneVerified: ctx.prefill.customerPhoneVerified ?? null,
     prediction: {
       orderTotal,
@@ -583,6 +593,7 @@ export async function submitReturn({ ctx, body, ip }: SubmitReturnInput): Promis
     source:              ctx.source,
     policyRejected:      result.claim.policyRejected,
     dataConsent:         consentGiven,
+    trainingConsent:     trainingConsentGiven,
     ...(shipment ? { shipmentStatus: shipment.verificationStatus, shipmentFlags: shipment.flags } : {}),
     ip,
   })

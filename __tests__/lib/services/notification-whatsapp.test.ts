@@ -58,6 +58,20 @@ beforeEach(() => {
   sendWhatsAppTemplate.mockResolvedValue({ ok: true, messageId: 'wamid.X' })
 })
 
+describe('notifyCustomer — journaux', () => {
+  it.each([
+    ['envoi réussi', () => sendMail.mockResolvedValue({})],
+    ['envoi refusé', () => sendMail.mockRejectedValue(new Error('550 <karim@example.com> rejected'))],
+  ])('%s : l’e-mail du client n’y figure jamais', async (_label, prepare) => {
+    prepare()
+    await notifyCustomer({ ...decisionPayload, claimId: 'claim-1' })
+
+    const lines = [mockLog.info, mockLog.warn, mockLog.error].flatMap((f) => f.mock.calls)
+    expect(lines.map(([event]) => event)).toContain(_label === 'envoi réussi' ? 'notification.email_sent' : 'email.send_error')
+    expect(JSON.stringify(lines)).not.toContain('karim@example.com')
+  })
+})
+
 describe('notifyCustomer — bouton « Détails » (lien vers /mes-retours)', () => {
   beforeEach(() => {
     createHistoryLink.mockResolvedValue('fmh_lien')

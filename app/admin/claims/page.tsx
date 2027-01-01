@@ -23,6 +23,8 @@ type MlRow = Partial<Record<MlField, unknown>>;
 
 interface ClaimRow {
   id: string;
+  // N° de commande de la boutique : affiché, jamais envoyé au dataset.
+  orderId: string;
   // Canal d'arrivée (cf. lib/services/claim-channel.ts), hors ligne ML :
   // clé stable (`partner:<id>`, `api`, `unknown`) pour le filtre, libellé
   // (nom du partenaire, « API », « Inconnu ») pour l'affichage.
@@ -30,12 +32,17 @@ interface ClaimRow {
   exportedToML: boolean;
   exportedAt: string | null;
   hasMlInput: boolean;
+  // Accord du client pour l'entraînement ; `exportable` est calculé par le
+  // serveur avec la même règle que l'export.
+  trainingConsent: boolean;
+  exportable: boolean;
   row: MlRow;
 }
 
 interface FlatRow {
   id: string;
   Canal: string;
+  Commande: string;
   Order_ID: string;
   Customer_ID: string;
   Customer_Age: string;
@@ -63,10 +70,10 @@ interface FlatRow {
   Customer_Satisfaction: string;
 }
 
-// Toutes les colonnes ML, hors clé technique `id` et canal d'arrivée.
-type MlField = Exclude<keyof FlatRow, "id" | "Canal">;
+// Toutes les colonnes ML, hors clé technique `id`, canal et n° de commande.
+type MlField = Exclude<keyof FlatRow, "id" | "Canal" | "Commande">;
 
-// Colonnes affichées : le canal, puis la ligne ML.
+// Colonnes affichées : le canal, le n° de commande, puis la ligne ML.
 type TableField = Exclude<keyof FlatRow, "id">;
 
 type ExportFilter = "all" | "pending" | "exported";
@@ -117,6 +124,7 @@ const COLUMNS: { key: MlField; label: string; minW?: string }[] = [
 // Canal d'arrivée en tête : qui a amené la réclamation (partenaire ou API).
 const TABLE_COLUMNS: { key: TableField; label: string; minW?: string }[] = [
   { key: "Canal", label: "Canal", minW: "110px" },
+  { key: "Commande", label: "Commande", minW: "120px" },
   ...COLUMNS,
 ];
 
@@ -168,7 +176,7 @@ function str(v: unknown): string {
 // La ligne arrive déjà dérivée du serveur : on ne fait que la mettre en
 // chaînes pour l'affichage, colonne par colonne.
 function flattenClaim(claim: ClaimRow): FlatRow {
-  const flat = { id: claim.id, Canal: str(claim.channel.label) } as FlatRow;
+  const flat = { id: claim.id, Canal: str(claim.channel.label), Commande: str(claim.orderId) } as FlatRow;
   for (const col of COLUMNS) flat[col.key] = str(claim.row[col.key]);
   return flat;
 }
@@ -237,7 +245,7 @@ export default function AdminClaimsPage() {
     [claims]
   );
   const toExport = useMemo(
-    () => claims.filter((c) => !c.exportedToML).length,
+    () => claims.filter((c) => c.exportable).length,
     [claims]
   );
   const exportedCount = useMemo(
@@ -256,6 +264,11 @@ export default function AdminClaimsPage() {
   // Ignorées par l'export : aucune donnée ML persistée sur la claim.
   const noMlDataCount = useMemo(
     () => claims.filter((c) => !c.hasMlInput).length,
+    [claims]
+  );
+  // Jamais exportées : le client n'a pas accepté l'entraînement.
+  const noConsentCount = useMemo(
+    () => claims.filter((c) => !c.trainingConsent).length,
     [claims]
   );
 
@@ -423,7 +436,7 @@ export default function AdminClaimsPage() {
         {/* Stats + Export */}
         {!loading && !error && (
           <div className="bg-paper border border-rule rounded-lg p-4 sm:p-5">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {[
                 {
                   label: "Réclamations totales",
@@ -436,6 +449,10 @@ export default function AdminClaimsPage() {
                 {
                   label: "Déjà exportées",
                   value: exportedCount,
+                },
+                {
+                  label: "Sans accord d'entraînement",
+                  value: noConsentCount,
                 },
                 {
                   label: "Sans données ML",
@@ -618,7 +635,7 @@ export default function AdminClaimsPage() {
             {/* Data table */}
             <div className="bg-paper border border-rule rounded-lg">
               <div className="overflow-x-auto">
-                <table className="w-full" style={{ minWidth: "2920px" }}>
+                <table className="w-full" style={{ minWidth: "3040px" }}>
                   <thead className="bg-paper-2 border-b border-rule">
                     <tr>
                       {TABLE_COLUMNS.map((col) => {
@@ -665,7 +682,8 @@ export default function AdminClaimsPage() {
                       </tr>
                     ) : (
                       paginated.map((row) => {
-                        const noMlData = byId.get(row.id)?.hasMlInput === false;
+                        const claim = byId.get(row.id);
+                        const noMlData = claim?.hasMlInput === false;
                         return (
                           <tr
                             key={row.id}
@@ -675,7 +693,9 @@ export default function AdminClaimsPage() {
                             title={
                               noMlData
                                 ? "Aucune donnée ML enregistrée : cette réclamation sera ignorée par l'export."
-                                : undefined
+                                : claim?.trainingConsent === false
+                                  ? "Le client n'a pas accepté l'entraînement : cette réclamation n'est jamais exportée."
+                                  : undefined
                             }
                           >
                             {TABLE_COLUMNS.map((col) => (

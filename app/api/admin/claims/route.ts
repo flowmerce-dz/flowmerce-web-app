@@ -4,7 +4,8 @@
 // avec `buildReclamationInputFromClaim` — exactement la même dérivation que
 // /api/admin/claims/export : l'admin voit donc à l'écran la ligne qui sera
 // réellement envoyée à /save_claim, pas le `mlInput` brut (qui ne contient
-// ni Order_ID, ni Product_Name, ni les dates).
+// ni Order_ID, ni Product_Name, ni les dates). Le n° de commande n'en fait pas
+// partie : il est à côté, dans `orderId`.
 //
 // Chaque ligne porte aussi son canal d'arrivée, réservé à ce panneau :
 // `channel: { key, label }` (cf. lib/services/claim-channel.ts). Filtre
@@ -19,6 +20,7 @@ import {
   isGroundTruth,
   TYPE_TO_RESOLUTION,
 } from "@/lib/services/ml";
+import { trainingRefusal } from "@/lib/services/training-export";
 import { CHANNEL_UNKNOWN, loadClaimChannels } from "@/lib/services/claim-channel";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +43,6 @@ export async function GET(req: Request) {
       id:               true,
       apiKeyId:         true,
       orderId:          true,
-      customerId:       true,
       fraudScore:       true,
       productName:      true,
       orderDate:        true,
@@ -51,6 +52,7 @@ export async function GET(req: Request) {
       resolutionSource: true,
       resolvedBy:       true,
       resolvedAt:       true,
+      dataTrainingConsentAt: true,
       mlInput:          true,
       exportedToML:     true,
       exportedAt:       true,
@@ -74,8 +76,7 @@ export async function GET(req: Request) {
     // builder, qui se liraient à tort comme de vraies données.
     const row = hasMlInput
       ? buildReclamationInputFromClaim({
-          orderId:          c.orderId,
-          customerId:       c.customerId,
+          id:               c.id,
           fraudScore:       c.fraudScore,
           productName:      c.productName,
           orderDate:        c.orderDate,
@@ -87,8 +88,7 @@ export async function GET(req: Request) {
           mlInput:          c.mlInput as Record<string, unknown>,
         })
       : {
-          Order_ID:     c.orderId,
-          Customer_ID:  c.customerId,
+          Order_ID:     c.id,
           Product_Name: c.productName,
           Shop_Name:    c.vendor.companyName,
           Order_Date:   toDateStr(c.orderDate),
@@ -100,6 +100,7 @@ export async function GET(req: Request) {
 
     return {
       id:           c.id,
+      orderId:      c.orderId,
       channel:      channels.get(c.id) ?? CHANNEL_UNKNOWN,
       exportedToML: c.exportedToML,
       exportedAt:   c.exportedAt,
@@ -111,6 +112,9 @@ export async function GET(req: Request) {
       resolvedBy:       c.resolvedBy,
       resolvedAt:       c.resolvedAt,
       groundTruth:      isGroundTruth(c.resolutionSource),
+      // Accord facultatif du client : sans lui, jamais exportée.
+      trainingConsent:  c.dataTrainingConsentAt !== null,
+      exportable:       !c.exportedToML && trainingRefusal(c) === null,
       row,
     };
   });

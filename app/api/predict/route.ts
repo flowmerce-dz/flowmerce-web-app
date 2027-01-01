@@ -251,10 +251,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 7. Log + mise à jour lastUsedAt
+  // 7. Log + mise à jour lastUsedAt. L'identifiant du client n'est pas gardé.
+  const loggedInput = { ...mlInput };
+  delete loggedInput.Customer_ID;
   await Promise.all([
     prisma.predictionLog.create({
-      data: { vendorId: keyRecord.vendorId, input: mlInput as unknown as Prisma.InputJsonValue, output: mlResult.prediction as unknown as Prisma.InputJsonValue },
+      data: { vendorId: keyRecord.vendorId, input: loggedInput as unknown as Prisma.InputJsonValue, output: mlResult.prediction as unknown as Prisma.InputJsonValue },
     }).catch((e) => log.error("predict.log_error", { err: String(e) })),
 
     prisma.apiKey.update({ where: { id: keyRecord.id }, data: { lastUsedAt: new Date() } })

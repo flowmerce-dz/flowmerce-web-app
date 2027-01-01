@@ -16,6 +16,14 @@ import type { ReturnPolicy, Vendor } from '@prisma/client'
 import { effectiveAcceptedTypes } from '@/lib/category-rules'
 import { categoryLabel, vendorCategoryList } from '@/lib/vendor-categories'
 import {
+  CONSENT_DESCRIPTION,
+  CONSENT_FIELD_ID,
+  CONSENT_LABEL,
+  CONSENT_TITLE,
+  TRAINING_CONSENT_FIELD_ID,
+  TRAINING_CONSENT_LABEL,
+} from '@/lib/customer-consent'
+import {
   CLAIM_TYPE_DESCRIPTIONS,
   CLAIM_TYPE_LABELS,
   PAYMENT_METHODS,
@@ -58,15 +66,12 @@ import {
 // un marchand qui vend au moins deux catégories. Même raisonnement que v2 :
 // additif au rendu (un select se rend partout, `min_compatible_version` reste
 // à 1), mais exigé à la soumission pour ces marchands.
+//
+// Toujours v3 — champ `data_training_consent` (section `consent`), facultatif :
+// une intégration qui ne le transmet pas continue de fonctionner sans changement.
 // ─────────────────────────────────────────────────────────────
 export const RETURN_FORM_VERSION = 3
 export const RETURN_FORM_MIN_COMPATIBLE_VERSION = 1
-
-// Consentement du client final au traitement de ses données. Exporté parce que
-// trois modules le désignent : la soumission qui l'exige, la page hébergée qui
-// le retire de son rendu générique — elle affiche son propre bloc, plus
-// explicite — et les tests. Aucun d'eux ne doit le coder en dur.
-export const CONSENT_FIELD_ID = 'data_consent'
 
 // Catégorie du produit réclamé. Exporté pour la soumission et la page
 // hébergée, qui la lisent sans la coder en dur.
@@ -339,31 +344,28 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, option
       },
       // Le consentement fait partie de la définition du formulaire, et non du
       // seul portail hébergé : c'est ainsi que le formulaire embarqué chez la
-      // boutique l'obtient, sans une ligne de code de son côté, et que les
-      // trois finalités énoncées restent les mêmes sur les deux canaux.
-      //
-      // Les finalités listées sont celles que le code applique réellement, y
-      // compris le rapprochement inter-boutiques : le dossier anti-fraude est
-      // apparié par e-mail et téléphone toutes boutiques confondues
-      // (lib/customer-lookup.ts). Le taire rendrait la notice fausse.
+      // boutique l'obtient, sans une ligne de code de son côté. Textes dans
+      // lib/customer-consent.ts, communs aux deux canaux.
       {
         id:    'consent',
-        title: 'Utilisation de vos données',
-        description:
-          'Les informations de cette demande servent à analyser votre réclamation et à proposer '
-          + 'une décision, à entraîner le modèle qui produit ces analyses, et à rapprocher votre '
-          + 'demande de vos retours précédents chez les boutiques partenaires — via votre e-mail '
-          + 'et votre téléphone. Elles ne sont ni revendues, ni utilisées à des fins publicitaires.',
+        title: CONSENT_TITLE,
+        description: CONSENT_DESCRIPTION,
         fields: [
           field({
             id: CONSENT_FIELD_ID,
             type: 'checkbox',
             label: 'Consentement au traitement des données',
             required: true,
-            placeholder:
-              'J’accepte que Flowmerce utilise les informations de cette demande pour analyser ma '
-              + 'réclamation et entraîner son modèle d’analyse.',
+            placeholder: CONSENT_LABEL,
             // Décoché : une case pré-cochée n'est pas un consentement.
+            defaultValue: false,
+          }),
+          field({
+            id: TRAINING_CONSENT_FIELD_ID,
+            type: 'checkbox',
+            label: 'Amélioration de l’outil d’analyse (facultatif)',
+            required: false,
+            placeholder: TRAINING_CONSENT_LABEL,
             defaultValue: false,
           }),
         ],

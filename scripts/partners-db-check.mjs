@@ -215,7 +215,7 @@ const NEW_COLUMNS = {
     passwordSetupCodeAttempts:  0,
   },
   ApiKey: { partnerAppId: null },
-  Claim:  { deliveryDate: null },
+  Claim:  { deliveryDate: null, dataTrainingConsentAt: null, fraudRecordId: null },
 }
 
 async function insertFixtures(db) {

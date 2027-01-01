@@ -173,6 +173,24 @@ describe('ingestClaim', () => {
     )
   })
 
+  it('enregistre l’accord d’entraînement et le dossier client compté', async () => {
+    mockFraudScore.readCustomerActivity.mockResolvedValue(activity)
+    mockFraudScore.computeFraudScore.mockReturnValue(0)
+    mockFraudScore.recordClaim.mockResolvedValue('dossier-1')
+    const create = vi.fn().mockResolvedValue(mockClaim)
+    mockPrisma.$transaction.mockImplementation(async (cb: any) =>
+      cb({ claim: { findFirst: vi.fn().mockResolvedValue(null), create } }))
+
+    const { ingestClaim } = await import('@/lib/services/claim-ingestion')
+    const acceptedAt = new Date()
+    await ingestClaim({ ...baseInput, dataTrainingConsentAt: acceptedAt })
+    await ingestClaim(baseInput)
+
+    expect(create.mock.calls.map(([{ data }]) => [data.dataTrainingConsentAt, data.fraudRecordId])).toEqual([
+      [acceptedAt, 'dossier-1'], [null, 'dossier-1'],
+    ])
+  })
+
   describe('notification WhatsApp du vendeur', () => {
     function stubCreation(created: Record<string, unknown>) {
       mockFraudScore.readCustomerActivity.mockResolvedValue(activity)

@@ -188,7 +188,8 @@ curl -X POST https://www.flowmerce-dz.com/api/v1/returns \\
       "reason":             "Produit défectueux",
       "desired_resolution": "REFUND",
       "description":        "Défaut visible sur la semelle à la réception.",
-      "data_consent":       true
+      "data_consent":       true,
+      "data_training_consent": false
     }
   }'`,
 
@@ -216,7 +217,8 @@ const res = await fetch("https://www.flowmerce-dz.com/api/v1/returns", {
       reason:             "Produit défectueux",   // option du formulaire
       desired_resolution: "REFUND",               // EXCHANGE | REFUND | REPAIR
       description:        "Produit reçu défectueux.",
-      data_consent:       true,                   // case cochée par le client
+      data_consent:       true,                   // case obligatoire, cochée par le client
+      data_training_consent: false,               // case facultative : true seulement si cochée
     },
   }),
 })
@@ -251,6 +253,7 @@ response = requests.post(
             "desired_resolution": "REFUND",
             "description":        "Produit reçu défectueux.",
             "data_consent":       True,
+            "data_training_consent": False,
         },
     },
 )
@@ -278,6 +281,7 @@ $response = \\Illuminate\\Support\\Facades\\Http::withHeaders([
         'desired_resolution' => 'REFUND',
         'description'        => 'Produit reçu défectueux.',
         'data_consent'       => true,
+        'data_training_consent' => false,
     ],
 ]);
 
@@ -732,44 +736,53 @@ if (![1].includes(form.version)) {
                         <FieldRow name="reason"             type="enum"   required desc="Motif de retour — une des options du formulaire (ex: Produit défectueux)" />
                         <FieldRow name="product_category"   type="enum"   desc="Obligatoire si vous vendez au moins deux catégories : l'une d'elles (section « category » du formulaire, v3). Avec une seule catégorie, elle est prise d'office et la valeur envoyée est ignorée. Compte sans catégorie : facultatif, sans règle par catégorie." />
                         <FieldRow name="desired_resolution" type="enum"   required desc="EXCHANGE | REFUND | REPAIR (choix du client, filtré par votre policy ; EXCHANGE seul pour une catégorie « Échange uniquement »)" />
-                        <FieldRow name="data_consent"       type="boolean" required desc="true — accord explicite du client sur l'usage de ses données (section « consent » du formulaire). Voir ci-dessous." />
+                        <FieldRow name="data_consent"       type="boolean" required desc="true — accord obligatoire du client pour traiter sa réclamation et calculer son score de risque (section « consent » du formulaire). Voir ci-dessous." />
+                        <FieldRow name="data_training_consent" type="boolean" desc="true — accord facultatif du client pour améliorer l'outil d'analyse. Absent ou toute autre valeur : pas d'accord, sans effet sur la demande." />
                       </tbody>
                     </table>
                   </div>
                 </div>
 
-                {/* Consentement — rupture de contrat, elle mérite son propre bloc */}
+                {/* Accords du client : deux cases distinctes */}
                 <div className="p-6 space-y-4">
-                  <h4 className="text-sm font-semibold text-ink">
-                    Consentement du client{' '}
-                    <span className="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
-                      formulaire v2
-                    </span>
-                  </h4>
+                  <h4 className="text-sm font-semibold text-ink">Accords du client</h4>
                   <p className="text-sm text-body">
-                    <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">GET /api/v1/return-form</code>{' '}
-                    renvoie désormais une section{' '}
-                    <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">consent</code>, dont le
-                    champ obligatoire{' '}
-                    <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">data_consent</code>{' '}
-                    porte le texte à afficher et la case à cocher. Si vous rendez le formulaire à partir
-                    de sa définition, comme recommandé, elle apparaît sans un mot de code de votre part.
+                    La section <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">consent</code>{' '}
+                    de <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">GET /api/v1/return-form</code>{' '}
+                    porte le texte à afficher (<code className="font-mono text-xs bg-page px-1 py-0.5 rounded">description</code>)
+                    et deux cases à cocher. Le texte exact de chaque case est dans son{' '}
+                    <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">placeholder</code> : affichez-le
+                    en entier. Si vous rendez le formulaire à partir de sa définition, comme recommandé,
+                    les deux cases apparaissent sans code de votre part.
                   </p>
+                  <ul className="list-disc space-y-2 pl-5 text-sm text-body">
+                    <li>
+                      <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">data_consent</code>,{' '}
+                      <strong>obligatoire</strong> : traiter la réclamation et calculer le score de risque
+                      du client.
+                    </li>
+                    <li>
+                      <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">data_training_consent</code>,{' '}
+                      <strong>facultatif</strong> : améliorer l&apos;outil d&apos;analyse. Seul le booléen{' '}
+                      <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">true</code> vaut accord.
+                      Absent, ou avec toute autre valeur, la demande est acceptée et traitée de la même
+                      façon, mais ne sert jamais à l&apos;entraînement.
+                    </li>
+                  </ul>
                   <p className="text-sm text-body">
-                    Le client accepte que les informations de sa demande servent à trancher sa
-                    réclamation, à entraîner le modèle qui produit ces analyses, et à être rapprochées
-                    de ses retours précédents chez les boutiques partenaires. L&apos;horodatage de son
-                    accord est conservé avec la réclamation.
+                    L&apos;ajout de la case facultative ne change pas la version du formulaire : une
+                    intégration existante continue de fonctionner sans modification. La date de chaque
+                    accord est conservée avec la réclamation.
                   </p>
                   <div className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3">
                     <p className="text-sm text-amber-800">
-                      <strong className="font-semibold">Changement bloquant.</strong> Une soumission sans{' '}
+                      <strong className="font-semibold">Accord obligatoire.</strong> Une soumission sans{' '}
                       <code className="font-mono text-xs bg-white/60 px-1 py-0.5 rounded">data_consent: true</code>{' '}
                       est refusée avec un{' '}
                       <code className="font-mono text-xs bg-white/60 px-1 py-0.5 rounded">400</code> et le code{' '}
                       <code className="font-mono text-xs bg-white/60 px-1 py-0.5 rounded">CONSENT_REQUIRED</code>.
-                      Cochez-le après acceptation réelle du client : le pré-cocher, ou l&apos;envoyer en
-                      dur, n&apos;est pas un consentement.
+                      Transmettez chaque case telle que le client l&apos;a laissée : pré-cocher une
+                      case, ou l&apos;envoyer en dur, n&apos;est pas un accord.
                     </p>
                   </div>
                 </div>
