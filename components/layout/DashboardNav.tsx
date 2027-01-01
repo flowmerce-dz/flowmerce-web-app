@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Store,
   Truck,
+  UserX,
   Users,
 } from "lucide-react";
 import { SidebarNavGroup, SidebarSiteLinks, type SidebarLink } from "@/components/layout/SidebarNav";
@@ -33,6 +34,7 @@ const NAV_GROUPS: { id: string; title: string | null; links: SidebarLink[] }[] =
     links: [
       { href: "/dashboard/claims", label: "Réclamations", Icon: Inbox },
       { href: "/dashboard/customers", label: "Clients", Icon: Users },
+      { href: "/dashboard/refusals", label: "Clients signalés", Icon: UserX },
       { href: "/dashboard/analytics/products", label: "Analyse produits", Icon: BarChart3 },
     ],
   },

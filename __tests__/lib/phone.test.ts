@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { phoneDigitVariants, phoneIdentity } from '@/lib/phone'
+import { isCompletePhone, phoneDigitVariants, phoneIdentity } from '@/lib/phone'
 
 describe('phoneIdentity', () => {
   it.each([
@@ -20,4 +20,12 @@ describe('phoneIdentity', () => {
     expect(phoneIdentity('12 34')).toBe('1234')
     for (const raw of [null, undefined, '', '  ', 'aucun']) expect(phoneIdentity(raw)).toBeNull()
   })
+})
+
+describe('isCompletePhone', () => {
+  it.each(['0555112233', '0555 11 22 33', '+213555112233', '+213 (0)555 112 233', '+213 21 23 45 67', '+33612345678'])(
+    '%s : accepté', (raw) => expect(isCompletePhone(raw)).toBe(true))
+
+  it.each([null, '', 'aucun', '0555', '05551122334', '+2135551122334', '+213055511223', '000000000000', '0555112233 poste 4'])(
+    '%s : refusé', (raw) => expect(isCompletePhone(raw)).toBe(false))
 })

@@ -28,6 +28,8 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
  *   · /connect/*             la query porte un jeton de demande (`request`) ou
  *                            un ticket de connexion (`ticket`) : supprimée.
  *   · /auth/login            `callbackUrl` peut contenir ce même jeton : retiré.
+ *   · /dashboard/*, /admin/* la recherche (`q`) peut être le nom, l'e-mail ou le
+ *                            téléphone d'un client : retirée.
  *
  * On garde la forme de la route, qui est tout ce dont sert une statistique de
  * fréquentation, et on jette la partie variable.
@@ -74,6 +76,11 @@ export function redact(event: BeforeSendEvent): BeforeSendEvent {
   // complète : on retire ce paramètre, les autres (ex. `registered`) restent.
   if (url.pathname === '/auth/login') {
     url.searchParams.delete('callbackUrl')
+  }
+
+  // Sur toutes les pages des deux espaces : une recherche ajoutée plus tard est couverte.
+  if (/^\/(dashboard|admin)(\/|$)/.test(url.pathname)) {
+    url.searchParams.delete('q')
   }
 
   return { ...event, url: url.toString() }

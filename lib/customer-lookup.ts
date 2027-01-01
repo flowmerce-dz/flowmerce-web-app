@@ -35,13 +35,17 @@ export const contactOf = ({ email, phone }: CustomerIdentity): Contact => ({
   customerPhone: phone?.trim() || null,
 })
 
+/** Lignes portant un de ces numéros, donnés par leur clé (`phoneIdentity`). */
+export const withPhone = (identities: readonly string[]): Prisma.Sql =>
+  Prisma.sql`${PHONE_DIGITS} = ANY(${identities.flatMap(phoneDigitVariants)}::text[])`
+
 /** Lignes d'un de ces contacts ; `null` si aucun n'est utilisable. */
 function matching(contacts: readonly Contact[]): Prisma.Sql | null {
   const emails = [...new Set(contacts.flatMap((c) => c.customerEmail ?? []))]
-  const phones = [...new Set(contacts.flatMap((c) => phoneIdentity(c.customerPhone) ?? []))].flatMap(phoneDigitVariants)
+  const phones = [...new Set(contacts.flatMap((c) => phoneIdentity(c.customerPhone) ?? []))]
   const either = [
     ...(emails.length > 0 ? [Prisma.sql`"customerEmail" = ANY(${emails}::text[])`] : []),
-    ...(phones.length > 0 ? [Prisma.sql`${PHONE_DIGITS} = ANY(${phones}::text[])`] : []),
+    ...(phones.length > 0 ? [withPhone(phones)] : []),
   ]
   return either.length > 0 ? Prisma.sql`(${Prisma.join(either, ' OR ')})` : null
 }

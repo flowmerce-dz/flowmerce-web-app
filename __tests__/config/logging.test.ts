@@ -18,6 +18,7 @@ describe('next.config logging.incomingRequests', () => {
     expect(ignore('/api/return/ret_abcdefgh/vendor-info')).toBe(true)
     expect(ignore('/auth/nouveau-mot-de-passe/abcdefgh')).toBe(true)
     expect(ignore('/invite/abcdefgh')).toBe(true)
+    expect(ignore('/dashboard/refusals?q=0555112233')).toBe(true)
   })
 
   it('garde les autres requêtes dans le journal', () => {

@@ -48,3 +48,14 @@ export function phoneDigitVariants(identity: string): string[] {
   }
   return [...variants]
 }
+
+/**
+ * Numéro complet, pour une saisie faite à la main : indicatif compris, sans 0 en
+ * tête, et de la bonne longueur s'il est algérien. Un chiffre en trop désignerait
+ * un autre client.
+ */
+export function isCompletePhone(raw: string | null | undefined): boolean {
+  const phone = normalizeInternationalPhone(raw)
+  if (!phone || phone.startsWith('0')) return false
+  return !phone.startsWith('213') || /^213[1-9]\d{7,8}$/.test(phone)
+}

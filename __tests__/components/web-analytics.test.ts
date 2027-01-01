@@ -54,6 +54,18 @@ describe('redact (Vercel Web Analytics)', () => {
     expect(out).toContain('registered=1')
   })
 
+  it.each(['/dashboard/refusals', '/dashboard/customers', '/admin/vendors'])(
+    'retire la recherche de %s (téléphone, e-mail ou nom), garde le reste', (path) => {
+      for (const q of ['0555112233', 'client%40exemple.dz', 'Amina+B']) {
+        expect(redact(ev(`https://a.com${path}?q=${q}&page=2`)).url).toBe(`https://a.com${path}?page=2`)
+      }
+    })
+
+  it('garde les paramètres des pages publiques', () => {
+    expect(redact(ev('https://a.com/docs?q=api')).url).toBe('https://a.com/docs?q=api')
+    expect(redact(ev('https://a.com/dashboards?q=api')).url).toBe('https://a.com/dashboards?q=api')
+  })
+
   it('garde les redactions existantes', () => {
     expect(redact(ev('https://a.com/return/tok123')).url).toContain('/return/[token]')
     expect(redact(ev('https://a.com/dashboard/claims/abc')).url).toContain('/dashboard/claims/[claimId]')
