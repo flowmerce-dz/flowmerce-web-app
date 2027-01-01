@@ -444,6 +444,52 @@ describe('POST /api/v1/returns', () => {
       expect(mockIngestClaim).not.toHaveBeenCalled()
     })
 
+    // Ancien formulaire : le champ n'existe pas chez lui, rien ne doit changer.
+    it('sans data_training_consent : accepté, sans accord d’entraînement', async () => {
+      authOk()
+      const res = await callPost(validBody())
+
+      expect(res.status).toBe(201)
+      expect(mockIngestClaim).toHaveBeenCalledWith(expect.objectContaining({
+        dataConsentAt: expect.any(Date), dataTrainingConsentAt: null,
+      }))
+    })
+
+    it.each([
+      ['dans answers',  { answers: { ...VALID_ANSWERS, data_training_consent: true } }],
+      ['à la racine',   { data_training_consent: true }],
+    ])('les deux accords (%s) : date d’entraînement enregistrée', async (_label, overrides) => {
+      authOk()
+      const res = await callPost(validBody(overrides))
+
+      expect(res.status).toBe(201)
+      expect(mockIngestClaim).toHaveBeenCalledWith(expect.objectContaining({
+        dataConsentAt: expect.any(Date), dataTrainingConsentAt: expect.any(Date),
+      }))
+    })
+
+    it.each([false, null, 'true', 'on', 1, {}, []])(
+      'data_training_consent = %j : pas d’accord, demande acceptée quand même',
+      async (value) => {
+        authOk()
+        const res = await callPost(validBody({ answers: { ...VALID_ANSWERS, data_training_consent: value } }))
+
+        expect(res.status).toBe(201)
+        expect(mockIngestClaim).toHaveBeenCalledWith(expect.objectContaining({ dataTrainingConsentAt: null }))
+      },
+    )
+
+    it('l’accord d’entraînement ne remplace pas l’accord obligatoire', async () => {
+      authOk()
+      const res = await callPost(
+        validBody({ answers: { ...VALID_ANSWERS, data_consent: false, data_training_consent: true } }),
+      )
+
+      expect(res.status).toBe(400)
+      expect((await res.json()).code).toBe('CONSENT_REQUIRED')
+      expect(mockIngestClaim).not.toHaveBeenCalled()
+    })
+
     // Une intégration qui ne boucle pas sur `sections` peut aussi le donner à
     // la racine, comme le fait le portail avec son propre bloc explicatif.
     it('accepte aussi le consentement à la racine du body', async () => {

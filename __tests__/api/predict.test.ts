@@ -123,6 +123,21 @@ describe('POST /api/predict', () => {
     expect(mockFraud.readCustomerActivity).not.toHaveBeenCalled()
   })
 
+  it('journalise la prédiction sans aucun identifiant du client', async () => {
+    mockFraud.readCustomerActivity.mockResolvedValue({ totalClaims: 0 })
+    const { POST } = await import('@/app/api/predict/route')
+    await POST(requete({
+      ...corpsValide, Customer_ID: 'CUST-1024', customer_email: 'client@example.com', customer_phone: '0555112233',
+    }))
+
+    const { input } = mockPrisma.predictionLog.create.mock.calls[0][0].data
+    expect(input).toMatchObject({ Customer_Age: 30, Shop_Name: 'MonShop' })
+    expect(input).not.toHaveProperty('Customer_ID')
+    expect(JSON.stringify(input)).not.toMatch(/CUST-1024|client@example\.com|0555112233/)
+    // Le modèle reçoit toujours le même contrat.
+    expect(mockML.callMLPredict.mock.calls[0][0]).toMatchObject({ Customer_ID: 'CUST-1024' })
+  })
+
   // ── (b) Le Fraud_Score transmis n'est plus neutralisé ───────────────────
   it('conserve le Fraud_Score de l\'appelant quand le client n\'est pas identifié', async () => {
     const { POST } = await import('@/app/api/predict/route')

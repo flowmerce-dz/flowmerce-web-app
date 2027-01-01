@@ -1,20 +1,17 @@
 // app/api/admin/claims/export/route.ts
 //
 // Export global vers le dataset ML (FastAPI /save_claim).
-// Récupère toutes les claims jamais exportées (exportedToML=false),
-// les envoie une à une, marque chaque succès (HTTP 201) comme exporté,
-// continue en cas d'échec, et streame la progression au client.
+// Récupère les claims jamais exportées (exportedToML=false) dont le client a
+// accepté l'entraînement, les envoie une à une par `sendClaimForTraining` (qui
+// relit l'accord et marque chaque succès comme exporté), continue en cas
+// d'échec, et streame la progression au client.
 //
 // Réponse : stream NDJSON ({type:'progress'|'done', ...}).
-// Le secret X-Internal-Key reste côté serveur (cf. callMLSaveClaim).
+// Le secret X-Internal-Key reste côté serveur (lib/services/ml).
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import {
-  buildReclamationInputFromClaim,
-  callMLSaveClaim,
-  GROUND_TRUTH_SOURCES,
-} from "@/lib/services/ml";
+import { sendClaimForTraining, TRAINING_ELIGIBLE_WHERE } from "@/lib/services/training-export";
 import { log } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -41,32 +38,14 @@ export async function POST() {
       headers: { "Content-Type": "application/json" },
     });
 
-  // Seules les réclamations dont la résolution a une origine hors modèle sont
-  // exportées vers le dataset d'entraînement (C-04). Une auto-approbation
-  // AI_AUTO ou un auto-rejet sur `Reject` porte la prédiction du modèle : la
-  // réexporter comme vérité terrain rendait le réentraînement auto-confirmant.
-  //
-  // Ces réclamations ne sont pas perdues : elles restent `exportedToML: false`
-  // et deviendront exportables dès qu'un vendeur ou un admin aura tranché.
+  // Accord d'entraînement du client, et résolution dont l'origine n'est pas le
+  // modèle (C-04) : une auto-approbation AI_AUTO ou un auto-rejet sur `Reject`
+  // porte sa prédiction, la réexporter rendait le réentraînement auto-confirmant.
+  // Une réclamation acceptée mais pas encore tranchée reste `exportedToML: false`
+  // et deviendra exportable dès qu'un vendeur ou un admin aura décidé.
   const claims = await prisma.claim.findMany({
-    where: {
-      exportedToML:     false,
-      resolutionSource: { in: [...GROUND_TRUTH_SOURCES] },
-    },
-    select: {
-      id:               true,
-      orderId:          true,
-      customerId:       true,
-      fraudScore:       true,
-      productName:      true,
-      orderDate:        true,
-      createdAt:        true,
-      type:             true,
-      aiDecision:       true,
-      resolutionSource: true,
-      mlInput:          true,
-      vendor:           { select: { companyName: true } },
-    },
+    where:   { exportedToML: false, ...TRAINING_ELIGIBLE_WHERE },
+    select:  { id: true },
     orderBy: { createdAt: "asc" },
   });
 
@@ -75,6 +54,7 @@ export async function POST() {
   const awaitingGroundTruth = await prisma.claim.count({
     where: {
       exportedToML: false,
+      dataTrainingConsentAt: { not: null },
       OR: [
         { resolutionSource: null },
         { resolutionSource: "MODEL" },
@@ -96,55 +76,26 @@ export async function POST() {
         awaitingGroundTruth,
       });
 
-      for (const c of claims) {
-        const hasMlInput =
-          !!c.mlInput && typeof c.mlInput === "object" && !Array.isArray(c.mlInput);
-
-        if (!hasMlInput) {
-          // "Ignorées" : claims sans mlInput (aucune donnée ML à exporter).
-          ignored++;
-          processed++;
-          enqueue(controller, { type: "progress", processed, total, exported, failed, ignored });
-          continue;
-        }
-
+      for (const { id: claimId } of claims) {
         try {
-          const payload = buildReclamationInputFromClaim({
-            orderId:          c.orderId,
-            customerId:       c.customerId,
-            fraudScore:       c.fraudScore,
-            productName:      c.productName,
-            orderDate:        c.orderDate,
-            createdAt:        c.createdAt,
-            type:             c.type,
-            aiDecision:       c.aiDecision,
-            resolutionSource: c.resolutionSource,
-            vendor:           c.vendor,
-            mlInput:          c.mlInput as Record<string, unknown>,
-          });
+          const result = await sendClaimForTraining(claimId);
 
-          const result = await callMLSaveClaim(payload);
-
-          if (result.ok) {
-            await prisma.claim.update({
-              where: { id: c.id },
-              data:  { exportedToML: true, exportedAt: new Date() },
-            });
+          if (result.status === "exported") {
             exported++;
+          } else if (result.status === "refused") {
+            // "Ignorées" : sans mlInput, ou devenue inéligible depuis la lecture.
+            ignored++;
           } else {
             failed++;
             log.warn("admin.export_claim_failed", {
-              claimId: c.id,
-              error:   result.error,
-              status:  result.status,
+              claimId,
+              error:  result.error,
+              status: result.httpStatus,
             });
           }
         } catch (err) {
           failed++;
-          log.error("admin.export_claim_error", {
-            claimId: c.id,
-            err:     String(err),
-          });
+          log.error("admin.export_claim_error", { claimId, err: String(err) });
         }
 
         processed++;

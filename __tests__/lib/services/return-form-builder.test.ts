@@ -5,10 +5,16 @@ import {
   buildReturnForm,
   merchantFieldIds,
   slugify,
-  CONSENT_FIELD_ID,
   RETURN_FORM_VERSION,
   RETURN_FORM_MIN_COMPATIBLE_VERSION,
 } from '@/lib/services/return-form-builder'
+import {
+  CONSENT_FIELD_ID,
+  CONSENT_LABEL,
+  CONSENT_POINTS,
+  TRAINING_CONSENT_FIELD_ID,
+  TRAINING_CONSENT_LABEL,
+} from '@/lib/customer-consent'
 import {
   RETURN_REASONS,
   CLAIM_TYPES,
@@ -185,6 +191,7 @@ describe('buildReturnForm', () => {
         non_refundable_categories: ['Food'],
         exchange_only_categories:  ['Beauty'],
       },
+      privacy_policy_url: 'https://www.flowmerce-dz.com/confidentialite',
     })
     expect(form.meta).not.toHaveProperty('validationMode')
     expect(form.meta).not.toHaveProperty('fraudScoreThreshold')
@@ -267,6 +274,7 @@ describe('buildReturnForm', () => {
       'desired_resolution',
       'description',
       'data_consent',
+      'data_training_consent',
     ])
 
     // `allFields` reste la vue complète, pour la validation à la soumission.
@@ -283,7 +291,7 @@ describe('buildReturnForm', () => {
 
       expect(section).toBeDefined()
       expect(section!.description).toBeTruthy()
-      expect(section!.fields).toHaveLength(1)
+      expect(section!.fields.map(f => f.id)).toEqual([CONSENT_FIELD_ID, TRAINING_CONSENT_FIELD_ID])
 
       const consent = section!.fields[0]
       expect(consent.id).toBe(CONSENT_FIELD_ID)
@@ -292,7 +300,18 @@ describe('buildReturnForm', () => {
       // Une case pré-cochée n'est pas un consentement.
       expect(consent.defaultValue).toBe(false)
       // Le texte accepté est porté par le champ, pas laissé au rendu.
-      expect(consent.placeholder).toBeTruthy()
+      expect(consent.placeholder).toBe(CONSENT_LABEL)
+    })
+
+    it('expose un second accord, facultatif et décoché, sans changer de version', () => {
+      const form = buildReturnForm(vendor, null)
+      const training = form.sections.find(s => s.id === 'consent')!.fields[1]
+
+      expect(training).toMatchObject({
+        type: 'checkbox', source: 'customer', required: false, defaultValue: false,
+        placeholder: TRAINING_CONSENT_LABEL,
+      })
+      expect(form).toMatchObject({ version: 3, min_compatible_version: 1 })
     })
 
     it('vient du client, jamais de la boutique', () => {
@@ -307,14 +326,20 @@ describe('buildReturnForm', () => {
       expect(merchantFieldIds(form)).not.toContain(CONSENT_FIELD_ID)
     })
 
-    // Les trois finalités annoncées au client sont celles que le code applique.
-    it('énonce les trois finalités du traitement', () => {
+    it('donne l’adresse de la politique de confidentialité, sans changer de version', () => {
+      const form = buildReturnForm(vendor, null)
+
+      expect(form.meta.privacy_policy_url).toBe('https://www.flowmerce-dz.com/confidentialite')
+      expect(form).toMatchObject({ version: 3, min_compatible_version: 1 })
+    })
+
+    it('porte tout le texte commun, sans mention d’entraînement dans l’accord obligatoire', () => {
       const form = buildReturnForm(vendor, null)
       const description = form.sections.find(s => s.id === 'consent')!.description!
 
-      expect(description).toMatch(/décision/i)
-      expect(description).toMatch(/entraîner/i)
-      expect(description).toMatch(/boutiques partenaires/i)
+      for (const { text } of CONSENT_POINTS) expect(description).toContain(text)
+      expect(description).toContain('le nombre de boutiques, de réclamations et de refus pris en compte, jamais le détail')
+      expect(`${description} ${CONSENT_LABEL}`).not.toMatch(/entraîn|améliorer/i)
     })
   })
 

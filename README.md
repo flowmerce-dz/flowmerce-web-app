@@ -205,7 +205,7 @@ Les modèles principaux de la base de données :
 | `CustomerFraudRecord` | Historique de fraude client cross-vendeur |
 | `RefusalReport` | Signalement de refus par un vendeur (unique sur `vendorId + orderId`) |
 | `ReturnRateLimit` | Compteurs de rate limiting persistés en base |
-| `PredictionLog` | Journal d'audit du modèle ML |
+| `PredictionLog` | Journal d'audit du modèle ML, sans l'identifiant du client |
 
 ---
 
@@ -367,6 +367,17 @@ Un vendeur, ou l'app de sa plateforme (YouCan, Shopify…) avec la clé de ce ve
 
 ---
 
+### Suppression des données temporaires (`lib/services/expired-data-purge.ts`)
+
+Chaque jour, `/api/cron/delivery-polling` supprime les lignes expirées qui contiennent des données du client, avant le suivi des colis. Une table en échec est journalisée (nom de l'erreur seulement) et vaut `null` dans le bilan `expiredData` : ni les autres tables ni le suivi des colis ne sont arrêtés.
+
+| Table | Supprimée après expiration |
+|---|---|
+| `ReturnSession` | 30 jours : elle sert encore à vérifier un refus à la livraison |
+| `CustomerAccessCode`, `CustomerSession`, `ReturnRateLimit` | 24 heures |
+
+---
+
 ### Intégration ML (`lib/services/ml.ts`)
 
 Le modèle ML reçoit un payload de 19 champs structurés décrivant la réclamation, le client et le contexte de la commande. Trois champs sont des **placeholders à la construction** et sont recalculés juste avant l'envoi par `ingestClaim` :
@@ -421,7 +432,11 @@ Une wilaya que le modèle ne connaît pas encore est transmise **sous sa forme c
 
 ### Export du dataset ML (`POST /api/admin/claims/export`)
 
-Réservé aux **admins**. Envoie vers l'endpoint ML `/save_claim` les réclamations jamais exportées (`exportedToML: false`) **dont la résolution constitue une vérité terrain**, une par une, pour alimenter le jeu de données d'entraînement.
+Réservé aux **admins**. Envoie vers l'endpoint ML `/save_claim` les réclamations jamais exportées (`exportedToML: false`) **dont le client a accepté l'entraînement** et **dont la résolution constitue une vérité terrain**, une par une, pour alimenter le jeu de données d'entraînement.
+
+**Accord du client.** `sendClaimForTraining` (`lib/services/training-export.ts`) est le seul chemin vers `/save_claim` : il relit la réclamation en base et refuse l'envoi si `Claim.dataTrainingConsentAt` est vide, admin compris. Les réclamations antérieures à cette colonne n'ont pas d'accord. `POST /api/admin/claims/save-claim` envoie une seule réclamation et n'accepte que `{ "claimId": "…" }` (`422 NO_TRAINING_CONSENT` sans accord). L'analyse par `/predict` n'est pas de l'entraînement : elle relève de l'accord obligatoire.
+
+**Identifiants.** La ligne envoyée porte l'identifiant de la réclamation dans `Order_ID` (clé d'idempotence côté ML) et un `Customer_ID` vide : ni le n° de commande ni l'identifiant du client ne sortent. Les lignes exportées avant ce changement les portent encore.
 
 **Prédiction ≠ vérité terrain.** La colonne `Claim.resolutionSource` porte l'origine de `aiDecision` :
 
@@ -453,7 +468,9 @@ Flowmerce est la **source de vérité unique** pour les retours : le formulaire 
 - **`GET /api/v1/return-form`** — identifie le vendeur par sa clé API (Bearer **ou** `x-api-key`), construit le formulaire via `buildReturnForm(vendor, returnPolicy)` (`lib/services/return-form-builder.ts`) : sections `order` / `reason` / `category` (si le marchand vend au moins deux catégories) / `resolution` / `description` / `consent`, options de motifs et de résolutions **filtrées** par la politique (`acceptedReturnReasons`, `acceptedTypes`), règles de validation pilotées par le JSON, et `meta.policy` résumé (délai, catégories non remboursables, échange seul…). Le JSON n'expose **jamais** les données sensibles de la politique.
 - **`POST /api/v1/returns`** — reçoit un body générique `{ orderId, productId, answers: { fieldId: valeur } }`. Chaque réponse est **revalidée côté serveur contre la définition du formulaire** (champs requis, types, longueurs, HTML, options valides), puis mappée vers `checkReturnPolicy` → `ingestClaim` (score de fraude, déduplication sur `vendorId + orderId`, appel ML, auto-approve `AI_AUTO`). Aucune règle de politique n'est dupliquée dans la route.
 - **Catégorie du produit (`product_category`, formulaire v3)** — le marchand qui vend **au moins deux catégories** voit apparaître le champ `product_category` (select obligatoire, options = ses catégories, libellés en français), avant la résolution souhaitée. Avec **une seule** catégorie, le champ est absent et la catégorie est prise d'office (une valeur envoyée est ignorée). **Sans** catégorie (ancien compte), pas de champ ni de règle par catégorie. Une valeur manquante ou étrangère au marchand vaut `400`.
-- **Consentement** — les deux canaux exigent l'accord explicite du client final sur l'usage de ses données (décision, entraînement du modèle, rapprochement inter-boutiques). Il est accepté depuis `answers.data_consent` (formulaire embarqué, champ de la section `consent`) **ou** depuis `data_consent` à la racine du body (portail hébergé, qui affiche son propre bloc explicatif). Son absence vaut `400 CONSENT_REQUIRED` ; la validation du formulaire ne suffit pas à l'exiger, `isPresent(false)` étant vrai, d'où le contrôle strict dans `submitReturn`. L'instant de l'acceptation est persisté dans `Claim.dataConsentAt`.
+- **Accords du client** — deux cases distinctes, dans la section `consent` du formulaire ou à la racine du body (page hébergée). Textes : `lib/customer-consent.ts`, seule source pour les deux canaux.
+  - `data_consent`, **obligatoire** : traiter la réclamation et calculer le score de risque. Sans `true`, `400 CONSENT_REQUIRED` ; la validation du formulaire ne suffit pas à l'exiger, `isPresent(false)` étant vrai, d'où le contrôle strict dans `submitReturn`. Date conservée dans `Claim.dataConsentAt`.
+  - `data_training_consent`, **facultatif** : améliorer le modèle. Seul le booléen `true` vaut accord ; absent ou mal formé, la demande est acceptée et traitée de la même façon. Date conservée dans `Claim.dataTrainingConsentAt`, vide sans accord.
 
 ### Versionnage et compatibilité
 
@@ -487,6 +504,10 @@ Les évolutions **additives** ne changent pas `version` : nouvelle propriété s
 > **`v2` — section `consent`.** Le formulaire porte désormais une case à cocher obligatoire `data_consent`, par laquelle le client final accepte l'usage de ses données. L'ajout est additif au **rendu** (un moteur `v1` sait afficher une case à cocher, d'où un `min_compatible_version` inchangé) mais pas à la **soumission** : `POST /api/v1/returns` refuse un envoi sans `data_consent: true` avec un `400 CONSENT_REQUIRED`. Une intégration qui boucle sur `sections` n'a rien à faire ; une intégration qui code ses champs en dur doit transmettre le champ.
 >
 > **`v3` — champ `product_category`.** Pour un marchand qui vend au moins deux catégories, la section `category` porte un select obligatoire `product_category`, placé avant la résolution. Même raisonnement que `v2` : additif au rendu (`min_compatible_version` reste à `1`), exigé à la soumission pour ces marchands (`400` s'il manque ou n'est pas l'une de ses catégories).
+>
+> **Toujours `v3` — champ `data_training_consent`.** Case facultative ajoutée à la section `consent`. Ajout additif : une intégration qui ne la transmet pas fonctionne sans changement.
+>
+> **Toujours `v3` — `meta.privacy_policy_url`.** Adresse de la politique de confidentialité, à proposer près des accords. Ajout additif.
 
 #### Champs boutique — `merchant_fields`
 
@@ -629,6 +650,10 @@ soumissions réellement envoyables consomment le quota, une faute de frappe ne
 bloque donc pas un visiteur légitime pendant une heure.
 
 Les coordonnées affichées (WhatsApp, email, réseaux) proviennent de `lib/contact.ts` — source unique.
+
+### Politique de confidentialité
+
+Page publique `/confidentialite` (`app/confidentialite/page.tsx`). Changer le texte impose de changer `UPDATED_AT`, dans le même fichier. Les formulaires y mènent par `components/layout/PrivacyLink.tsx`, dans un nouvel onglet.
 
 ---
 

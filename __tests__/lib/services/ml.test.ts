@@ -121,7 +121,7 @@ describe('Customer_Satisfaction', () => {
   it('part à null vers le dataset, même sur un ancien mlInput qui portait un 3', async () => {
     const { buildReclamationInputFromClaim } = await import('@/lib/services/ml')
     const row = buildReclamationInputFromClaim({
-      orderId: 'CMD-1', customerId: null, fraudScore: 0,
+      id: 'claim-1', fraudScore: 0,
       productName: 'X', orderDate: null, createdAt: null,
       type: 'REFUND', aiDecision: 'Exchange', resolutionSource: 'HUMAN',
       vendor: { companyName: 'Caba Store' },
@@ -134,7 +134,7 @@ describe('Customer_Satisfaction', () => {
 
 describe('buildReclamationInputFromClaim', () => {
   const baseClaim = {
-    orderId:     'CMD-1',
+    id:          'claim-1',
     productName: 'Nike Air Max',
     orderDate:   new Date('2026-07-01'),
     createdAt:   new Date('2026-07-05'),
@@ -144,31 +144,40 @@ describe('buildReclamationInputFromClaim', () => {
     vendor:      { companyName: 'Caba Store' },
   }
 
-  it('prend Customer_ID et Fraud_Score sur les colonnes de la claim', async () => {
+  it('prend Fraud_Score sur la colonne de la claim', async () => {
     const { buildReclamationInputFromClaim } = await import('@/lib/services/ml')
     const row = buildReclamationInputFromClaim({
       ...baseClaim,
-      customerId: 'CUST-1024',
       fraudScore: 45,
-      mlInput:    { Customer_ID: 'ancien', Fraud_Score: 0, Customer_Wilaya: 'Alger', Payment_Method: 'CCP' },
+      mlInput:    { Fraud_Score: 0, Customer_Wilaya: 'Alger', Payment_Method: 'CCP' },
     })
 
-    expect(row.Customer_ID).toBe('CUST-1024')
     expect(row.Fraud_Score).toBe(45)
     expect(row.Customer_Wilaya).toBe('Alger')
     expect(row.Payment_Method).toBe('CCP')
   })
 
-  it('retombe sur mlInput quand les colonnes sont absentes (claims historiques)', async () => {
+  // Le dataset ne reçoit ni le n° de commande ni l'identifiant du client, même
+  // quand le mlInput enregistré les porte.
+  it('envoie l’identifiant de la réclamation et un Customer_ID vide', async () => {
+    const { buildReclamationInputFromClaim } = await import('@/lib/services/ml')
+    const row = buildReclamationInputFromClaim({
+      ...baseClaim, mlInput: { Customer_ID: 'CUST-1024', Order_ID: 'CMD-1' },
+    })
+
+    expect(row.Order_ID).toBe('claim-1')
+    expect(row.Customer_ID).toBe('')
+    expect(JSON.stringify(row)).not.toMatch(/CUST-1024|CMD-1/)
+  })
+
+  it('retombe sur mlInput quand la colonne Fraud_Score est absente (claims historiques)', async () => {
     const { buildReclamationInputFromClaim } = await import('@/lib/services/ml')
     const row = buildReclamationInputFromClaim({
       ...baseClaim,
-      customerId: null,
       fraudScore: null,
-      mlInput:    { Customer_ID: 'CUST-legacy', Fraud_Score: 30 },
+      mlInput:    { Fraud_Score: 30 },
     })
 
-    expect(row.Customer_ID).toBe('CUST-legacy')
     expect(row.Fraud_Score).toBe(30)
   })
 })

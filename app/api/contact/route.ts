@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
       }),
     })
 
-    log.info('contact.sent', { email, shop: shop || null })
+    log.info('contact.sent', { shop: shop || null })
     return NextResponse.json({ ok: true })
   } catch (err) {
     log.error('contact.email_error', { err: String(err) })

@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Facebook, Instagram } from "lucide-react";
 import { CONTACT, SOCIALS } from "@/lib/contact";
+import { PRIVACY_PATH } from "@/lib/seo";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -22,6 +23,7 @@ const NAV_LINKS = [
 const COMPANY_LINKS: { label: string; href: string | null }[] = [
   { label: "Ce que nous proposons", href: "/#plateforme" },
   { label: "À propos de nous", href: "/a-propos" },
+  { label: "Politique de confidentialité", href: PRIVACY_PATH },
 ];
 
 // lucide ne fournit ni LinkedIn, ni TikTok, ni WhatsApp. Tracés officiels Simple Icons :

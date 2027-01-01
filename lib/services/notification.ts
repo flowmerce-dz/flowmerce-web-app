@@ -322,7 +322,7 @@ async function sendDecisionEmail(p: NotificationPayload): Promise<void> {
   await logNotification({ claimId: p.claimId, channel: 'EMAIL', kind, recipient: 'CUSTOMER', ok: true })
 
   log.info('notification.email_sent', {
-    decision: cfg.label, to: p.customerEmail, orderId: p.orderId,
+    decision: cfg.label, claimId: p.claimId, orderId: p.orderId,
   })
 }
 

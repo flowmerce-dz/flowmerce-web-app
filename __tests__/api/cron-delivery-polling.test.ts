@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   reconcile:  vi.fn(),
   safeEqual:  vi.fn(),
   purge:      vi.fn(),
+  purgeTable: vi.fn(),
   log:        { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   afterQueue: [] as (() => unknown)[],
 }))
@@ -20,6 +21,11 @@ vi.mock('next/server', async (importOriginal) => ({
 vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: 'c'.repeat(32) } }))
 vi.mock('@/lib/logger', () => ({ log: h.log }))
 vi.mock('@/lib/services/refusal-purge', () => ({ purgeExpiredRefusals: h.purge }))
+// Vrai nettoyage des données expirées, sur une base simulée.
+vi.mock('@/lib/prisma', () => ({
+  prisma: Object.fromEntries(['returnSession', 'customerAccessCode', 'customerSession', 'returnRateLimit']
+    .map((table) => [table, { deleteMany: () => h.purgeTable(table) }])),
+}))
 vi.mock('@/lib/delivery/parcel-polling', () => ({ pollAllParcels: h.poll }))
 vi.mock('@/lib/delivery/operations', () => ({ reconcileUncertainOperations: h.reconcile }))
 vi.mock('@/lib/services/logistics-notification', () => ({
@@ -43,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.afterQueue.length = 0
   h.purge.mockResolvedValue(2)
+  h.purgeTable.mockResolvedValue({ count: 5 })
   h.reconcile.mockResolvedValue({ checked: 2, attached: ['op9'], failed: 1 })
   h.poll.mockResolvedValue({
     polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1,
@@ -63,6 +70,7 @@ describe('GET /api/cron/delivery-polling', () => {
     expect(h.poll).not.toHaveBeenCalled()
     expect(h.reconcile).not.toHaveBeenCalled()
     expect(h.purge).not.toHaveBeenCalled()
+    expect(h.purgeTable).not.toHaveBeenCalled()
   })
 
   it('secret comparé en temps constant (safeEqual), jamais par ===', async () => {
@@ -78,6 +86,7 @@ describe('GET /api/cron/delivery-polling', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
       polled: 3, newEvents: 4, returnParcelsFound: 1, errors: 1, transitions: 3, expiredRefusals: 2,
+      expiredData: { returnSessions: 5, accessCodes: 5, customerSessions: 5, rateLimits: 5 },
       uncertain: { checked: 2, attached: 1, failed: 1 },
     })
     expect(h.completed).not.toHaveBeenCalled()
@@ -100,6 +109,21 @@ describe('GET /api/cron/delivery-polling', () => {
     expect(h.reconcile).toHaveBeenCalledTimes(1)
     expect(h.poll).toHaveBeenCalledTimes(1)
     expect(h.log.error.mock.calls).toEqual([['refusals.purge_error', { err: 'TypeError' }]])
+  })
+
+  it('nettoyage des données expirées en échec : les autres tables et les colis sont traités', async () => {
+    h.purgeTable.mockImplementation(async (table: string) => {
+      if (table === 'returnSession') throw new TypeError('client@example.com CMD-1')
+      return { count: 1 }
+    })
+    const res = await GET(req(`Bearer ${'c'.repeat(32)}`))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      polled: 3, expiredData: { returnSessions: null, accessCodes: 1, customerSessions: 1, rateLimits: 1 },
+    })
+    expect(h.poll).toHaveBeenCalledTimes(1)
+    expect(h.log.error.mock.calls).toEqual([['expired_data.purge_error', { table: 'returnSessions', err: 'TypeError' }]])
   })
 
   it('erreur inattendue : 500 sans détail', async () => {

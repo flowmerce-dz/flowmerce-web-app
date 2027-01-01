@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 
 const h = vi.hoisted(() => ({
-  /** Valeurs des useState de la page, dans l'ordre : vendor, loadingVendor, answers, consent, carrier, submitting, result, refusal. */
+  /** Valeurs des useState de la page, dans l'ordre : vendor, loadingVendor, answers, consent, trainingConsent, carrier, submitting, result, refusal. */
   states: [] as unknown[],
   setters: [] as ((value: unknown) => void)[],
   call: 0,
@@ -37,15 +37,15 @@ const vendor = {
   form: { title: 'Demande de retour', description: '', sections: [], merchant_fields: [], meta: { shop: { name: 'Boutique Atlas', slug: 'atlas' }, policy: { max_claim_days: 14, processing_days: 5 } } },
 }
 
-function page({ result = null, refusal = null }: { result?: unknown; refusal?: unknown } = {}) {
-  h.states  = [vendor, false, {}, true, '', false, result, refusal]
+function page({ result = null, refusal = null, trainingConsent = false }: { result?: unknown; refusal?: unknown; trainingConsent?: boolean } = {}) {
+  h.states  = [vendor, false, {}, true, trainingConsent, '', false, result, refusal]
   h.setters = h.states.map(() => vi.fn())
   h.call    = 0
   const tree = ReturnPage()
   return {
     tree,
-    setResult:  h.setters[6] as ReturnType<typeof vi.fn>,
-    setRefusal: h.setters[7] as ReturnType<typeof vi.fn>,
+    setResult:  h.setters[7] as ReturnType<typeof vi.fn>,
+    setRefusal: h.setters[8] as ReturnType<typeof vi.fn>,
   }
 }
 
@@ -75,6 +75,18 @@ async function submitted(body: Record<string, unknown>): Promise<string> {
 }
 
 beforeEach(() => vi.unstubAllGlobals())
+
+describe('page de retour : accords envoyés', () => {
+  it.each([false, true])('seconde case %s : transmise telle quelle, la demande part dans les deux cas', async (trainingConsent) => {
+    const fetchMock = vi.fn<(url: string, init: { body: string }) => Promise<Response>>(async () => Response.json({ success: true }, { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await find<{ onClick: () => Promise<void> }>(page({ trainingConsent }).tree, 'button')!.props.onClick()
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      answers: {}, data_consent: true, data_training_consent: trainingConsent,
+    })
+  })
+})
 
 describe('page de retour : après l’envoi', () => {
   it('demande enregistrée : confirmation, numéro de dossier, lien Telegram', async () => {

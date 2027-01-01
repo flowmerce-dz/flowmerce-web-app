@@ -10,7 +10,8 @@
 // `reconcileUncertainOperations`) : rattachées si elles existent chez le
 // transporteur, sinon passées en FAILED après le délai de grâce.
 // Commence par supprimer les refus à la livraison expirés (lib/services/
-// refusal-purge.ts) : un échec est journalisé et n'empêche pas le suivi des colis.
+// refusal-purge.ts) et les données temporaires expirées (lib/services/
+// expired-data-purge.ts) : un échec est journalisé et n'empêche pas le suivi des colis.
 // Protection : header `Authorization: Bearer <CRON_SECRET>` (envoyé
 // automatiquement par Vercel), comparé en temps constant.
 
@@ -20,6 +21,7 @@ import { log } from "@/lib/logger";
 import { pollAllParcels } from "@/lib/delivery/parcel-polling";
 import { reconcileUncertainOperations } from "@/lib/delivery/operations";
 import { purgeExpiredRefusals } from "@/lib/services/refusal-purge";
+import { purgeExpiredData } from "@/lib/services/expired-data-purge";
 import { safeEqual } from "@/lib/telegram/crypto";
 import {
   notifyOperationCompleted,
@@ -42,6 +44,8 @@ export async function GET(req: NextRequest) {
     log.error("refusals.purge_error", { err: err instanceof Error ? err.name : "unknown" });
     return null;
   });
+  // Ne lève jamais : une table en échec vaut null dans le bilan.
+  const expiredData = await purgeExpiredData();
 
   try {
     // Issues inconnues d'abord : une opération rattachée est suivie ensuite.
@@ -60,6 +64,7 @@ export async function GET(req: NextRequest) {
       errors:      summary.errors,
       transitions: summary.transitions.length,
       expiredRefusals,
+      expiredData,
       uncertain:   { checked: reconciled.checked, attached: reconciled.attached.length, failed: reconciled.failed },
     });
   } catch (err) {

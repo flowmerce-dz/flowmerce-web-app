@@ -78,7 +78,7 @@ export interface SendEmailInput {
   audience:     NotificationAudience
   /**
    * Échec journalisé sans adresse ni message d'erreur (le SMTP y cite le
-   * destinataire). Toujours le cas de l'adresse d'un client final.
+   * destinataire). Toujours le cas pour un client final.
    */
   privateLog?:  boolean
 }
@@ -117,12 +117,14 @@ export async function sendEmail({
       attachments,
     })
   } catch (err) {
-    // Adresse d'un client final jamais journalisée (donnée personnelle).
+    // Adresse d'un client final jamais journalisée (donnée personnelle), ni le
+    // message d'erreur, où le SMTP la cite.
+    const isPrivate = audience === 'customer' || privateLog
     log.error('email.send_error', {
-      ...(audience === 'customer' || privateLog ? {} : { to }),
+      ...(isPrivate ? {} : { to }),
       audience,
       subject,
-      err: privateLog ? smtpErrorCode(err) : String(err),
+      err: isPrivate ? smtpErrorCode(err) : String(err),
     })
     throw err
   }

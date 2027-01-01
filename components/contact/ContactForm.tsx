@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Loader2, TriangleAlert } from "lucide-react";
+import { PrivacyLink } from "@/components/layout/PrivacyLink";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -155,10 +156,17 @@ export function ContactForm() {
         </p>
       )}
 
+      <p className="mt-8 text-sm text-ink-2">
+        Ces informations servent à vous répondre.{" "}
+        <PrivacyLink
+          className={`rounded-control font-semibold text-accent underline decoration-1 underline-offset-4 hover:text-accent-hover ${FOCUS}`}
+        />
+      </p>
+
       <button
         type="submit"
         disabled={sending}
-        className={`mt-8 inline-flex h-12 w-full items-center justify-center gap-2 rounded-control bg-accent px-6 text-md font-semibold text-accent-ink transition-[background-color,transform] duration-(--dur-short) hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto ${FOCUS}`}
+        className={`mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-control bg-accent px-6 text-md font-semibold text-accent-ink transition-[background-color,transform] duration-(--dur-short) hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto ${FOCUS}`}
       >
         {sending && <Loader2 size={16} className="animate-spin" aria-hidden />}
         {sending ? "Envoi en cours" : "Envoyer le message"}

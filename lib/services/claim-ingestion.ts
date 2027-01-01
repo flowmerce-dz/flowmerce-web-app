@@ -126,6 +126,10 @@ export interface IngestClaimInput {
   // court-circuiterait la soumission.
   dataConsentAt?: Date | null
 
+  // Instant de l'accord facultatif pour l'entraînement du modèle. Absent ou
+  // null : pas d'accord.
+  dataTrainingConsentAt?: Date | null
+
   // Portail de retour sans compte : false si le transporteur ne fournit pas le
   // téléphone du colis (« téléphone non vérifié », affiché au marchand), true
   // s'il a été comparé. Absent ou null : non applicable (canal par clé API).
@@ -155,8 +159,8 @@ export interface IngestClaimInput {
   // Réclamation hors politique vendeur. Quand il est fourni, le claim est
   // refusé d'office : aucune prédiction n'est demandée (le ML n'a rien à
   // arbitrer, la règle est déterministe) et le vendeur ne le voit pas.
-  // Le `mlInput` reste persisté : ces réclamations sont précisément les
-  // exemples négatifs qui manquent au dataset d'entraînement.
+  // Le `mlInput` reste persisté : avec l'accord d'entraînement du client, ces
+  // réclamations sont les exemples négatifs qui manquent au dataset.
   //
   // `notify` : envoyer le mail de refus au client. Vrai sur la page hébergée,
   // où Flowmerce porte la relation client. Faux sur les API directes : la
@@ -292,10 +296,12 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
         })
       }
 
+      const fraudRecordId = await recordClaim(tx, { email: customerEmailNorm, phone: customerPhoneNorm })
+
       // À la création, type = choix du client (input.type). Le ML peut
       // recommander une autre résolution dans aiDecision, mais ne modifie
       // jamais type. L'UI montre les deux côte à côte.
-      const created = await tx.claim.create({
+      return tx.claim.create({
         data: {
           vendorId:      input.vendor.id,
           apiKeyId:      input.apiKeyId ?? null,
@@ -312,6 +318,8 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           description:   input.description,
           source:        input.source,
           dataConsentAt: input.dataConsentAt ?? null,
+          dataTrainingConsentAt: input.dataTrainingConsentAt ?? null,
+          fraudRecordId,
           customerPhoneVerified: input.customerPhoneVerified ?? null,
           // Hors politique : refus immédiat et définitif, le claim naît
           // tranché. Sinon PENDING, en attente du ML ou du vendeur.
@@ -349,10 +357,6 @@ export async function ingestClaim(input: IngestClaimInput): Promise<IngestClaimR
           ...(shipment && { shipment: { create: shipment } }),
         },
       })
-
-      await recordClaim(tx, { email: customerEmailNorm, phone: customerPhoneNorm })
-
-      return created
     })
   } catch (err: unknown) {
     const e = err as { code?: string; existingClaimId?: string }

@@ -26,7 +26,7 @@ function claim(id: string, apiKeyId: string | null) {
     orderId: `YC-${id}`, customerId: null, fraudScore: 0, productName: 'Robe', orderDate: null,
     createdAt: new Date('2026-12-01T10:00:00Z'), type: 'REFUND', aiDecision: null,
     resolutionSource: null, resolvedBy: null, resolvedAt: null, mlInput: null,
-    exportedToML: false, exportedAt: null, vendor: { companyName: 'Boutique X' },
+    dataTrainingConsentAt: null, exportedToML: false, exportedAt: null, vendor: { companyName: 'Boutique X' },
   }
 }
 
@@ -83,8 +83,25 @@ describe('GET /api/admin/claims — canal', () => {
     ])
     expect(m.claimFindMany.mock.calls[0][0].select).toMatchObject({ apiKeyId: true })
     expect(m.keyFindMany).toHaveBeenCalledTimes(1)
-    // La ligne ML reste inchangée à côté du canal.
-    expect(claims[0].row).toMatchObject({ Order_ID: 'YC-c1', Shop_Name: 'Boutique X' })
+    // La ligne ML ne porte que l'identifiant de la réclamation ; le n° de
+    // commande est à côté.
+    expect(claims[0].row).toMatchObject({ Order_ID: 'c1', Shop_Name: 'Boutique X' })
+    expect(claims[0].orderId).toBe('YC-c1')
+  })
+
+  it('exportable seulement avec l’accord du client, une vérité terrain et pas encore exportée', async () => {
+    const ok = { dataTrainingConsentAt: new Date(), resolutionSource: 'HUMAN' }
+    m.claimFindMany.mockResolvedValue([
+      { ...claim('oui', null), ...ok },
+      { ...claim('sans-accord', null), ...ok, dataTrainingConsentAt: null },
+      { ...claim('modele', null), ...ok, resolutionSource: 'MODEL' },
+      { ...claim('deja', null), ...ok, exportedToML: true },
+    ])
+    const { claims } = await (await get()).json()
+    expect(claims.map((c: { id: string; trainingConsent: boolean; exportable: boolean }) =>
+      [c.id, c.trainingConsent, c.exportable])).toEqual([
+      ['oui', true, true], ['sans-accord', false, false], ['modele', true, false], ['deja', true, false],
+    ])
   })
 
   it.each([

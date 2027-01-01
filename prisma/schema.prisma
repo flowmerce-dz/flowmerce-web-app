@@ -283,8 +283,8 @@ model Claim {
 
   // ── Consentement du client final (RGPD / loi 18-07) ───────────────────────
   // Horodatage de l'acceptation explicite du traitement des données de la
-  // demande : décision sur la réclamation, entraînement du modèle et
-  // rapprochement avec les retours précédents. Exigé sur les deux canaux de
+  // demande : traiter la réclamation et calculer le score de risque, avec les
+  // réclamations et refus précédents. Exigé sur les deux canaux de
   // soumission — portail hébergé et formulaire embarqué chez la boutique.
   //
   // Nullable pour une seule raison : les réclamations créées avant la mise en
@@ -292,6 +292,16 @@ model Claim {
   // une réclamation postérieure, une valeur nulle est un signal — la soumission
   // n'aurait pas dû passer.
   dataConsentAt DateTime?
+
+  // Accord séparé et facultatif : la réclamation peut servir à améliorer le
+  // modèle. Null : pas d'accord (case non cochée, ancien formulaire, réclamation
+  // antérieure), donc jamais envoyée à l'entraînement. Un seul contrôle :
+  // lib/services/training-export.ts.
+  dataTrainingConsentAt DateTime?
+
+  // Dossier client dont `totalClaims` compte cette réclamation. Null pour les
+  // réclamations antérieures à cette colonne.
+  fraudRecordId String?
 
   // ── Téléphone du client, portail de retour sans compte ────────────────────
   // Null : non applicable (réclamations par clé API ou antérieures). false :
@@ -310,6 +320,7 @@ model Claim {
   orderLineKey String @default("")
 
   vendor             Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  fraudRecord        CustomerFraudRecord?   @relation(fields: [fraudRecordId], references: [id], onDelete: SetNull)
   decisionEvents     ClaimDecisionEvent[]
   telegramLinks      TelegramLink[]
   notifications      ClaimNotificationLog[]
@@ -325,6 +336,7 @@ model Claim {
   @@index([orderId])
   @@index([mlFailed])
   @@index([exportedToML, resolutionSource])
+  @@index([fraudRecordId])
 }
 
 // Historique des décisions d'une réclamation — en ajout seul (audit RS-01).
@@ -394,6 +406,7 @@ model CustomerFraudRecord {
   matchedBy       String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+  claims          Claim[]
 
   @@index([customerEmail])
   @@index([customerPhone])
