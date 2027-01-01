@@ -258,7 +258,9 @@ export interface DeliveryModeChoice {
    * Communes livrables de la wilaya du colis d'origine, quand le transporteur
    * ne communique pas celle du colis (Ecotrack) : le marchand doit en choisir
    * une, dans les deux modes. En stop desk, seulement celles qui ont un bureau
-   * (`communesForMode`). Absent : commune reprise du colis, rien n'est demandé.
+   * (`communesForMode`). Avec `desks` (E-com Delivery), le bureau choisi fixe la
+   * commune : elle n'est demandée qu'à domicile. Absent : commune reprise du
+   * colis, rien n'est demandé.
    */
   communes?: DeliveryCommune[]
   /** Texte propre au transporteur, à la place de « prérempli / non détecté ». */
@@ -291,6 +293,14 @@ export function communesForMode(communes: readonly DeliveryCommune[], mode: Deli
   return communes.filter((c) => mode === 'HOME' || c.hasStopDesk)
 }
 
+/**
+ * Le marchand doit choisir la commune : une liste est proposée, et ce n'est pas
+ * un stop desk dont il choisit le bureau (le bureau fixe déjà la commune).
+ */
+export function communeRequired(choice: DeliveryModeChoice | undefined, mode: DeliveryMode | null): boolean {
+  return !!choice?.communes && !(mode === 'STOP_DESK' && !!choice.desks)
+}
+
 /** Bureau (stop desk) où le client retire un colis créé, pour le lui indiquer. */
 export interface PickupDesk {
   name:    string
@@ -311,7 +321,8 @@ export interface OperationPreview {
   recipientRequired?:   boolean
   /**
    * Avec `recipientRequired` : l'adresse est aussi à saisir. false : le
-   * transporteur la déduit lui-même (point relais). Absent : à saisir.
+   * transporteur la déduit lui-même (point relais). Absent : à saisir, sauf en
+   * stop desk où elle ne sert pas (E-com Delivery).
    */
   recipientAddress?:    boolean
   /**

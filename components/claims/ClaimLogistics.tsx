@@ -20,7 +20,9 @@
 // stop desk demande un bureau de la wilaya du colis d'origine ; le serveur
 // revérifie le code. Yalidine et Guepex (`deliveryMode.stopDeskOnly`) : même
 // choix, sans « à domicile ». Ecotrack sans commune du colis d'origine
-// (`deliveryMode.communes`) : commune à choisir, dans les deux modes. Colis créé mais pas encore validé chez le transporteur :
+// (`deliveryMode.communes`) : commune à choisir, dans les deux modes. E-com
+// Delivery (`desks` ET `communes`) : bureau en stop desk, commune et adresse à
+// domicile seulement. Colis créé mais pas encore validé chez le transporteur :
 // bouton « Relancer la validation » (la création n'est jamais rejouée).
 
 import { useEffect, useRef, useState } from "react";
@@ -33,7 +35,7 @@ import type { ClaimLogisticsView, OperationView } from "@/lib/delivery/logistics
 import type { OperationDraft, OperationRecipient } from "@/lib/delivery/operations";
 import { DeliveryModeField } from "@/components/claims/DeliveryModeField";
 import { CommuneField } from "@/components/claims/CommuneField";
-import { communesForMode, type CatalogProduct } from "@/lib/delivery/types";
+import { communeRequired, communesForMode, type CatalogProduct } from "@/lib/delivery/types";
 import {
   confirmManualStepAction,
   createLogisticsAction,
@@ -503,9 +505,12 @@ function ConfirmDialog({
   const desks = draft?.deliveryMode?.desks;
   const deskChoice = !manual && !!desks && mode === "STOP_DESK";
   const stationOk = !deskChoice || station !== "";
-  const communeChoice = !manual && !!communes;
+  const communeChoice = !manual && communeRequired(draft?.deliveryMode, mode);
   const communeOk = !communeChoice || commune !== "";
-  const recipientOk = !recipient || Object.values(recipient).every((v) => typeof v === "string" && v.trim() !== "");
+  // L'adresse ne sert qu'à domicile : ni affichée ni exigée en stop desk.
+  const recipientFields = RECIPIENT_FIELDS.filter((f) =>
+    recipient?.[f.key] !== undefined && !(f.key === "address" && mode === "STOP_DESK"));
+  const recipientOk = !recipient || recipientFields.every((f) => (recipient[f.key] ?? "").trim() !== "");
   const canSubmit =
     !!draft && !submitting && productOk && recipientOk && stationOk && communeOk && Number.isFinite(amountValue) && amountValue >= 0
     && (type !== "EXCHANGE" || (Number.isInteger(quantityValue) && quantityValue >= 1 && quantityValue <= 20));
@@ -713,7 +718,7 @@ function ConfirmDialog({
                       : "Le transporteur ne communique pas les coordonnées du colis d’origine : vérifiez-les ou complétez-les."}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {RECIPIENT_FIELDS.filter((f) => recipient[f.key] !== undefined).map((f) => (
+                    {recipientFields.map((f) => (
                       <label key={f.key} className={`text-[12px] text-body ${f.key === "address" ? "sm:col-span-2" : ""}`}>
                         {f.label}
                         <input
@@ -741,7 +746,7 @@ function ConfirmDialog({
                 />
               )}
 
-              {communes && mode && !manual && (
+              {communes && mode && communeChoice && (
                 <CommuneField communes={communes} provider={provider} mode={mode} commune={commune} onCommune={setCommune} />
               )}
 

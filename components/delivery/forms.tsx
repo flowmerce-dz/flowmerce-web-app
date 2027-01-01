@@ -347,12 +347,83 @@ function MdmFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+/**
+ * E-com Delivery : KEY et Token (Développement > Identifiants API). Case « Je
+ * confirme moi-même dans E-com Delivery » décochée par défaut : Flowmerce crée
+ * alors ses colis déjà confirmés.
+ */
+function EcomDeliveryFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Dans votre espace {DELIVERY_PROVIDERS.ECOM_DELIVERY.label}, ouvrez Développement &gt;
+        Identifiants API. Copiez la KEY et le Token, puis collez-les ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiKey`} className={LABEL}>
+          KEY
+        </label>
+        <input
+          id={`${idPrefix}-apiKey`}
+          name="apiKey"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          className={FIELD}
+        />
+      </div>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiToken`} className={LABEL}>
+          Token
+        </label>
+        <input
+          id={`${idPrefix}-apiToken`}
+          name="apiToken"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-apiToken-help`}
+          className={FIELD}
+        />
+        <p id={`${idPrefix}-apiToken-help`} className="mt-1.5 text-[12px] leading-relaxed text-body">
+          Si vous régénérez le Token dans votre espace, reconnectez {DELIVERY_PROVIDERS.ECOM_DELIVERY.label} ici.
+        </p>
+      </div>
+
+      <label htmlFor={`${idPrefix}-selfConfirm`} className="flex items-start gap-2 text-[13px] text-ink">
+        <input
+          id={`${idPrefix}-selfConfirm`}
+          name="selfConfirm"
+          type="checkbox"
+          value="on"
+          disabled={disabled}
+          className="mt-0.5"
+        />
+        <span>
+          Je confirme moi-même dans E-com Delivery
+          <span className="mt-0.5 block text-[12px] text-body">
+            Les colis créés par Flowmerce restent « En Préparation » jusqu&apos;à votre confirmation
+            dans votre espace E-com Delivery. Décoché : ils sont créés déjà confirmés.
+          </span>
+        </span>
+      </label>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
-  ZR_EXPRESS: ZrExpressFields,
-  YALIDINE:   YalidineFields,
-  GUEPEX:     GuepexFields,
-  ZIMOU:      ZimouFields,
-  ECOTRACK:   EcotrackFields,
-  NOEST:      NoestFields,
-  MDM:        MdmFields,
+  ZR_EXPRESS:    ZrExpressFields,
+  YALIDINE:      YalidineFields,
+  GUEPEX:        GuepexFields,
+  ZIMOU:         ZimouFields,
+  ECOTRACK:      EcotrackFields,
+  NOEST:         NoestFields,
+  MDM:           MdmFields,
+  ECOM_DELIVERY: EcomDeliveryFields,
 };

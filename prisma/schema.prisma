@@ -688,6 +688,8 @@ enum DeliveryProvider {
   NOEST
   /// MDM Express : API propre (lib/delivery/mdm), ni Ecotrack ni NOEST.
   MDM
+  /// E-com Delivery : API propre (lib/delivery/ecom-delivery).
+  ECOM_DELIVERY
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.

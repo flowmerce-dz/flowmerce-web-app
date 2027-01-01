@@ -57,14 +57,14 @@ describe('page Livraison', () => {
   it('aucune connexion : MDM et Zimou absents, les autres proposés dans l’ordre du catalogue', async () => {
     const page = await rows()
     expect([...page.keys()]).toEqual(AVAILABLE_DELIVERY_PROVIDER_KEYS.map((p) => DELIVERY_PROVIDERS[p].label))
-    expect([...page.keys()]).toEqual(['ZR Express', 'Yalidine', 'Guepex', 'Livraison Ecotrack', 'NOEST Express'])
+    expect([...page.keys()]).toEqual(['ZR Express', 'Yalidine', 'Guepex', 'Livraison Ecotrack', 'NOEST Express', 'E-com Delivery'])
     for (const li of page.values()) expect(buttons(li)).toEqual(['Connecter'])
   })
 
   it.each(HIDDEN)('%s encore connecté : ligne gardée, « Déconnecter » seulement', async (provider) => {
     m.list.mockResolvedValue([integration(provider)])
     const page = await rows()
-    expect(page.size).toBe(6)
+    expect(page.size).toBe(7)
     const li = page.get(DELIVERY_PROVIDERS[provider].label)!
     expect(buttons(li)).toEqual(['Déconnecter'])
     expect(li).toContain('Connecté')

@@ -92,6 +92,13 @@ export const DELIVERY_PROVIDERS = {
     // Logo horizontal (marque + « EXPRESS ») : marges réduites pour qu'il reste lisible.
     logo:        { src: '/logos/carriers/mdm.svg', tight: true },
   },
+  ECOM_DELIVERY: {
+    label:       'E-com Delivery',
+    description: 'Société de livraison en Algérie. Connexion par KEY et Token API.',
+    available:   true,
+    // Le logo fourni porte déjà ses marges transparentes.
+    logo:        { src: '/logos/carriers/ecom-delivery.svg', tight: true },
+  },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]

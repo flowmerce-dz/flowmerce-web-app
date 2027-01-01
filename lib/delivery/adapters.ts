@@ -6,6 +6,7 @@
 
 import type { DeliveryProvider } from '@prisma/client'
 import type { DeliveryProviderAdapter } from './types'
+import { ecomDeliveryAdapter } from './ecom-delivery/adapter'
 import { ecotrackAdapter } from './ecotrack/adapter'
 import { guepexAdapter } from './guepex/adapter'
 import { mdmAdapter } from './mdm/adapter'
@@ -30,4 +31,6 @@ export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapt
   NOEST:      noestAdapter as DeliveryProviderAdapter<unknown>,
   // API propre : ni Ecotrack, ni NOEST.
   MDM:        mdmAdapter as DeliveryProviderAdapter<unknown>,
+  // API propre : en-têtes X-API-Key et X-API-Token.
+  ECOM_DELIVERY: ecomDeliveryAdapter as DeliveryProviderAdapter<unknown>,
 }

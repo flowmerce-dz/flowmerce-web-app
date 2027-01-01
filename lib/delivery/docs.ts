@@ -28,6 +28,7 @@ export const DELIVERY_DOCS = {
   'ecotrack-api':     { file: 'ecotrack-api.md',     label: 'API (pas de webhook)' },
   'noest-api':        { file: 'noest-api.md',        label: 'API (pas de webhook)' },
   'mdm-api':          { file: 'mdm-api.md',          label: 'API (pas de webhook)' },
+  'ecom-delivery-api': { file: 'ecom-delivery-api.md', label: 'API et webhooks' },
 } as const satisfies Record<string, DeliveryDoc>
 
 export type DeliveryDocSlug = keyof typeof DELIVERY_DOCS
@@ -96,5 +97,12 @@ export const CARRIER_API_SUMMARIES = {
     tracking: 'polling',
     webhooks: 'Aucun utilisé',
     docs:     ['mdm-api'],
+  },
+  ECOM_DELIVERY: {
+    baseUrl:  'https://ecom-dz.com/api_v2/',
+    auth:     'X-API-Key + X-API-Token',
+    tracking: 'polling',
+    webhooks: 'Un seul par compte, non utilisé (il remplacerait celui du marchand)',
+    docs:     ['ecom-delivery-api'],
   },
 } as const satisfies Record<DeliveryProvider, CarrierApiSummary>
