@@ -23,6 +23,8 @@ const h = vi.hoisted(() => {
     transaction:    vi.fn(),
     rateLimit:      vi.fn(),
     sendMail:       vi.fn(),
+    hasAccepted:    vi.fn(),
+    recordTerms:    vi.fn(),
   }
 })
 
@@ -35,6 +37,10 @@ vi.mock('@/lib/prisma', () => ({
     $transaction:          h.transaction,
   },
 }))
+vi.mock('@/lib/services/vendor-terms', () => ({
+  hasAcceptedTerms:      (...a: unknown[]) => h.hasAccepted(...a),
+  recordTermsAcceptance: (...a: unknown[]) => h.recordTerms(...a),
+}))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: (...a: unknown[]) => h.rateLimit(...a) }))
 vi.mock('@/lib/partners/mail', () => ({ sendPartnerEmail: (...a: unknown[]) => h.sendMail(...a) }))
 vi.mock('@/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }))
@@ -46,6 +52,7 @@ import {
   denyConnectRequest,
 } from '@/lib/partners/authorization'
 import { hashToken } from '@/lib/partners/crypto'
+import { TERMS_VERSION } from '@/lib/terms'
 
 const TOKEN = 'fmr_request-token'
 const IP = '203.0.113.7'
@@ -120,6 +127,7 @@ beforeEach(() => {
   h.linkFindFirst.mockResolvedValue(null)
   h.auditCreate.mockResolvedValue({})
   h.rateLimit.mockResolvedValue(true)
+  h.hasAccepted.mockResolvedValue(true)
   h.reqUpdateMany.mockResolvedValue({ count: 1 })
   setupTx()
 })
@@ -266,7 +274,7 @@ describe('getAuthorizeView', () => {
 
 describe('authorizeConnectRequest', () => {
   it('aucun compte → crée User (sans mot de passe, createdVia) + Vendor PENDING, lien et code', async () => {
-    const res = await authorizeConnectRequest(TOKEN, null, IP)
+    const res = await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     if (!res.ok) return
 
@@ -311,14 +319,14 @@ describe('authorizeConnectRequest', () => {
 
   it('aucun compte, adresse non confirmée → identity_required, rien créé ni consommé (pré-appropriation impossible)', async () => {
     h.reqFind.mockResolvedValue(request({ emailVerifiedAt: null }))
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
     expect(h.tx.user.create).not.toHaveBeenCalled()
     expect(h.tx.partnerConnectRequest.updateMany).not.toHaveBeenCalled()
   })
 
   it('la consommation conditionnelle de la demande précède toute écriture', async () => {
-    await authorizeConnectRequest(TOKEN, null, IP)
+    await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)
     const consume = h.tx.partnerConnectRequest.updateMany.mock
     expect(consume.calls[0][0]).toMatchObject({
       where: { id: 'req1', usedAt: null, expiresAt: { gt: expect.any(Date) } },
@@ -332,7 +340,7 @@ describe('authorizeConnectRequest', () => {
 
   it('refus de liaison automatique : compte existant (mot de passe), sans session → identity_required', async () => {
     h.userFindMany.mockResolvedValue([dbUser()])
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
     expect(h.tx.partnerLink.createMany).not.toHaveBeenCalled()
     expect(h.tx.user.create).not.toHaveBeenCalled()
@@ -341,15 +349,15 @@ describe('authorizeConnectRequest', () => {
   it('refus de liaison automatique : compte sans mot de passe, code non vérifié → identity_required', async () => {
     h.userFindMany.mockResolvedValue([dbUser({ password: null })])
     h.reqFind.mockResolvedValue(request({ emailVerifiedUserId: 'someone-else' }))
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('compte existant en casse différente, sans preuve → identity_required, aucune création', async () => {
     h.userFindMany.mockResolvedValue([dbUser({ email: 'Ahmed@Exemple.COM' })])
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     h.userFindMany.mockResolvedValue([dbUser({ email: 'Ahmed@Exemple.COM', password: null })])
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.tx.user.create).not.toHaveBeenCalled()
     expect(h.transaction).not.toHaveBeenCalled()
   })
@@ -360,13 +368,13 @@ describe('authorizeConnectRequest', () => {
       dbUser({ id: 'u2', email: 'ahmed@EXEMPLE.com', password: null }),
     ])
     h.reqFind.mockResolvedValue(request({ emailVerifiedUserId: 'u1' }))
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('compte apparu (casse différente) juste avant la création → identity_required et annulation', async () => {
     h.tx.user.findFirst.mockResolvedValue({ id: 'u-race' })
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.tx.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { email: { equals: 'ahmed@exemple.com', mode: 'insensitive' } },
     }))
@@ -378,7 +386,7 @@ describe('authorizeConnectRequest', () => {
   it('compte sans mot de passe, code vérifié → lie ce compte (mode email)', async () => {
     h.userFindMany.mockResolvedValue([dbUser({ password: null })])
     h.reqFind.mockResolvedValue(request({ emailVerifiedUserId: 'u1' }))
-    const res = await authorizeConnectRequest(TOKEN, null, IP)
+    const res = await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.user.create).not.toHaveBeenCalled()
     expect(h.tx.partnerLink.findUnique).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -390,13 +398,13 @@ describe('authorizeConnectRequest', () => {
   it('compte ADMIN sans mot de passe désigné par l\'e-mail → admin_account', async () => {
     h.userFindMany.mockResolvedValue([dbUser({ password: null, role: 'ADMIN', vendor: { id: 'v-admin' } })])
     h.reqFind.mockResolvedValue(request({ emailVerifiedUserId: 'u1' }))
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'admin_account' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'admin_account' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('liaison après connexion : session du compte avec mot de passe → lien créé pour ce vendeur', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
-    const res = await authorizeConnectRequest(TOKEN, session(), IP)
+    const res = await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.userFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'u-session' } }))
     expect(h.tx.partnerLink.createMany.mock.calls[0][0].data)
@@ -407,7 +415,7 @@ describe('authorizeConnectRequest', () => {
 
   it("session partenaire d'une autre plateforme → identity_required, rien écrit", async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
-    expect(await authorizeConnectRequest(TOKEN, session({ authMethod: 'partner', partnerAppId: 'p-other', partnerLinkId: 'l-other' }), IP))
+    expect(await authorizeConnectRequest(TOKEN, session({ authMethod: 'partner', partnerAppId: 'p-other', partnerLinkId: 'l-other' }), IP, TERMS_VERSION))
       .toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
     expect(h.tx.partnerLink.createMany).not.toHaveBeenCalled()
@@ -415,7 +423,7 @@ describe('authorizeConnectRequest', () => {
 
   it('session partenaire de la même plateforme → lien autorisé pour ce vendeur', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
-    const res = await authorizeConnectRequest(TOKEN, session({ authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'link1' }), IP)
+    const res = await authorizeConnectRequest(TOKEN, session({ authMethod: 'partner', partnerAppId: 'p1', partnerLinkId: 'link1' }), IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.partnerLink.findUnique).toHaveBeenLastCalledWith(expect.objectContaining({
       where: { partnerAppId_vendorId: { partnerAppId: 'p1', vendorId: 'v-session' } },
@@ -424,31 +432,31 @@ describe('authorizeConnectRequest', () => {
 
   it('session ADMIN → admin_account, rien écrit', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', role: 'ADMIN', vendor: { id: 'v-admin' } }))
-    expect(await authorizeConnectRequest(TOKEN, session(), IP)).toEqual({ ok: false, code: 'admin_account' })
+    expect(await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)).toEqual({ ok: false, code: 'admin_account' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('session sans profil vendeur → identity_required', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: null }))
-    expect(await authorizeConnectRequest(TOKEN, session(), IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('demande invalide → invalid_request', async () => {
     h.reqFind.mockResolvedValue(null)
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'invalid_request' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'invalid_request' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('limite de débit atteinte → rate_limited', async () => {
     h.rateLimit.mockResolvedValue(false)
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'rate_limited' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'rate_limited' })
     expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('demande déjà consommée (updateMany count 0) → invalid_request, aucun code', async () => {
     h.tx.partnerConnectRequest.updateMany.mockResolvedValue({ count: 0 })
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'invalid_request' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'invalid_request' })
     expect(h.tx.user.create).not.toHaveBeenCalled()
     expect(h.tx.partnerLink.createMany).not.toHaveBeenCalled()
     expect(h.tx.partnerAuthCode.create).not.toHaveBeenCalled()
@@ -461,8 +469,8 @@ describe('authorizeConnectRequest', () => {
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 })
     const [a, b] = await Promise.all([
-      authorizeConnectRequest(TOKEN, session(), IP),
-      authorizeConnectRequest(TOKEN, session(), IP),
+      authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION),
+      authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION),
     ])
     expect([a.ok, b.ok].sort()).toEqual([false, true])
     expect([a, b].find((r) => !r.ok)).toEqual({ ok: false, code: 'invalid_request' })
@@ -472,7 +480,7 @@ describe('authorizeConnectRequest', () => {
 
   it('P2002 à la création du compte → identity_required (levée dans la transaction)', async () => {
     h.tx.user.create.mockRejectedValue(Object.assign(new Error('Unique constraint'), { code: 'P2002' }))
-    await expect(authorizeConnectRequest(TOKEN, null, IP)).resolves.toEqual({ ok: false, code: 'identity_required' })
+    await expect(authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).resolves.toEqual({ ok: false, code: 'identity_required' })
     // La transaction a été rejetée (annulation, y compris la consommation).
     await expect(h.transaction.mock.results[0].value).rejects.toBeDefined()
     expect(h.tx.partnerAuthCode.create).not.toHaveBeenCalled()
@@ -481,7 +489,7 @@ describe('authorizeConnectRequest', () => {
 
   it('autre erreur à la création → propagée', async () => {
     h.tx.user.create.mockRejectedValue(new Error('db down'))
-    await expect(authorizeConnectRequest(TOKEN, null, IP)).rejects.toThrow('db down')
+    await expect(authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).rejects.toThrow('db down')
   })
 
   it('external_vendor_id actif sur un autre vendeur → refus et annulation de la transaction', async () => {
@@ -489,7 +497,7 @@ describe('authorizeConnectRequest', () => {
     h.linkByExternal.mockReturnValue({ id: 'link-other', vendorId: 'v-other', status: 'ACTIVE' })
     // La suppression conditionnelle (status ≠ ACTIVE) ne trouve rien.
     h.tx.partnerLink.deleteMany.mockResolvedValue({ count: 0 })
-    expect(await authorizeConnectRequest(TOKEN, session(), IP))
+    expect(await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION))
       .toEqual({ ok: false, code: 'external_vendor_already_linked' })
     expect(h.tx.partnerLink.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: { partnerAppId_externalVendorId: { partnerAppId: 'p1', externalVendorId: 'ext-1' } },
@@ -505,7 +513,7 @@ describe('authorizeConnectRequest', () => {
   it('external_vendor_id révoqué sur un autre vendeur → supprimé avant la liaison', async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
     h.linkByExternal.mockReturnValue({ id: 'link-old', vendorId: 'v-other', status: 'REVOKED' })
-    const res = await authorizeConnectRequest(TOKEN, session(), IP)
+    const res = await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.partnerLink.deleteMany).toHaveBeenCalledWith({ where: { id: 'link-old', status: { not: 'ACTIVE' } } })
     expect(h.tx.partnerLink.deleteMany.mock.invocationCallOrder[0])
@@ -519,7 +527,7 @@ describe('authorizeConnectRequest', () => {
   it("l'autorisation n'active rien : lien créé REVOKED sans revokedAt, statut jamais écrit sur un lien existant", async () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
     h.linkByExternal.mockReturnValue({ id: 'link1', vendorId: 'v-session', status: 'REVOKED' })
-    const res = await authorizeConnectRequest(TOKEN, session(), IP)
+    const res = await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.partnerLink.deleteMany).not.toHaveBeenCalled()
     expect(h.tx.partnerLink.createMany.mock.calls[0][0]).toEqual({
@@ -537,7 +545,7 @@ describe('authorizeConnectRequest', () => {
 
   it('boutique demandée au même moment par un autre vendeur (rien créé) → erreur à réessayer, aucun code', async () => {
     h.linkByVendor.mockReturnValue(null)
-    await expect(authorizeConnectRequest(TOKEN, null, IP)).rejects.toThrow('partner link conflict')
+    await expect(authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).rejects.toThrow('partner link conflict')
     expect(h.tx.partnerAuthCode.create).not.toHaveBeenCalled()
     expect(h.auditCreate).not.toHaveBeenCalled()
   })
@@ -546,7 +554,7 @@ describe('authorizeConnectRequest', () => {
     h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
     // La mise à jour conditionnelle (même boutique, ou lien non actif) ne trouve rien.
     h.tx.partnerLink.updateMany.mockResolvedValue({ count: 0 })
-    expect(await authorizeConnectRequest(TOKEN, session(), IP)).toEqual({ ok: false, code: 'vendor_already_linked' })
+    expect(await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)).toEqual({ ok: false, code: 'vendor_already_linked' })
     expect(h.tx.partnerLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'link1', OR: [{ externalVendorId: 'ext-1' }, { status: { not: 'ACTIVE' } }] },
     }))
@@ -595,5 +603,47 @@ describe('denyConnectRequest', () => {
     expect(await denyConnectRequest(TOKEN, IP)).toEqual({ ok: false, code: 'invalid_request' })
     expect(h.reqUpdateMany).toHaveBeenCalledTimes(1)
     expect(h.auditCreate).not.toHaveBeenCalled()
+  })
+})
+
+// ── Conditions d'utilisation ──────────────────────────────────────────────────
+
+describe('conditions d’utilisation', () => {
+  const existing = () => h.userFind.mockResolvedValue(dbUser({ id: 'u-session', vendor: { id: 'v-session' } }))
+
+  it('la vue demande l’accord : toujours à la création, sinon s’il manque', async () => {
+    expect(await getAuthorizeView(TOKEN, null)).toMatchObject({ kind: 'create-account', termsRequired: true })
+    existing()
+    expect(await getAuthorizeView(TOKEN, session())).toMatchObject({ kind: 'link-session', termsRequired: false })
+    h.hasAccepted.mockResolvedValue(false)
+    expect(await getAuthorizeView(TOKEN, session())).toMatchObject({ kind: 'link-session', termsRequired: true })
+    expect(h.hasAccepted).toHaveBeenLastCalledWith('v-session')
+  })
+
+  it.each([['case décochée', null], ['autre version', '2026-01-01']])(
+    '%s : création et liaison refusées, demande non consommée', async (_label, accepted) => {
+      expect(await authorizeConnectRequest(TOKEN, null, IP, accepted)).toEqual({ ok: false, code: 'terms_required' })
+      existing()
+      h.hasAccepted.mockResolvedValue(false)
+      expect(await authorizeConnectRequest(TOKEN, session(), IP, accepted)).toEqual({ ok: false, code: 'terms_required' })
+      expect(h.transaction).not.toHaveBeenCalled()
+    })
+
+  it('création : accord enregistré dans la transaction du compte', async () => {
+    expect((await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).ok).toBe(true)
+    expect(h.recordTerms).toHaveBeenCalledExactlyOnceWith('v-new', h.tx)
+  })
+
+  it('liaison d’un compte existant : accord enregistré dans la transaction du lien', async () => {
+    existing()
+    h.hasAccepted.mockResolvedValue(false)
+    expect((await authorizeConnectRequest(TOKEN, session(), IP, TERMS_VERSION)).ok).toBe(true)
+    expect(h.recordTerms).toHaveBeenCalledExactlyOnceWith('v-session', h.tx)
+  })
+
+  it('déjà d’accord : rien à cocher, rien à enregistrer', async () => {
+    existing()
+    expect((await authorizeConnectRequest(TOKEN, session(), IP)).ok).toBe(true)
+    expect(h.recordTerms).not.toHaveBeenCalled()
   })
 })

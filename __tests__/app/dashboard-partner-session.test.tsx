@@ -18,6 +18,8 @@ vi.mock('@/lib/partners/session', () => ({
   partnerSignOutUrl:          (...a: unknown[]) => h.signOutUrl(...a),
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: { vendor: { findUnique: h.vendorFind } } }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ requireTermsAccepted: async () => {} }))
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`)

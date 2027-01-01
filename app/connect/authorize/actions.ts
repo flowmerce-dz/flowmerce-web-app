@@ -24,6 +24,8 @@ const MESSAGES: Record<string, string> = {
     "Ce compte vendeur de la plateforme est déjà lié à une autre boutique Flowmerce.",
   vendor_already_linked:
     "Votre compte Flowmerce est déjà relié à une autre boutique de cette plateforme. Déconnectez-la d’abord depuis l’application Flowmerce de cette autre boutique, ou dans Flowmerce, page « Applications ». Puis réessayez.",
+  terms_required:
+    "Lisez et acceptez les conditions d’utilisation pour autoriser. Si la case n’est pas affichée, rechargez la page.",
   rate_limited: "Trop de tentatives, réessayez dans quelques minutes.",
   invalid_code: "Code incorrect.",
   expired_code: "Code expiré, demandez-en un nouveau.",
@@ -53,10 +55,11 @@ function fail(action: string, err: unknown): { error: string } {
   return { error: UNEXPECTED };
 }
 
-export async function authorizeAction(token: string): Promise<RedirectResult> {
+/** `acceptedTerms` : valeur de la case des conditions, `null` si elle est décochée ou absente. */
+export async function authorizeAction(token: string, acceptedTerms: string | null = null): Promise<RedirectResult> {
   try {
     const session = await auth();
-    const result = await authorizeConnectRequest(token, session, await clientIp());
+    const result = await authorizeConnectRequest(token, session, await clientIp(), acceptedTerms);
     return result.ok ? { redirectTo: result.redirectTo } : { error: messageFor(result.code) };
   } catch (err) {
     return fail("authorize", err);

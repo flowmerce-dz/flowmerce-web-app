@@ -12,6 +12,7 @@ import { getSessionFromRequest } from '@/lib/getSession'
 import { prisma } from '@/lib/prisma'
 import { log } from '@/lib/logger'
 import { isVendorBlocked } from '@/lib/vendorGuard'
+import { termsRequiredResponse } from '@/lib/terms-guard'
 import {
   updateVendorProfile,
   vendorProfileSchema,
@@ -34,6 +35,8 @@ function fieldErrors(error: z.ZodError): ProfileFieldErrors {
 export async function PUT(req: Request) {
   const session = await getSessionFromRequest()
   if (!session?.user?.id) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 })
+  const termsRequired = await termsRequiredResponse(session.user)
+  if (termsRequired) return termsRequired
 
   const vendor = await prisma.vendor.findUnique({
     where:  { userId: session.user.id },

@@ -2,6 +2,7 @@ import { getSessionServer } from "@/lib/getSession";
 import { assertPartnerSessionActive } from "@/lib/partners/session";
 import { prisma } from "@/lib/prisma";
 import { vendorIntegration } from "@/lib/vendor-integration";
+import { requireTermsAccepted } from "@/lib/terms-guard";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -44,6 +45,7 @@ export default async function DashboardPage() {
 
   // Écran explicatif si la liaison partenaire de la session n'est plus valable.
   await assertPartnerSessionActive(session);
+  await requireTermsAccepted(session.user);
 
   const user = session.user;
 

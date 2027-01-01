@@ -41,6 +41,8 @@ const mockPrisma = {
 
 const mockSession = vi.fn()
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ termsRequiredResponse: async () => null, requireTermsAccepted: async () => {} }))
 vi.mock('@/lib/getSession', () => ({ getSessionServer: () => mockSession() }))
 // Aucune notification à la correction : le client l'apprend avec la décision.
 const mockNotify = vi.fn()

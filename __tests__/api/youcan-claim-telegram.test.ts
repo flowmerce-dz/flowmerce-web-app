@@ -215,6 +215,8 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prisma }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ termsRequiredResponse: async () => null, requireTermsAccepted: async () => {} }))
 vi.mock('@/lib/env', () => ({ env: h.env }))
 vi.mock('@/lib/logger', () => ({ log: h.log }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(async () => true) }))

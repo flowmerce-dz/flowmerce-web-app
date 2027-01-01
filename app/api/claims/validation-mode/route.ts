@@ -13,12 +13,15 @@ import { isAIDecision }              from '@/lib/constants'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
 import { env }                       from '@/lib/env'
 import { AUTO_APPROVABLE_SHIPMENT_WHERE } from '@/lib/delivery/shipment-review'
+import { termsRequiredResponse } from '@/lib/terms-guard'
 
 export async function PATCH(req: NextRequest) {
   const session = await getSessionServer()
   if (!session?.user) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
   }
+  const termsRequired = await termsRequiredResponse(session.user)
+  if (termsRequired) return termsRequired
 
   const user    = session.user
   const isAdmin = user.role === 'ADMIN'

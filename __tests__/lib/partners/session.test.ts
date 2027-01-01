@@ -18,6 +18,8 @@ const { mockPrisma, mockSession, mockLogError } = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
 vi.mock('@/lib/logger', () => ({ log: { error: mockLogError, warn: vi.fn(), info: vi.fn() } }))
 vi.mock('@/lib/getSession', () => ({ getSessionServer: () => mockSession() }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ requireTermsAccepted: async () => {} }))
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`)

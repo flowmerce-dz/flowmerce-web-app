@@ -40,17 +40,23 @@ describe('authorizeAction', () => {
   it('délègue avec jeton, session et IP et renvoie redirectTo', async () => {
     m.authorizeConnectRequest.mockResolvedValue({ ok: true, redirectTo: 'https://p.test/cb?code=x' })
     expect(await authorizeAction(TOKEN)).toEqual({ redirectTo: 'https://p.test/cb?code=x' })
-    expect(m.authorizeConnectRequest).toHaveBeenCalledWith(TOKEN, SESSION, '1.2.3.4')
+    expect(m.authorizeConnectRequest).toHaveBeenCalledWith(TOKEN, SESSION, '1.2.3.4', null)
+  })
+
+  it('transmet la version des conditions acceptée', async () => {
+    m.authorizeConnectRequest.mockResolvedValue({ ok: true, redirectTo: 'u' })
+    await authorizeAction(TOKEN, '2027-01-01')
+    expect(m.authorizeConnectRequest).toHaveBeenLastCalledWith(TOKEN, SESSION, '1.2.3.4', '2027-01-01')
   })
 
   it('IP : x-real-ip puis null', async () => {
     m.authorizeConnectRequest.mockResolvedValue({ ok: true, redirectTo: 'u' })
     m.headers.mockResolvedValue(new Headers({ 'x-real-ip': '9.9.9.9' }))
     await authorizeAction(TOKEN)
-    expect(m.authorizeConnectRequest).toHaveBeenLastCalledWith(TOKEN, SESSION, '9.9.9.9')
+    expect(m.authorizeConnectRequest).toHaveBeenLastCalledWith(TOKEN, SESSION, '9.9.9.9', null)
     m.headers.mockResolvedValue(new Headers())
     await authorizeAction(TOKEN)
-    expect(m.authorizeConnectRequest).toHaveBeenLastCalledWith(TOKEN, SESSION, null)
+    expect(m.authorizeConnectRequest).toHaveBeenLastCalledWith(TOKEN, SESSION, null, null)
   })
 
   it.each([
@@ -58,6 +64,7 @@ describe('authorizeAction', () => {
     ['admin_account', 'Un compte administrateur ne peut pas être lié à une plateforme.'],
     ['external_vendor_already_linked', 'Ce compte vendeur de la plateforme est déjà lié à une autre boutique Flowmerce.'],
     ['vendor_already_linked', 'Votre compte Flowmerce est déjà relié à une autre boutique de cette plateforme. Déconnectez-la d’abord depuis l’application Flowmerce de cette autre boutique, ou dans Flowmerce, page « Applications ». Puis réessayez.'],
+    ['terms_required', 'Lisez et acceptez les conditions d’utilisation pour autoriser. Si la case n’est pas affichée, rechargez la page.'],
     ['rate_limited', 'Trop de tentatives, réessayez dans quelques minutes.'],
     ['invalid_request', "Cette demande n’est plus valide."],
   ])('code %s -> message français', async (code, error) => {
@@ -98,6 +105,7 @@ describe('sendCodeAction', () => {
   })
   it.each([
     ['invalid_request', "Cette demande n’est plus valide."],
+    ['terms_required', 'Lisez et acceptez les conditions d’utilisation pour autoriser. Si la case n’est pas affichée, rechargez la page.'],
     ['rate_limited', 'Trop de tentatives, réessayez dans quelques minutes.'],
     ['not_applicable', "Le code par email n’est pas disponible pour ce compte."],
     ['send_failed', "L’email n’a pas pu être envoyé. Réessayez."],

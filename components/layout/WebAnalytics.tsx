@@ -78,6 +78,9 @@ export function redact(event: BeforeSendEvent): BeforeSendEvent {
     url.searchParams.delete('callbackUrl')
   }
 
+  // `suite` : page du tableau de bord demandée, donc parfois un identifiant de réclamation.
+  if (url.pathname === '/conditions/accepter') url.search = ''
+
   // Sur toutes les pages des deux espaces : une recherche ajoutée plus tard est couverte.
   if (/^\/(dashboard|admin)(\/|$)/.test(url.pathname)) {
     url.searchParams.delete('q')

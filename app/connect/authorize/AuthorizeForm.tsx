@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
@@ -11,6 +11,7 @@ import {
   AUTH_INPUT,
   AUTH_LABEL,
 } from "@/components/auth/AuthShell";
+import { TermsConsent } from "@/components/legal/TermsConsent";
 import type { AuthorizeRequest, LinkedStore } from "@/lib/partners/authorization";
 import {
   authorizeAction,
@@ -20,11 +21,11 @@ import {
 } from "./actions";
 
 export type ConsentView =
-  | { kind: "link-session"; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore }
+  | { kind: "link-session"; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore; termsRequired: boolean }
   | { kind: "session-not-linkable"; request: AuthorizeRequest; reason: "admin" | "no-vendor" | "partner-session" }
   | { kind: "login-required"; request: AuthorizeRequest }
-  | { kind: "email-code"; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore }
-  | { kind: "create-account"; request: AuthorizeRequest; codeSent: boolean; verified: boolean };
+  | { kind: "email-code"; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore; termsRequired: boolean }
+  | { kind: "create-account"; request: AuthorizeRequest; codeSent: boolean; verified: boolean; termsRequired: true };
 
 const SHARED_INFO = [
   "Votre nom",
@@ -83,6 +84,7 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
     (view.kind === "email-code" || view.kind === "create-account") && view.codeSent,
   );
   const [code, setCode] = useState("");
+  const termsBox = useRef<HTMLInputElement>(null);
 
   const { request } = view;
   const partner = request.partnerApp;
@@ -120,7 +122,12 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
     });
   }
 
-  const authorize = () => run("authorize", () => authorizeAction(token));
+  const authorize = () => {
+    // Case affichée mais décochée : message du navigateur, et la case prend le focus.
+    const box = termsBox.current;
+    if (box && !box.reportValidity()) return;
+    run("authorize", () => authorizeAction(token, box?.checked ? box.value : null));
+  };
   const deny = () => run("deny", () => denyAction(token));
   const otherAccount = () => {
     setBusy("signout");
@@ -137,10 +144,13 @@ export function AuthorizeForm({ token, view }: { token: string; view: ConsentVie
   };
 
   const authorizeButton = (
-    <button type="button" onClick={authorize} disabled={disabled} className={`${AUTH_BTN_PRIMARY} w-full`}>
-      <Spinner show={busy === "authorize"} />
-      Autoriser
-    </button>
+    <>
+      {"termsRequired" in view && view.termsRequired && <TermsConsent ref={termsBox} />}
+      <button type="button" onClick={authorize} disabled={disabled} className={`${AUTH_BTN_PRIMARY} w-full`}>
+        <Spinner show={busy === "authorize"} />
+        Autoriser
+      </button>
+    </>
   );
   const denyButton = (
     <button type="button" onClick={deny} disabled={disabled} className={`${AUTH_BTN_GHOST} w-full`}>

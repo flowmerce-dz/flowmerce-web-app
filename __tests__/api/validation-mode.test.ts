@@ -19,6 +19,8 @@ const { mockPrisma, mockSession } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ termsRequiredResponse: async () => null, requireTermsAccepted: async () => {} }))
 vi.mock('@/lib/getSession', () => ({ getSessionServer: mockSession }))
 vi.mock('@/lib/services/notification', () => ({ notifyCustomer: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/services/claim-history', () => ({ recordDecisionEvent: vi.fn() }))

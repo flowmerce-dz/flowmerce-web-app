@@ -23,6 +23,7 @@ import { checkVendorDecision }       from '@/lib/claim-transitions'
 import { categoryRestriction }       from '@/lib/category-rules'
 import { recordDecisionEvent }       from '@/lib/services/claim-history'
 import { claimCategoryCorrection, claimProductCategory } from '@/lib/claim-category'
+import { termsRequiredResponse } from '@/lib/terms-guard'
 
 const ALLOWED_STATUSES = ['APPROVED', 'REJECTED', 'IN_PROGRESS'] as const
 type AllowedStatus = (typeof ALLOWED_STATUSES)[number]
@@ -35,6 +36,8 @@ export async function PATCH(
   if (!session?.user) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
   }
+  const termsRequired = await termsRequiredResponse(session.user)
+  if (termsRequired) return termsRequired
 
   const user    = session.user
   const isAdmin = user.role === 'ADMIN'

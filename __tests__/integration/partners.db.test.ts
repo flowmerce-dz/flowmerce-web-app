@@ -42,6 +42,7 @@ import { exchangeAuthCode } from '@/lib/partners/token-exchange'
 import { createLoginTicket, consumeLoginTicket } from '@/lib/partners/login-tickets'
 import { listVendorLinks, revokeLink } from '@/lib/partners/links'
 import { generateToken, hashToken, pkceChallengeS256 } from '@/lib/partners/crypto'
+import { TERMS_VERSION } from '@/lib/terms'
 
 const REDIRECT_URI = 'https://partenaire.test/callback'
 const PARALLEL = 10
@@ -99,7 +100,7 @@ async function prepareRequest(partner: PartnerApp, email: string, externalVendor
 /** Demande + autorisation (session du vendeur) → code d'autorisation brut. */
 async function authorizedCode(partner: PartnerApp, vendor: { userId: string }, externalVendorId: string) {
   const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, externalVendorId)
-  const res = await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null)
+  const res = await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION)
   if (!res.ok) throw new Error(`autorisation refusée : ${res.code}`)
   const code = new URL(res.redirectTo).searchParams.get('code')!
   return { ...req, code }
@@ -177,7 +178,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
     const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, uid('ext'))
 
     const results = await Promise.all(
-      [0, 1].map(() => authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null)),
+      [0, 1].map(() => authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION)),
     )
 
     expect(results.filter((r) => r.ok)).toHaveLength(1)
@@ -193,7 +194,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
     const email = `${uid('nouveau')}@shop.test`
     const req = await prepareRequest(partner, email, uid('ext'))
 
-    expect(await authorizeConnectRequest(req.requestToken, null, null)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(req.requestToken, null, null, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(await prisma.user.count({ where: { email } })).toBe(0)
     const request = await prisma.partnerConnectRequest.findUniqueOrThrow({ where: { tokenHash: hashToken(req.requestToken) } })
     expect(request.usedAt).toBeNull()
@@ -209,7 +210,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
       data:  { emailVerifiedAt: new Date() },
     })
 
-    const results = await Promise.all([0, 1].map(() => authorizeConnectRequest(req.requestToken, null, null)))
+    const results = await Promise.all([0, 1].map(() => authorizeConnectRequest(req.requestToken, null, null, TERMS_VERSION)))
 
     expect(results.filter((r) => r.ok)).toHaveLength(1)
     expect(await prisma.user.count({ where: { email } })).toBe(1)
@@ -285,13 +286,13 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
 
     const second = uid('boutique-2')
     const req = await prepareRequest(partner, `${uid('decl')}@shop.test`, second)
-    expect(await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null))
+    expect(await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION))
       .toEqual({ ok: false, code: 'vendor_already_linked' })
     expect(await linkOf(partner, vendor)).toEqual(first)
 
     // La demande n'est pas consommée : elle resert une fois la première déconnectée.
     await revokeLink(first.id, { type: 'VENDOR' }, null)
-    expect((await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null)).ok).toBe(true)
+    expect((await authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION)).ok).toBe(true)
     expect(await linkOf(partner, vendor)).toMatchObject({ externalVendorId: second, status: 'REVOKED' })
   })
 
@@ -329,7 +330,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
 
       const [exchanged, authorized] = await Promise.all([
         exchangeAuthCode(partner, exchangeInput(first), null),
-        authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null),
+        authorizeConnectRequest(req.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION),
       ])
       const link = await linkOf(partner, vendor)
 
@@ -364,7 +365,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
       const vendor = await seedVendor()
       const ext = uid('ext')
       const requests = await Promise.all([1, 2, 3].map(() => prepareRequest(partner, `${uid('decl')}@shop.test`, ext)))
-      const results = await Promise.all(requests.map((r) => authorizeConnectRequest(r.requestToken, sessionOf(vendor.userId), null)))
+      const results = await Promise.all(requests.map((r) => authorizeConnectRequest(r.requestToken, sessionOf(vendor.userId), null, TERMS_VERSION)))
       expect(results.map((r) => r.ok)).toEqual([true, true, true])
       expect(await prisma.partnerLink.count({ where: { partnerAppId: partner.id, vendorId: vendor.vendorId } })).toBe(1)
     }
@@ -382,7 +383,7 @@ describe.skipIf(!DB_URL)('plateformes partenaires — base réelle (concurrence)
       // Une erreur levée (P2034) ferait échouer le test : chacun doit réussir ou être refusé proprement.
       const [exchanged, authorized] = await Promise.all([
         exchangeAuthCode(partner, exchangeInput(first), null),
-        authorizeConnectRequest(req.requestToken, sessionOf(b.userId), null),
+        authorizeConnectRequest(req.requestToken, sessionOf(b.userId), null, TERMS_VERSION),
       ])
       expect([exchanged.ok, authorized.ok].filter(Boolean)).toHaveLength(1)
       const links = await prisma.partnerLink.findMany({ where: { partnerAppId: partner.id, externalVendorId: ext } })

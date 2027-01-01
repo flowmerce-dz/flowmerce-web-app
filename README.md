@@ -655,6 +655,18 @@ Les coordonnées affichées (WhatsApp, email, réseaux) proviennent de `lib/cont
 
 Page publique `/confidentialite` (`app/confidentialite/page.tsx`). Changer le texte impose de changer `UPDATED_AT`, dans le même fichier. Les formulaires y mènent par `components/layout/PrivacyLink.tsx`, dans un nouvel onglet.
 
+### Conditions d'utilisation des marchands
+
+Page publique `/conditions` (`app/conditions/page.tsx`), même présentation que la politique de confidentialité (`components/legal/LegalPage.tsx`).
+
+- **Version** : `TERMS_UPDATED_AT`, dans `lib/terms.ts`, est à la fois la date affichée et la version acceptée. La changer redemande l'accord à tous les marchands.
+- **Enregistrement** : table `VendorTermsAcceptance`, une ligne par marchand et par version, jamais modifiée.
+- **Blocage** : sans accord, un marchand est renvoyé vers `/conditions/accepter`. Le contrôle est côté serveur (`lib/terms-guard.ts`) : `checkVendorAccess()` couvre les pages et les actions ; une route de session appelle `termsRequiredResponse()` et répond `403`, code `terms_required`. `__tests__/app/terms-gate.test.ts` échoue si une page, une action ou une route du tableau de bord oublie ce contrôle.
+- **Plateformes partenaires** : la case est sur `/connect/authorize`, et l'accord est enregistré dans la transaction du compte ou de la liaison.
+- **Non concernés** : les administrateurs et les appels par clé API.
+
+Au déploiement, appliquer la migration **avant** le nouveau code : sans la table, le tableau de bord ne s'ouvre pas.
+
 ---
 
 ### Analytics et en-têtes de sécurité

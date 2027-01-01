@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PRIVACY_PATH, pageMetadata } from "@/lib/seo";
+import { PRIVACY_PATH, TERMS_PATH, pageMetadata } from "@/lib/seo";
 import Link from "next/link";
-import { SiteHeader } from "@/components/layout/SiteHeader";
-import { SiteFooter } from "@/components/layout/SiteFooter";
+import {
+  LEGAL_LINK,
+  LegalList,
+  LegalPage,
+  LegalSubtitle,
+  type LegalSection,
+} from "@/components/legal/LegalPage";
 import { CONTACT } from "@/lib/contact";
 
 // Toute modification du texte change cette date (section 11).
@@ -14,11 +19,6 @@ export const metadata: Metadata = pageMetadata({
     "Quelles données Flowmerce utilise, pourquoi, combien de temps, et comment exercer vos droits.",
   path: PRIVACY_PATH,
 });
-
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
-
-const TEXT_LINK = `font-semibold text-accent underline decoration-1 underline-offset-4 hover:text-accent-hover rounded-control ${FOCUS}`;
 
 const RETENTION = [
   {
@@ -34,29 +34,14 @@ const RETENTION = [
   { data: "Liste d’attente", duration: "12 mois" },
 ];
 
-function List({ items }: { items: React.ReactNode[] }) {
-  return (
-    <ul className="list-disc space-y-2 pl-5 marker:text-muted">
-      {items.map((item, i) => (
-        <li key={i} className="pl-1">{item}</li>
-      ))}
-    </ul>
-  );
-}
-
-function Subtitle({ children }: { children: React.ReactNode }) {
-  return <h3 className="pt-4 text-md first:pt-0">{children}</h3>;
-}
-
-// Le sommaire et les sections viennent de cette seule liste.
-const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
+const SECTIONS: LegalSection[] = [
   {
     id: "responsable",
     title: "1. Qui est responsable de vos données",
     body: (
       <>
         <p>Flowmerce est exploité par Salim Fardeheb, auto-entrepreneur, Oran, Algérie.</p>
-        <List
+        <LegalList
           items={[
             "Pour votre réclamation, la boutique où vous avez acheté décide de la suite à donner. Flowmerce traite vos données pour elle.",
             "Pour le score de risque partagé entre boutiques, c’est Flowmerce qui est responsable.",
@@ -64,8 +49,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         />
         <p>
           Contact :{" "}
-          <Link href={CONTACT.formPath} className={TEXT_LINK}>formulaire de contact</Link> ou{" "}
-          <a href={`mailto:${CONTACT.email}`} className={`break-words ${TEXT_LINK}`}>{CONTACT.email}</a>.
+          <Link href={CONTACT.formPath} className={LEGAL_LINK}>formulaire de contact</Link> ou{" "}
+          <a href={`mailto:${CONTACT.email}`} className={`break-words ${LEGAL_LINK}`}>{CONTACT.email}</a>.
         </p>
       </>
     ),
@@ -75,9 +60,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     title: "2. Si vous êtes client d’une boutique",
     body: (
       <>
-        <Subtitle>Quand vous faites une réclamation</Subtitle>
+        <LegalSubtitle>Quand vous faites une réclamation</LegalSubtitle>
         <p>Nous enregistrons :</p>
-        <List
+        <LegalList
           items={[
             "votre nom, votre e-mail et votre téléphone ;",
             "le numéro de commande, le produit, son prix et les dates de commande et de livraison ;",
@@ -100,12 +85,12 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
           façon.
         </p>
 
-        <Subtitle>Quand un colis est refusé ou n’est pas récupéré</Subtitle>
+        <LegalSubtitle>Quand un colis est refusé ou n’est pas récupéré</LegalSubtitle>
         <p>
           La boutique peut nous signaler votre téléphone ou votre e-mail, le numéro de commande, le
           motif et la date.
         </p>
-        <List
+        <LegalList
           items={[
             "Si vous avez accepté le partage, ce signalement peut compter dans votre score de risque chez les autres boutiques qui utilisent Flowmerce.",
             "Si vous ne l’avez pas accepté, il compte seulement dans la boutique qui l’a fait.",
@@ -189,7 +174,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     title: "6. Qui reçoit vos données",
     body: (
       <>
-        <List
+        <LegalList
           items={[
             "La boutique concernée.",
             "La société de livraison, quand un échange, un retour ou un renvoi est organisé.",
@@ -239,7 +224,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>Vous pouvez demander :</p>
-        <List
+        <LegalList
           items={[
             "à savoir quelles données nous avons sur vous ;",
             "à les corriger ou à les effacer ;",
@@ -249,7 +234,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         />
         <p>
           Écrivez-nous avec le{" "}
-          <Link href={CONTACT.formPath} className={TEXT_LINK}>formulaire de contact</Link> en
+          <Link href={CONTACT.formPath} className={LEGAL_LINK}>formulaire de contact</Link> en
           indiquant le numéro de téléphone ou l’e-mail concerné. Nous répondons sous 10 jours,
           gratuitement.
         </p>
@@ -288,57 +273,12 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 
 export default function PrivacyPage() {
   return (
-    <div className="site min-h-dvh">
-      <SiteHeader />
-
-      <main>
-        <section className="bg-paper-2 pt-[calc(var(--nav-height)+var(--section-gap-s))] pb-(--section-gap-s)">
-          <div className="frame">
-            <h1>Politique de confidentialité</h1>
-            <p className="mt-6 text-sm text-muted">
-              Dernière mise à jour : <time dateTime={UPDATED_AT.iso}>{UPDATED_AT.label}</time>
-            </p>
-            <p className="lead mt-4 text-ink-2">
-              Flowmerce aide les boutiques en ligne à gérer les retours de produits et les colis
-              refusés. Cette page explique quelles données nous utilisons, pourquoi, combien de temps,
-              et comment exercer vos droits.
-            </p>
-          </div>
-        </section>
-
-        <div className="frame grid grid-cols-1 gap-y-12 py-(--section-gap-s) lg:grid-cols-12 lg:gap-x-8">
-          {/* Défile seul si l'écran est plus bas que le sommaire. */}
-          <nav
-            aria-labelledby="sommaire"
-            className="min-w-0 lg:sticky lg:top-24 lg:col-span-4 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto"
-          >
-            <h2 id="sommaire" className="text-md">Sommaire</h2>
-            <ol className="m-0 mt-3 list-none border-t border-rule p-0">
-              {SECTIONS.map((s) => (
-                <li key={s.id} className="border-b border-rule">
-                  <a
-                    href={`#${s.id}`}
-                    className={`flex min-h-11 items-center py-2 text-sm leading-snug text-ink-2 transition-colors duration-(--dur-short) hover:text-ink rounded-control focus-visible:-outline-offset-2 ${FOCUS}`}
-                  >
-                    {s.title}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-
-          <div className="min-w-0 max-w-[68ch] space-y-14 lg:col-span-7 lg:col-start-6">
-            {SECTIONS.map((s) => (
-              <section key={s.id} id={s.id} aria-labelledby={`${s.id}-titre`}>
-                <h2 id={`${s.id}-titre`} className="text-title">{s.title}</h2>
-                <div className="mt-5 space-y-4 text-ink-2">{s.body}</div>
-              </section>
-            ))}
-          </div>
-        </div>
-      </main>
-
-      <SiteFooter />
-    </div>
+    <LegalPage
+      title="Politique de confidentialité"
+      updatedAt={UPDATED_AT}
+      intro="Flowmerce aide les boutiques en ligne à gérer les retours de produits et les colis refusés. Cette page explique quelles données nous utilisons, pourquoi, combien de temps, et comment exercer vos droits."
+      sections={SECTIONS}
+      related={{ label: "Conditions d’utilisation", href: TERMS_PATH }}
+    />
   );
 }

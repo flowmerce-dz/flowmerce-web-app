@@ -19,6 +19,9 @@ export const SITE_TAGLINE = "Gestion intelligente des retours";
 /** Politique de confidentialité, liée depuis les formulaires et le pied de page. */
 export const PRIVACY_PATH = "/confidentialite";
 
+/** Conditions d'utilisation des marchands. */
+export const TERMS_PATH = "/conditions";
+
 /** Pages publiques à indexer, dans l'ordre du sitemap. */
 export const PUBLIC_PATHS = [
   "/",
@@ -28,6 +31,7 @@ export const PUBLIC_PATHS = [
   "/docs",
   "/docs/developpeurs",
   PRIVACY_PATH,
+  TERMS_PATH,
 ] as const;
 
 type PublicPath = (typeof PUBLIC_PATHS)[number];

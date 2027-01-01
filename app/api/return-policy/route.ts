@@ -6,6 +6,7 @@ import { log } from "@/lib/logger";
 import { z } from "zod";
 import type { VendorCategory } from "@/lib/constants";
 import { categoryLabel, vendorCategoryList } from "@/lib/vendor-categories";
+import { termsRequiredResponse } from "@/lib/terms-guard";
 
 const ReturnPolicySchema = z.object({
   allowRefusalOnDelivery: z.boolean().optional(),
@@ -22,6 +23,8 @@ const ReturnPolicySchema = z.object({
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
 
@@ -40,6 +43,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
 

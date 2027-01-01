@@ -52,6 +52,7 @@ import { POST as submitClaim } from '@/app/api/v1/returns/route'
 import { cutLinkAction } from '@/app/admin/partenaires/actions'
 import { authorizeConnectRequest } from '@/lib/partners/authorization'
 import { generateToken, hashToken, pkceChallengeS256 } from '@/lib/partners/crypto'
+import { TERMS_VERSION } from '@/lib/terms'
 
 let seq = 0
 const uid = (label: string) => `${label}-${Date.now().toString(36)}-${(seq++).toString(36)}`
@@ -124,7 +125,7 @@ async function authorize(app: PartnerApp, userId: string, storeId: string) {
   }))
   expect(created.status).toBe(201)
   const { request_token: token } = await created.json()
-  return { result: await authorizeConnectRequest(token, sessionOf(userId), null), verifier, state }
+  return { result: await authorizeConnectRequest(token, sessionOf(userId), null, TERMS_VERSION), verifier, state }
 }
 
 /** Connexion complète, jusqu'à la clé de la boutique. */
