@@ -16,6 +16,9 @@ export const SITE_HOST = new URL(SITE_URL).host;
 export const SITE_NAME = "Flowmerce";
 export const SITE_TAGLINE = "Gestion intelligente des retours";
 
+/** Politique de confidentialité, liée depuis les formulaires et le pied de page. */
+export const PRIVACY_PATH = "/confidentialite";
+
 /** Pages publiques à indexer, dans l'ordre du sitemap. */
 export const PUBLIC_PATHS = [
   "/",
@@ -24,6 +27,7 @@ export const PUBLIC_PATHS = [
   "/liste-attente",
   "/docs",
   "/docs/developpeurs",
+  PRIVACY_PATH,
 ] as const;
 
 type PublicPath = (typeof PUBLIC_PATHS)[number];

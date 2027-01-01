@@ -7,6 +7,7 @@
 
 import { Gauge, History, PackageCheck, Server, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { PrivacyLink } from '@/components/layout/PrivacyLink'
 import {
   CONSENT_FIELD_ID,
   CONSENT_LABEL,
@@ -77,6 +78,8 @@ export function ConsentBlock({ companyName, consent, trainingConsent, onConsent,
             onChange={onTrainingConsent}
           />
         </div>
+
+        <PrivacyLink className="mt-2 inline-flex min-h-11 items-center rounded-control text-[13px] font-semibold text-brand-ink underline decoration-1 underline-offset-4 hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
       </div>
     </section>
   )

@@ -9,6 +9,7 @@
 export const CONTACT = {
   whatsapp: "+213 6 70 66 87 90",
   email: "contact@flowmerce-dz.com",
+  formPath: "/contact",
 };
 
 /**

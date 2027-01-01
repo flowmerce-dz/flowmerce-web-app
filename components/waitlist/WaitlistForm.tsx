@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { AUTH_BTN_PRIMARY, AUTH_INPUT, AUTH_LABEL, AUTH_LINK } from "@/components/auth/AuthShell";
+import { PrivacyLink } from "@/components/layout/PrivacyLink";
 
 type Status = "idle" | "sending" | "sent";
 
@@ -151,6 +152,10 @@ export function WaitlistForm() {
       </div>
 
       <div className="mt-3 border-t border-line pt-5">
+        <p className="mb-4 text-[13px] leading-relaxed text-body">
+          Ces informations servent à créer votre compte et à vous contacter.{" "}
+          <PrivacyLink className={`${AUTH_LINK} underline decoration-1 underline-offset-4`} />
+        </p>
         <button type="submit" disabled={sending} className={`${AUTH_BTN_PRIMARY} w-full sm:w-auto`}>
           {sending && <Loader2 size={15} className="animate-spin" aria-hidden />}
           {sending ? "Envoi en cours" : "Rejoindre la liste d’attente"}

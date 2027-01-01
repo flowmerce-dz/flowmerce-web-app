@@ -506,6 +506,8 @@ Les évolutions **additives** ne changent pas `version` : nouvelle propriété s
 > **`v3` — champ `product_category`.** Pour un marchand qui vend au moins deux catégories, la section `category` porte un select obligatoire `product_category`, placé avant la résolution. Même raisonnement que `v2` : additif au rendu (`min_compatible_version` reste à `1`), exigé à la soumission pour ces marchands (`400` s'il manque ou n'est pas l'une de ses catégories).
 >
 > **Toujours `v3` — champ `data_training_consent`.** Case facultative ajoutée à la section `consent`. Ajout additif : une intégration qui ne la transmet pas fonctionne sans changement.
+>
+> **Toujours `v3` — `meta.privacy_policy_url`.** Adresse de la politique de confidentialité, à proposer près des accords. Ajout additif.
 
 #### Champs boutique — `merchant_fields`
 
@@ -648,6 +650,10 @@ soumissions réellement envoyables consomment le quota, une faute de frappe ne
 bloque donc pas un visiteur légitime pendant une heure.
 
 Les coordonnées affichées (WhatsApp, email, réseaux) proviennent de `lib/contact.ts` — source unique.
+
+### Politique de confidentialité
+
+Page publique `/confidentialite` (`app/confidentialite/page.tsx`). Changer le texte impose de changer `UPDATED_AT`, dans le même fichier. Les formulaires y mènent par `components/layout/PrivacyLink.tsx`, dans un nouvel onglet.
 
 ---
 

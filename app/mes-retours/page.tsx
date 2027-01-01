@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { LogOut, MessageSquareText } from 'lucide-react'
 import { StatusBadge } from '@/components/dashboard/ui'
+import { PrivacyLink } from '@/components/layout/PrivacyLink'
 import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
 import { CLAIM_STATUS_LABELS, VENDOR_DECISION_LABELS } from '@/lib/constants'
@@ -108,6 +109,8 @@ export default async function MyReturnsPage({
         ) : (
           <AccessForm notice={notice} whatsappHint={env.WHATSAPP_DECISION_LINK_ENABLED === true} />
         )}
+
+        <PrivacyLink className={`inline-flex min-h-11 items-center rounded-control text-[13px] font-semibold text-brand-ink underline decoration-1 underline-offset-4 hover:text-brand-dark ${FOCUS}`} />
       </main>
     </div>
   )

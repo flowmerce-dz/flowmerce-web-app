@@ -191,6 +191,7 @@ describe('buildReturnForm', () => {
         non_refundable_categories: ['Food'],
         exchange_only_categories:  ['Beauty'],
       },
+      privacy_policy_url: 'https://www.flowmerce-dz.com/confidentialite',
     })
     expect(form.meta).not.toHaveProperty('validationMode')
     expect(form.meta).not.toHaveProperty('fraudScoreThreshold')
@@ -323,6 +324,13 @@ describe('buildReturnForm', () => {
       // laisserait la boutique le cocher à la place de son client.
       expect(consent.source).toBe('customer')
       expect(merchantFieldIds(form)).not.toContain(CONSENT_FIELD_ID)
+    })
+
+    it('donne l’adresse de la politique de confidentialité, sans changer de version', () => {
+      const form = buildReturnForm(vendor, null)
+
+      expect(form.meta.privacy_policy_url).toBe('https://www.flowmerce-dz.com/confidentialite')
+      expect(form).toMatchObject({ version: 3, min_compatible_version: 1 })
     })
 
     it('porte tout le texte commun, sans mention d’entraînement dans l’accord obligatoire', () => {

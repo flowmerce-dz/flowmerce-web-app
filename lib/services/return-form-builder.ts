@@ -14,6 +14,7 @@
 
 import type { ReturnPolicy, Vendor } from '@prisma/client'
 import { effectiveAcceptedTypes } from '@/lib/category-rules'
+import { PRIVACY_PATH, SITE_URL } from '@/lib/seo'
 import { categoryLabel, vendorCategoryList } from '@/lib/vendor-categories'
 import {
   CONSENT_DESCRIPTION,
@@ -69,6 +70,8 @@ import {
 //
 // Toujours v3 — champ `data_training_consent` (section `consent`), facultatif :
 // une intégration qui ne le transmet pas continue de fonctionner sans changement.
+//
+// Toujours v3 — propriété `meta.privacy_policy_url`, à afficher près des accords.
 // ─────────────────────────────────────────────────────────────
 export const RETURN_FORM_VERSION = 3
 export const RETURN_FORM_MIN_COMPATIBLE_VERSION = 1
@@ -156,6 +159,8 @@ export interface ReturnForm {
       non_refundable_categories: string[]
       exchange_only_categories: string[]
     }
+    /** Politique de confidentialité de Flowmerce, à proposer près des accords. */
+    privacy_policy_url: string
   }
 }
 
@@ -409,6 +414,7 @@ export function buildReturnForm(vendor: VendorInput, policy: PolicyInput, option
         non_refundable_categories:  policy?.nonRefundableCategories ?? DEFAULTS.nonRefundableCategories,
         exchange_only_categories:   policy?.exchangeOnlyCategories ?? DEFAULTS.exchangeOnlyCategories,
       },
+      privacy_policy_url: `${SITE_URL}${PRIVACY_PATH}`,
     },
   }
 }

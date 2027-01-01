@@ -770,7 +770,12 @@ if (![1].includes(form.version)) {
                     </li>
                   </ul>
                   <p className="text-sm text-body">
-                    L&apos;ajout de la case facultative ne change pas la version du formulaire : une
+                    <code className="font-mono text-xs bg-page px-1 py-0.5 rounded">meta.privacy_policy_url</code>{' '}
+                    donne l&apos;adresse de la politique de confidentialité de Flowmerce. Ajoutez un lien
+                    près des cases, dans un nouvel onglet pour ne pas perdre la saisie du client.
+                  </p>
+                  <p className="text-sm text-body">
+                    L&apos;ajout de la case facultative et de ce lien ne change pas la version du formulaire : une
                     intégration existante continue de fonctionner sans modification. La date de chaque
                     accord est conservée avec la réclamation.
                   </p>
