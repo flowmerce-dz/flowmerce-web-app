@@ -19,6 +19,7 @@ vi.mock('@/lib/prisma', () => ({
     $transaction:          h.transaction,
   },
 }))
+vi.mock('@/lib/services/vendor-terms', () => ({ hasAcceptedTerms: async () => true }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => true }))
 vi.mock('@/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }))
 vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.test' } }))

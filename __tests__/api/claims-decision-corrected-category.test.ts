@@ -14,6 +14,8 @@ const mockPrisma = {
 const mockNotify = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/lib/prisma', () => ({ prisma: mockPrisma }))
+// Conditions d'utilisation acceptées (le blocage a ses tests : terms-gate.test.ts).
+vi.mock('@/lib/terms-guard', () => ({ termsRequiredResponse: async () => null, requireTermsAccepted: async () => {} }))
 vi.mock('@/lib/services/notification', () => ({ notifyCustomer: mockNotify }))
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),

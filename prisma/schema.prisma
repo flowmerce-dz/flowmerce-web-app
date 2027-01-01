@@ -92,24 +92,24 @@ model WaitlistEntry {
 }
 
 model Vendor {
-  id                   String                @id @default(cuid())
-  userId               String                @unique
+  id                   String                  @id @default(cuid())
+  userId               String                  @unique
   companyName          String
   phone                String
   address              String?
   website              String?
-  status               VendorStatus          @default(PENDING)
+  status               VendorStatus            @default(PENDING)
   rejectionReason      String?
-  requestedDocuments   DocumentType[]        @default([])
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-  vendorCategories     String[]              @default([])
+  requestedDocuments   DocumentType[]          @default([])
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  vendorCategories     String[]                @default([])
   /// Identifiant public du marchand dans l'URL du portail de retour sans
   /// compte (`/r/<publicSlug>`). Dérivé du nom de la boutique à la création
   /// (lib/services/public-slug.ts), suffixé en cas de doublon. Stable : jamais
   /// modifié après coup, ni éditable par le marchand. Nullable : colonne ajoutée
   /// après coup, remplie par la migration 20261215180000_public_return_portal.
-  publicSlug           String?               @unique
+  publicSlug           String?                 @unique
   apiKeys              ApiKey[]
   partnerLinks         PartnerLink[]
   claims               Claim[]
@@ -119,9 +119,22 @@ model Vendor {
   deliveryIntegrations DeliveryIntegration[]
   /// Sessions de retour ouvertes depuis le portail public, sans clé API.
   portalReturnSessions ReturnSession[]
-  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  termsAcceptances     VendorTermsAcceptance[]
+  user                 User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
+}
+
+/// Acceptation des conditions d'utilisation par un marchand. Une ligne par
+/// version (lib/terms.ts), jamais modifiée : une nouvelle version en ajoute une.
+model VendorTermsAcceptance {
+  id         String   @id @default(cuid())
+  vendorId   String
+  version    String
+  acceptedAt DateTime @default(now())
+  vendor     Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, version])
 }
 
 model Document {

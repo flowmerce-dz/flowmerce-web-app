@@ -5,6 +5,7 @@ import { uploadFile, deleteFile } from "@/lib/storage";
 import { getSessionFromRequest } from "@/lib/getSession";
 import { DOCUMENT_TYPES } from "@/lib/constants";
 import { log } from "@/lib/logger";
+import { termsRequiredResponse } from "@/lib/terms-guard";
 
 const VALID_TYPES: readonly string[] = DOCUMENT_TYPES;
 
@@ -12,6 +13,8 @@ export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session)
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
 

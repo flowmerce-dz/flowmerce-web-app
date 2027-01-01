@@ -8,6 +8,7 @@ import { SidebarShell } from "@/components/layout/SidebarShell";
 import { SessionProvider } from "next-auth/react";
 import { assertPartnerSessionActive, partnerSignOutUrl } from "@/lib/partners/session";
 import { vendorIntegration } from "@/lib/vendor-integration";
+import { requireTermsAccepted } from "@/lib/terms-guard";
 
 // Espace privé : jamais indexé, même si la redirection vers la connexion
 // venait à disparaître.
@@ -23,6 +24,9 @@ export default async function DashboardLayout({
 
   // Couvre aussi les pages qui n'appellent pas checkVendorAccess.
   await assertPartnerSessionActive(session);
+  // Les pages, actions et routes le vérifient aussi : un layout n'est pas
+  // rejoué à chaque navigation et n'empêche pas la page de s'exécuter.
+  await requireTermsAccepted(session.user);
 
   // Calculée côté serveur : aucune URL venant de l'utilisateur. `/` = sortie
   // habituelle : le bouton garde alors son comportement d'origine.

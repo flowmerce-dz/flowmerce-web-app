@@ -5,6 +5,7 @@ import { generateApiKey, hashApiKey, apiKeyPrefix } from "@/lib/utils";
 import { log } from "@/lib/logger";
 import { isPartnerAccount } from "@/lib/vendor-integration";
 import { z } from "zod";
+import { termsRequiredResponse } from "@/lib/terms-guard";
 
 const CreateApiKeySchema = z.object({
   name: z.string().min(1, "Nom requis").max(50).trim(),
@@ -56,6 +57,8 @@ function partnerAccountResponse() {
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
   if (await isPartnerAccount(user.id)) return partnerAccountResponse();
@@ -88,6 +91,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
   if (await isPartnerAccount(user.id)) return partnerAccountResponse();

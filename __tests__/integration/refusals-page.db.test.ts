@@ -32,6 +32,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 
 import { prisma } from '@/lib/prisma'
 import { hashApiKey } from '@/lib/utils'
+import { TERMS_VERSION } from '@/lib/terms'
 import { computeFraudScore, readCustomerActivity } from '@/lib/fraud-score'
 import { listVendorRefusals, parseRefusalQuery } from '@/lib/services/refusal-list'
 import { cancelRefusalAction, reportRefusalAction } from '@/app/dashboard/refusals/actions'
@@ -76,6 +77,7 @@ describe.skipIf(!DB_URL)('page « Clients signalés » sur PostgreSQL', () => {
           vendor: { create: {
             companyName: 'Boutique', phone: '0555000000', status: 'APPROVED',
             apiKeys: { create: { name: 'essai', key: hashApiKey(shop.key) } },
+            termsAcceptances: { create: { version: TERMS_VERSION } },
           } },
         },
         include: { vendor: true },

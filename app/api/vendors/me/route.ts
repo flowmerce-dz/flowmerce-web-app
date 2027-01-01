@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { termsRequiredResponse } from "@/lib/terms-guard";
 
 /**
  * GET /api/vendors/me
@@ -11,6 +12,8 @@ export async function GET() {
   const session = await auth();
   if (!session)
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
 

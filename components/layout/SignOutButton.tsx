@@ -12,11 +12,14 @@ const FOCUS =
  *
  * `afterSignOutUrl` : destination calculée côté serveur (site du partenaire
  * d'une session ouverte par une plateforme). Sans elle, comportement habituel.
+ *
+ * `className` : remplace le style de la ligne pleine largeur.
  */
 export function SignOutButton({
   compact = false,
   afterSignOutUrl,
-}: { compact?: boolean; afterSignOutUrl?: string } = {}) {
+  className = `flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-[13px] font-medium text-body transition-colors hover:bg-error-soft hover:text-error ${FOCUS}`,
+}: { compact?: boolean; afterSignOutUrl?: string; className?: string } = {}) {
   const handleSignOut = async () => {
     if (!afterSignOutUrl) {
       await signOut({ callbackUrl: "/" });
@@ -46,7 +49,7 @@ export function SignOutButton({
     <button
       type="button"
       onClick={handleSignOut}
-      className={`flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-[13px] font-medium text-body transition-colors hover:bg-error-soft hover:text-error ${FOCUS}`}
+      className={className}
     >
       <LogOut size={15} strokeWidth={1.75} aria-hidden />
       Se déconnecter

@@ -12,6 +12,8 @@ import { findUsableConnectRequest } from './connect-requests'
 import { generateToken, hashToken } from './crypto'
 import { recordAudit } from './audit'
 import { isPublicPlatform, parseStoreId, storeReturnUrl, type StoreAddress } from './public-platform'
+import { hasAcceptedTerms, recordTermsAcceptance } from '@/lib/services/vendor-terms'
+import { TERMS_VERSION } from '@/lib/terms'
 
 export const AUTH_CODE_TTL_MS = 60_000
 const AUTHORIZE_RATE_MAX = 20
@@ -42,20 +44,21 @@ export type AuthorizeRequest = {
  */
 export type LinkedStore = 'none' | 'same' | 'other'
 
+// `termsRequired` : la version actuelle des conditions d'utilisation est à accepter.
 export type AuthorizeView =
   | { kind: 'invalid' }
-  | { kind: 'link-session'; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore }
+  | { kind: 'link-session'; request: AuthorizeRequest; sessionEmail: string; linked: LinkedStore; termsRequired: boolean }
   | { kind: 'session-not-linkable'; request: AuthorizeRequest; reason: 'admin' | 'no-vendor' | 'partner-session' }
   | { kind: 'login-required'; request: AuthorizeRequest }
-  | { kind: 'email-code'; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore }
+  | { kind: 'email-code'; request: AuthorizeRequest; codeSent: boolean; verified: boolean; linked: LinkedStore; termsRequired: boolean }
   // Aucun compte : la possession de l'adresse déclarée doit être prouvée par
   // code avant la création (sinon une plateforme pourrait réserver le compte
   // d'une adresse qui n'est pas la sienne).
-  | { kind: 'create-account'; request: AuthorizeRequest; codeSent: boolean; verified: boolean }
+  | { kind: 'create-account'; request: AuthorizeRequest; codeSent: boolean; verified: boolean; termsRequired: true }
 
 export type AuthorizeResult =
   | { ok: true; redirectTo: string }
-  | { ok: false; code: 'invalid_request' | 'identity_required' | 'admin_account' | 'external_vendor_already_linked' | 'vendor_already_linked' | 'rate_limited' }
+  | { ok: false; code: 'invalid_request' | 'identity_required' | 'admin_account' | 'external_vendor_already_linked' | 'vendor_already_linked' | 'rate_limited' | 'terms_required' }
 
 export type DenyResult = { ok: true; redirectTo: string } | { ok: false; code: 'invalid_request' }
 
@@ -209,6 +212,7 @@ export async function getAuthorizeView(rawToken: string, session: Session | null
       request:      view,
       sessionEmail: account.email,
       linked:       await linkedStore(request, account.vendorId),
+      termsRequired: !(await hasAcceptedTerms(account.vendorId)),
     }
   }
 
@@ -219,6 +223,7 @@ export async function getAuthorizeView(rawToken: string, session: Session | null
       request:  view,
       codeSent: hasPendingEmailCode(request),
       verified: isNewAccountEmailVerified(request),
+      termsRequired: true,
     }
   }
   // Plusieurs comptes (variantes de casse) : seule la connexion peut trancher.
@@ -232,6 +237,7 @@ export async function getAuthorizeView(rawToken: string, session: Session | null
     codeSent: hasPendingEmailCode(request),
     verified: request.emailVerifiedUserId === account.id,
     linked:   await linkedStore(request, account.vendorId),
+    termsRequired: account.vendorId !== null && !(await hasAcceptedTerms(account.vendorId)),
   }
 }
 
@@ -279,10 +285,16 @@ function isUniqueViolation(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === 'P2002'
 }
 
+/**
+ * `acceptedTerms` : version des conditions dont la case a été cochée. Exigée à la
+ * création du compte et tant que le marchand n'a pas accepté la version actuelle.
+ * Sans elle, la demande n'est pas consommée.
+ */
 export async function authorizeConnectRequest(
   rawToken: string,
   session: Session | null,
   ip: string | null,
+  acceptedTerms: string | null = null,
 ): Promise<AuthorizeResult> {
   const request = await findUsableConnectRequest(rawToken)
   if (!request) return { ok: false, code: 'invalid_request' }
@@ -294,6 +306,9 @@ export async function authorizeConnectRequest(
 
   const identity = await resolveIdentity(request, session)
   if ('error' in identity) return { ok: false, code: identity.error }
+
+  const termsRequired = identity.kind === 'create' || !(await hasAcceptedTerms(identity.vendorId))
+  if (termsRequired && acceptedTerms !== TERMS_VERSION) return { ok: false, code: 'terms_required' }
 
   const now = new Date()
   let outcome: { code: string; linkId: string; userId: string; vendorId: string; created: boolean }
@@ -354,6 +369,7 @@ export async function authorizeConnectRequest(
         userId = identity.userId
         vendorId = identity.vendorId
       }
+      if (termsRequired) await recordTermsAcceptance(vendorId, tx)
 
       // 3. Liaison : external_vendor_id actif ailleurs → refus ; révoqué ou jamais activé → supprimé.
       const byExternal = await tx.partnerLink.findUnique({

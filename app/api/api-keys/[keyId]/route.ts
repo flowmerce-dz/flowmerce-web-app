@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/getSession";
 import { prisma } from "@/lib/prisma";
 import { isPartnerAccount } from "@/lib/vendor-integration";
+import { termsRequiredResponse } from "@/lib/terms-guard";
 
 export async function DELETE(
   req: NextRequest,
@@ -9,6 +10,8 @@ export async function DELETE(
 ) {
   const session = await getSessionFromRequest();
   if (!session) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  const termsRequired = await termsRequiredResponse(session.user);
+  if (termsRequired) return termsRequired;
 
   const user = session.user;
   const { keyId } = await params;

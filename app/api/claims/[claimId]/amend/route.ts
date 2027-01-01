@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { getSessionServer }          from '@/lib/getSession'
 import { amendClaimDecision, type AmendmentActor } from '@/lib/services/claim-amendment'
+import { termsRequiredResponse } from '@/lib/terms-guard'
 
 export async function POST(
   req: NextRequest,
@@ -21,6 +22,8 @@ export async function POST(
   if (!session?.user) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
   }
+  const termsRequired = await termsRequiredResponse(session.user)
+  if (termsRequired) return termsRequired
   const user = session.user
 
   let actor: AmendmentActor

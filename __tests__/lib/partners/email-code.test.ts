@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
     transaction:   vi.fn(),
     rateLimit:     vi.fn(),
     sendMail:      vi.fn(),
+    hasAccepted:   vi.fn(async () => true),
+    recordTerms:   vi.fn(),
     logError:      vi.fn(),
     logInfo:       vi.fn(),
     logWarn:       vi.fn(),
@@ -33,6 +35,10 @@ vi.mock('@/lib/prisma', () => ({
     $transaction:          h.transaction,
   },
 }))
+vi.mock('@/lib/services/vendor-terms', () => ({
+  hasAcceptedTerms:      (...a: unknown[]) => h.hasAccepted(...(a as [])),
+  recordTermsAcceptance: (...a: unknown[]) => h.recordTerms(...a),
+}))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: (...a: unknown[]) => h.rateLimit(...a) }))
 vi.mock('@/lib/partners/mail', () => ({ sendPartnerEmail: (...a: unknown[]) => h.sendMail(...a) }))
 vi.mock('@/lib/logger', () => ({ log: { error: h.logError, warn: h.logWarn, info: h.logInfo } }))
@@ -41,6 +47,7 @@ vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_BASE_URL: 'https://app.test' } 
 import { sendEmailCode, verifyEmailCode } from '@/lib/partners/email-code'
 import { authorizeConnectRequest } from '@/lib/partners/authorization'
 import { hashToken } from '@/lib/partners/crypto'
+import { TERMS_VERSION } from '@/lib/terms'
 
 const TOKEN = 'fmr_request-token'
 const IP = '198.51.100.4'
@@ -302,12 +309,12 @@ describe('création de compte : preuve de possession de l’adresse', () => {
   it('sans code vérifié, l’autorisation ne crée pas de compte ; après vérification, elle le crée', async () => {
     h.tx.user.findFirst.mockResolvedValue(null)
     h.tx.user.create.mockResolvedValue({ id: 'u-new', vendor: { id: 'v-new' } })
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
     expect(h.tx.user.create).not.toHaveBeenCalled()
 
     await sendEmailCode(TOKEN, IP)
     expect(await verifyEmailCode(TOKEN, sentCode(), IP)).toEqual({ ok: true })
-    const res = await authorizeConnectRequest(TOKEN, null, IP)
+    const res = await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.user.create).toHaveBeenCalledTimes(1)
   })
@@ -426,12 +433,12 @@ describe('verifyEmailCode', () => {
   })
 
   it('code correct → autorisation possible sans session', async () => {
-    expect(await authorizeConnectRequest(TOKEN, null, IP)).toEqual({ ok: false, code: 'identity_required' })
+    expect(await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)).toEqual({ ok: false, code: 'identity_required' })
 
     await sendEmailCode(TOKEN, IP)
     expect(await verifyEmailCode(TOKEN, sentCode(), IP)).toEqual({ ok: true })
 
-    const res = await authorizeConnectRequest(TOKEN, null, IP)
+    const res = await authorizeConnectRequest(TOKEN, null, IP, TERMS_VERSION)
     expect(res.ok).toBe(true)
     expect(h.tx.partnerLink.createMany.mock.calls[0][0].data).toMatchObject([{ partnerAppId: 'p1', vendorId: 'v1' }])
     expect(row.usedAt).toBeInstanceOf(Date)

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma }                    from '@/lib/prisma'
 import { getSessionServer }          from '@/lib/getSession'
 import { correctClaimCategory }      from '@/lib/services/claim-category-correction'
+import { termsRequiredResponse } from '@/lib/terms-guard'
 
 export async function PATCH(
   req: NextRequest,
@@ -20,6 +21,8 @@ export async function PATCH(
   if (!session?.user) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
   }
+  const termsRequired = await termsRequiredResponse(session.user)
+  if (termsRequired) return termsRequired
   const user = session.user
 
   const vendor = await prisma.vendor.findUnique({ where: { userId: user.id }, select: { id: true } })
