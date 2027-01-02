@@ -59,6 +59,9 @@ Les réponses prennent du temps, donc envoie-les avant de commencer. Ce sont des
 | Zimou | Sur quels champs porte `GET /packages?filter[query]=` ? `order_id` en fait-il partie ? Longueur maximale de `order_id` ? | Recherche anti-doublon. |
 | E-com Delivery | Un client peut-il rendre un colis par un enlèvement à domicile demandé par l'API ? | L'API documentée n'en a pas : remboursement et récupération à réparer restent manuels. |
 | E-com Delivery | Liste complète des états logistiques ? Un colis créé avec `confirmee: 1` passe-t-il par « En Préparation » dans son historique ? | Un état inconnu est gardé sans changer l'étape. |
+| Maystro | Quels champs renvoient `GET /api/orders/` et `GET /api/orders/{id}/` ? `display_id_or_external_id` cherche-t-il la valeur exacte ? Les échanges et les remboursements y figurent-ils ? | Vérification de la commande d'origine et recherche anti-doublon : ces réponses ne sont pas documentées. |
+| Maystro | Dans un échange, `product_price` est-il tout ce que le client paie, ou la livraison s'y ajoute-t-elle ? Qui paie la livraison d'un remboursement ? | Le texte et l'exemple de la documentation ne disent pas la même chose. |
+| Maystro | Que veut dire le statut 53 ? Comment reconnaître un remboursement annulé d'un produit récupéré (statut 50 dans les deux cas) ? | Flowmerce ne conclut rien sans passage du livreur. |
 | MDM Express | Formats exacts des requêtes d'échange, de remboursement et de création de colis, et format du téléphone (le code envoie `0XXXXXXXXX`). | Ces formats sont marqués « non confirmé » dans le code, et MDM ne permet aucune annulation. |
 
 ---
@@ -81,6 +84,8 @@ Cas propres à chaque transporteur, à ajouter à C2 :
 - **Ecotrack** : token d'une société saisi sur une autre société. Attendu : refus.
 - **MDM** : bonne clé mais mauvais ID de boutique. Attendu : refus.
 - **E-com Delivery** : bonne KEY mais ancien Token (régénéré depuis). Attendu : refus.
+- **Maystro** : ancien jeton de boutique à la place de la clé. Attendu : refus dès la saisie (la clé commence par `ak_`).
+- **Maystro** : clé sans la permission d'historique. Attendu : refus qui nomme `order_history_get`.
 - **NOEST** : bon token mais mauvais `user_guid`. Attendu : **accepté**. C'est une limite connue : aucune lecture NOEST ne vérifie le GUID, l'erreur n'apparaîtra qu'à la première création. À noter.
 
 ### 3.2 Vérification d'une réclamation sans colis
@@ -184,7 +189,16 @@ curl -s "https://ecom-dz.com/api_v2/stopdesks?id_wilaya=16" -H "X-API-Key: $ECOM
 ```
 **Attendu :** le nom du compte avec `stock` et `colis_0da`, puis les tarifs par wilaya, puis des bureaux identifiés par `code_stopdesk` (`16B`). Note `stock` (`true` : aucune création automatique) et `colis_0da` (`false` : montant minimum à encaisser).
 
-Après ces lectures, efface les variables : `unset ZR_KEY ZR_TENANT YAL_ID YAL_TOKEN ZIMOU_TOKEN ECO_TOKEN NOEST_TOKEN MDM_KEY ECOM_KEY ECOM_TOKEN`.
+### Maystro Delivery
+```bash
+MAY=https://orders-management.maystro-delivery.com   # compte de démonstration : orders-management-dev
+curl -s "$MAY/api/orders/?page_size=1"                     -H "X-API-KEY: $MAYSTRO_KEY"
+curl -s "$MAY/api/orders/?display_id_or_external_id=TEST-INTROUVABLE-001" -H "X-API-KEY: $MAYSTRO_KEY"
+curl -s "$MAY/api/base/delivery-options/?commune=554"      -H "X-API-KEY: $MAYSTRO_KEY"
+```
+**Attendu :** une liste `{ count, next, previous, results }` dont tu notes les champs, puis une liste **vide** (sinon le filtre est ignoré), puis les tarifs `home` et `stopdesk` d'Alger Centre. Une liste de tarifs vide veut dire que Maystro n'a pas encore réglé les prix de la boutique : aucune création possible.
+
+Après ces lectures, efface les variables : `unset ZR_KEY ZR_TENANT YAL_ID YAL_TOKEN ZIMOU_TOKEN ECO_TOKEN NOEST_TOKEN MDM_KEY ECOM_KEY ECOM_TOKEN MAYSTRO_KEY`.
 
 ---
 
@@ -255,6 +269,7 @@ Pour chaque transporteur dont tu as un compte :
 | NOEST | 1 colis livré | Échange (création puis validation). Même `reference` envoyée deux fois : refusée ? Validation en double. Remboursement. |
 | Zimou | 1 colis livré | Renvoi ; échange avec `ZIMOU_EXCHANGE_ENABLED=true` ; recherche du colis créé. |
 | E-com Delivery | 1 colis livré | Option « Je confirme moi-même » cochée d'abord : un échange reste « En Préparation », donc supprimable. Vérifier `id_externe`, le mode, la commune et le montant dans l'espace E-com Delivery, puis supprimer le colis. Ensuite un vrai échange confirmé : colis « BIZ » du retour, états reçus. |
+| Maystro | 2 commandes livrées (une par opération : Maystro n'en accepte qu'une par commande) | D'abord sur un compte de démonstration avec des tarifs, `MAYSTRO_TEST_API="true"`. Échange : montant payé par le client, `external_id`, présence dans `GET /api/orders/`. Remboursement : montant pris sur le solde, suite des statuts 15, 31, 50, 51, 52. Puis un renvoi. |
 | MDM Express | 1 colis livré, formats confirmés par écrit | Échange, remboursement, renvoi : **un seul essai chacun, jamais de relance** (aucune annulation possible). |
 
 Règles qui restent valables ensuite :

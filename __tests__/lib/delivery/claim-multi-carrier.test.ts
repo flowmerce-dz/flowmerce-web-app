@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vite
 import type { OriginalShipment, OriginalShipmentLookup, TrackedShipmentLookup } from '@/lib/delivery/types'
 
 const h = vi.hoisted(() => {
-  const keys = ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU', 'ECOTRACK', 'NOEST', 'MDM', 'ECOM_DELIVERY'] as const
+  const keys = ['ZR_EXPRESS', 'YALIDINE', 'GUEPEX', 'ZIMOU', 'ECOTRACK', 'NOEST', 'MDM', 'ECOM_DELIVERY', 'MAYSTRO'] as const
   const mocks = () => Object.fromEntries(keys.map((k) => [k, vi.fn()])) as Record<(typeof keys)[number], Mock>
   return {
     keys,
@@ -391,7 +391,7 @@ describe('verifyClaimShipment, colis du portail', () => {
       expect(called()).toEqual([])
     })
 
-  it.each(['NOEST', 'MDM', 'ECOM_DELIVERY'] as const)('%s : garde `findOriginalShipment`', async (p) => {
+  it.each(['NOEST', 'MDM', 'ECOM_DELIVERY', 'MAYSTRO'] as const)('%s : garde `findOriginalShipment`', async (p) => {
     connect({ [p]: delivered() })
     await verifyClaimShipment(portal(p))
     expect(called()).toEqual([p])

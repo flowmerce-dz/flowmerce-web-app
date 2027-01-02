@@ -690,6 +690,8 @@ enum DeliveryProvider {
   MDM
   /// E-com Delivery : API propre (lib/delivery/ecom-delivery).
   ECOM_DELIVERY
+  /// Maystro Delivery : API propre (lib/delivery/maystro).
+  MAYSTRO
 }
 
 /// Identifiants API d'un marchand chez une société de livraison.

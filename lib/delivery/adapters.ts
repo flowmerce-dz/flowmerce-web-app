@@ -9,6 +9,7 @@ import type { DeliveryProviderAdapter } from './types'
 import { ecomDeliveryAdapter } from './ecom-delivery/adapter'
 import { ecotrackAdapter } from './ecotrack/adapter'
 import { guepexAdapter } from './guepex/adapter'
+import { maystroAdapter } from './maystro/adapter'
 import { mdmAdapter } from './mdm/adapter'
 import { noestAdapter } from './noest/adapter'
 import { yalidineAdapter } from './yalidine/adapter'
@@ -33,4 +34,6 @@ export const DELIVERY_ADAPTERS: { [P in DeliveryProvider]: DeliveryProviderAdapt
   MDM:        mdmAdapter as DeliveryProviderAdapter<unknown>,
   // API propre : en-têtes X-API-Key et X-API-Token.
   ECOM_DELIVERY: ecomDeliveryAdapter as DeliveryProviderAdapter<unknown>,
+  // API propre : en-tête X-API-KEY, clé valable 90 jours.
+  MAYSTRO:    maystroAdapter as DeliveryProviderAdapter<unknown>,
 }

@@ -29,6 +29,7 @@ export const DELIVERY_DOCS = {
   'noest-api':        { file: 'noest-api.md',        label: 'API (pas de webhook)' },
   'mdm-api':          { file: 'mdm-api.md',          label: 'API (pas de webhook)' },
   'ecom-delivery-api': { file: 'ecom-delivery-api.md', label: 'API et webhooks' },
+  'maystro-api':      { file: 'maystro-api.md',      label: 'API et webhooks' },
 } as const satisfies Record<string, DeliveryDoc>
 
 export type DeliveryDocSlug = keyof typeof DELIVERY_DOCS
@@ -104,5 +105,12 @@ export const CARRIER_API_SUMMARIES = {
     tracking: 'polling',
     webhooks: 'Un seul par compte, non utilisé (il remplacerait celui du marchand)',
     docs:     ['ecom-delivery-api'],
+  },
+  MAYSTRO: {
+    baseUrl:  'https://orders-management.maystro-delivery.com/api/',
+    auth:     'X-API-KEY (valable 90 jours)',
+    tracking: 'polling',
+    webhooks: 'Documentés, non signés : non utilisés',
+    docs:     ['maystro-api'],
   },
 } as const satisfies Record<DeliveryProvider, CarrierApiSummary>

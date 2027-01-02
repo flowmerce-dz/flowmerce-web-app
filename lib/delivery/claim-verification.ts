@@ -333,11 +333,12 @@ export function decideClaimShipment(
 
 /**
  * Transporteurs dont `findOriginalShipment` lit déjà le colis par son n° de
- * suivi : ils le gardent aussi pour le portail. NOEST et E-com Delivery y
- * distinguent en plus « livré puis retourné » et « référence différente »
- * (UNVERIFIED, traitement manuel), que `findShipmentByTracking` ne rapporte pas.
+ * suivi : ils le gardent aussi pour le portail. NOEST, E-com Delivery et
+ * Maystro y distinguent en plus « livré puis retourné » et « référence
+ * différente » (UNVERIFIED, traitement manuel), que `findShipmentByTracking` ne
+ * rapporte pas.
  */
-const ORIGINAL_LOOKUP_ONLY: ReadonlySet<DeliveryProvider> = new Set<DeliveryProvider>(['NOEST', 'MDM', 'ECOM_DELIVERY'])
+const ORIGINAL_LOOKUP_ONLY: ReadonlySet<DeliveryProvider> = new Set<DeliveryProvider>(['NOEST', 'MDM', 'ECOM_DELIVERY', 'MAYSTRO'])
 
 /**
  * Colis du portail sans compte, relu par le n° de suivi qui l'a retrouvé : son

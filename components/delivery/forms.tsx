@@ -417,6 +417,45 @@ function EcomDeliveryFields({ idPrefix, disabled }: DeliveryFieldsProps) {
   );
 }
 
+/**
+ * Maystro Delivery : clé API seule (Paramètres > Clés API). L'ancien jeton de
+ * boutique est obsolète chez Maystro. La clé expire après 90 jours.
+ */
+function MaystroFields({ idPrefix, disabled }: DeliveryFieldsProps) {
+  return (
+    <>
+      <p className="rounded-control bg-page px-3 py-2.5 text-[12px] leading-relaxed text-body">
+        Dans vos paramètres {DELIVERY_PROVIDERS.MAYSTRO.label}, ouvrez Clés API et créez une clé de
+        type Personnalisée. Cochez toutes les permissions des groupes Commandes, Échange /
+        Remboursement, Produit / Stock et Livraison / Catalogue. La clé n&apos;est affichée
+        qu&apos;une fois : copiez-la, puis collez-la ci-dessous.
+      </p>
+
+      <div>
+        <label htmlFor={`${idPrefix}-apiKey`} className={LABEL}>
+          Clé API
+        </label>
+        <input
+          id={`${idPrefix}-apiKey`}
+          name="apiKey"
+          type="password"
+          required
+          autoComplete="new-password"
+          spellCheck={false}
+          placeholder="ak_…"
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-apiKey-help`}
+          className={FIELD}
+        />
+        <p id={`${idPrefix}-apiKey-help`} className="mt-1.5 text-[12px] leading-relaxed text-body">
+          {DELIVERY_PROVIDERS.MAYSTRO.label} désactive une clé 90 jours après sa création. Remplacez-la
+          ici avant cette date, sinon les réclamations ne sont plus vérifiées ni les colis suivis.
+        </p>
+      </div>
+    </>
+  );
+}
+
 export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<DeliveryFieldsProps>> = {
   ZR_EXPRESS:    ZrExpressFields,
   YALIDINE:      YalidineFields,
@@ -426,4 +465,5 @@ export const DELIVERY_FORM_FIELDS: Record<DeliveryProvider, ComponentType<Delive
   NOEST:         NoestFields,
   MDM:           MdmFields,
   ECOM_DELIVERY: EcomDeliveryFields,
+  MAYSTRO:       MaystroFields,
 };

@@ -99,6 +99,13 @@ export const DELIVERY_PROVIDERS = {
     // Le logo fourni porte déjà ses marges transparentes.
     logo:        { src: '/logos/carriers/ecom-delivery.svg', tight: true },
   },
+  MAYSTRO: {
+    label:       'Maystro Delivery',
+    description: 'Société de livraison en Algérie. Connexion par clé API.',
+    available:   true,
+    // Logo horizontal (marque + nom) : marges réduites pour qu'il reste lisible.
+    logo:        { src: '/logos/carriers/maystro.svg', tight: true },
+  },
 } as const satisfies Record<DeliveryProvider, DeliveryProviderInfo>
 
 export const DELIVERY_PROVIDER_KEYS = Object.keys(DELIVERY_PROVIDERS) as DeliveryProvider[]
